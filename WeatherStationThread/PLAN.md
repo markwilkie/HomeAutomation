@@ -539,7 +539,10 @@ before concluding a failure is a routing problem.
   console and rely on reported diagnostics).
 - Weatherproof enclosure; reuse the existing sensor wiring harness where
   possible (see wiring section of the old readme).
-- **Drawings:** schematic `docs/wiring/schematic.html` (https://claude.ai/artifact/V2VC1sKuLB2ycN9ddvPRSK) and protoboard layout `docs/wiring/protoboard.html` (https://claude.ai/artifact/3dSLxHkozqiZrfZhQFSF1c).
+- **Drawings:** schematic `docs/wiring/schematic.html` (https://claude.ai/artifact/V2VC1sKuLB2ycN9ddvPRSK) and protoboard layout `docs/wiring/protoboard.html` (https://claude.ai/artifact/3dSLxHkozqiZrfZhQFSF1c). The FireBeetle plugs into sockets on the protoboard as a backpack (2026-11-28):
+  its pin rows measure 24.1 mm (0.95 in) apart on DFRobot's dimension drawing
+  (DFR1075 V1.1), so the P1 socket's legs are bent half a hole. Assumes the
+  EPLZON center gap is 3 holes; check before soldering.
 - **Rewire list** (old FireBeetle ESP32 DFR0478 → FireBeetle 2 C6). Colors
   are from the old readme; confirm each one with a meter before moving it,
   and tag every wire with its old GPIO before pulling it off the header.
@@ -585,6 +588,11 @@ before concluding a failure is a routing problem.
       pull-down, anemometer pull-up
 - [ ] SOT-23-to-DIP adapters ×2, for the two FETs on the protoboard
 - [ ] EPLZON half-size breadboard PCB (have one, photo 2026-11-27)
+- [ ] Female headers for the FireBeetle backpack: 1×18 standard (top row,
+      P2) and 1×14 long-leg stacking header (bottom row, P1; legs bent half
+      a hole because the FireBeetle's pin rows are 0.95 in apart). Plus
+      male headers on the FireBeetle if not already fitted (2× 20-pin come
+      with it).
 - [ ] Stainless screws for the enclosures. Lids thread into brass inserts;
       size and count still to be measured from the existing screws.
 
