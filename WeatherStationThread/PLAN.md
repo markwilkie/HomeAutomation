@@ -240,7 +240,7 @@ wiring** — taken from memory and from the FireBeetle schematic extract):
 | MUX EN (active low; also gates UV/LDR power) | 21 | External 100K pull-up (off), held in sleep — Power §4 |
 | MUX SEL0, SEL1 | 22, 23 | |
 | Moisture (digital) | 18 | 1M pull-down as before |
-| Vane power enable | 1 | External pull-down (off), held in sleep — Power §4 |
+| Vane power enable | 1 | External pull-down (off), held in sleep — Power §4. Also powers the moisture sensor (2026-11-28) |
 
 **Pin check (2026-11-25)** against the FireBeetle V1.1 schematic (headers
 P1/P2) and the DevKitC-1 user guide (J1/J3):
@@ -374,7 +374,9 @@ Done 2026-11-16 (see Decisions). M1 can start.
   noisy on the C6 — don't port it blindly.
 - Wind-direction thresholds: start from the old table, then recalibrate —
   the C6 ADC's range/attenuation differs from the original ESP32.
-- Moisture digital read.
+- Moisture digital read: shares the vane's switched power. GPIO1 high, wait
+  ~1 ms, read GPIO18, GPIO1 low. Never leave GPIO1 on between samples: DC on
+  wet traces corrodes them.
 - **Image-size check:** record the app binary size in this file. Matters for
   OTA slot sizing.
 
@@ -569,6 +571,7 @@ before concluding a failure is a routing problem.
   | Vane Yellow (signal) | 36 | 2 | |
   | Vane Blue (3.3 V, confirmed Mark 2026-11-27) | 3V3 | 1 (`PIN_VANE_PWR`) | Add an external pull-down (100K) |
   | Moisture White | 13 | 18 | 1M pull-down stays |
+  | Moisture power | 3V3 | 1 (`PIN_VANE_PWR`) | Mark, 2026-11-28: switch it with the vane so the traces carry voltage only while sampling (DC on wet traces corrodes them; ~3 µA through the 1M when wet, so power isn't the reason) |
   | Sensor box Black (MUX EN) | 27 | 21 | Add 100K pull-up to 3V3 (none in the old wiring) |
   | Sensor box White (SEL0) / Yellow (SEL1) | 2 / 5 | 22 / 23 | White is on header label D9 = GPIO2 = old `MUX_SEL_0` (Mark, 2026-11-27); so Yellow is D8 = GPIO5 = SEL1 |
   | Sensor box Blue (MUX out) | 34 | 3 | |

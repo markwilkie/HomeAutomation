@@ -36,8 +36,9 @@
 #define PIN_MUX_EN          GPIO_NUM_21     // active low, also gates UV/LDR power (PNP); ext 100K pull-up = off; held in sleep
 #define PIN_MUX_SEL0        GPIO_NUM_22
 #define PIN_MUX_SEL1        GPIO_NUM_23
-#define PIN_MOISTURE        GPIO_NUM_18     // digital in, external 1M pull-down
-#define PIN_VANE_PWR        GPIO_NUM_1      // high = power the vane divider; ext pull-down = off; held in sleep.
+#define PIN_MOISTURE        GPIO_NUM_18     // digital in, external 1M pull-down; sensor powered from PIN_VANE_PWR
+#define PIN_VANE_PWR        GPIO_NUM_1      // high = power the vane divider and the moisture sensor; ext pull-down = off;
+                                            // held in sleep. Keep it on only while sampling (wet traces corrode under DC).
                                             // FireBeetle: only wired to the GDI connector's LCD_CS (free with no display)
 
 // ---- Per board ----
