@@ -31,8 +31,8 @@
 // Pins on both headers (FireBeetle V1.1 schematic P1/P2, DevKitC J1/J3):
 // 1-9, 15-23. Minus strapping 8/9/15 (also LEDs/BOOT), 16/17 (DevKitC UART0
 // console) leaves 1 and 18-23 -- all used here, none spare.
-#define PIN_I2C_SDA         GPIO_NUM_19     // BME280; FireBeetle header label SDA
-#define PIN_I2C_SCL         GPIO_NUM_20     // BME280; FireBeetle header label SCL
+#define PIN_I2C_SDA         GPIO_NUM_19     // BME280. FireBeetle: on both rows, P2 "19" and P1 "SDA" (same net)
+#define PIN_I2C_SCL         GPIO_NUM_20     // BME280. FireBeetle: P2 "20" and P1 "SCL"; wired via P2, P1 pair left empty
 #define PIN_MUX_EN          GPIO_NUM_21     // active low, also gates UV/LDR power (PNP); ext 100K pull-up = off; held in sleep
 #define PIN_MUX_SEL0        GPIO_NUM_22
 #define PIN_MUX_SEL1        GPIO_NUM_23

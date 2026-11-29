@@ -236,7 +236,7 @@ wiring** — taken from memory and from the FireBeetle schematic extract):
 | Rain pulse (LP IO) | 5 | LP IO; FireBeetle label LP_TX |
 | **Spare** | 6 | Was the battery thermistor (cut 2026-11-25). ADC1_CH6, LP IO, holdable. Has an internal pull-up after reset (MTCK, Table 2-2 note 5) — disable it if used for ADC. FireBeetle: GDI connector pin, free with no display |
 | Charge switch (cold cutoff) | 7 | Drives the 2N7002 gate of the P-FET switch, high = charging. LP IO, held through sleep, see Power §5. 100K pull-up to 3V3 = charging by default |
-| I2C SDA / SCL (BME280) | 19 / 20 | FireBeetle header labels SDA/SCL |
+| I2C SDA / SCL (BME280) | 19 / 20 | Both header rows have them: P2 labels them 19/20, P1 labels the same nets SDA/SCL. The BME280 lands on P2 19/20; the P1 SDA/SCL pins stay unused (see Pin check) |
 | MUX EN (active low; also gates UV/LDR power) | 21 | External 100K pull-up (off), held in sleep — Power §4 |
 | MUX SEL0, SEL1 | 22, 23 | |
 | Moisture (digital) | 18 | 1M pull-down as before |
@@ -249,6 +249,15 @@ P1/P2) and the DevKitC-1 user guide (J1/J3):
   onboard 1M/1M battery divider and is not on the header.
 - **GPIO1 is free on the FireBeetle** — it only goes to the GDI connector's
   LCD_CS. (Was "unconfirmed" above.)
+- **GPIO19/20 are on both rows** (Mark's photo, 2026-11-28). P1's silkscreen
+  reads NC 7 6 15 NC 2 3 4 5 **SDA SCL** GND 3V3 **VIN**; P2 reads 17 16 8
+  14 NC 1 18 9 **19 20** 21 22 23 NC GND NC 3V3 RST. SDA/SCL on P1 are the
+  same nets as 19/20 on P2 (DFRobot pinout: SDA = GPIO19, SCL = GPIO20).
+  The BME280 uses P2 19/20; the P1 SDA/SCL pins get no socket and nothing on
+  their strips, since they'd short to the same signals. Before soldering,
+  beep SDA↔19 and SCL↔20 with the board unpowered: each should read 0 Ω.
+  P1's **VIN** is the pin the drawings and this file call VCC (the 5 V /
+  solar input, P1 column 26 on the protoboard).
 - Free digital pins after strapping 8/9/15 and the DevKitC console 16/17:
   1 and 18–23, all used. With the thermistor cut, **GPIO6 is the one spare**.
 - **Why the 74HC4051 stays (Mark, 2026-11-25):** ADC is GPIO0–6 only, and
@@ -602,7 +611,12 @@ before concluding a failure is a routing problem.
 - [ ] SOT-23-to-DIP adapters ×2, for the two FETs on the protoboard
 - [ ] EPLZON half-size breadboard PCB (have one, photo 2026-11-27)
 - [ ] Female headers for the FireBeetle backpack: 1×18 (top row, P2, in
-      protoboard row b) and 1×14 (bottom row, P1, in row i), standard. Plus
+      protoboard row b) and 1×14 (bottom row, P1, in row i), standard. Only
+      18 of the 32 pins are used, so short header can be cut into five
+      pieces, 19 sockets in all (`docs/wiring/firebeetle_pins.html`,
+      https://claude.ai/artifact/XX64qCr28vprrVwP6kd8xd, 2026-11-28):
+      P2 cols 18–25 (8) and 27–29 (3); P1 col 14 (1), 18–21 (4) and
+      24–26 (3). Each cut loses one socket. Plus
       male headers on the FireBeetle if not already fitted (2× 20-pin come
       with it).
 - [ ] Stainless screws for the enclosures. Lids thread into brass inserts;
