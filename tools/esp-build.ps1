@@ -39,6 +39,13 @@ if ($env:HA_ESP_IDF_ACTIVATED -ne $activate) {
     $env:HA_ESP_IDF_ACTIVATED = $activate
 }
 $env:IDF_COMPONENT_CACHE_PATH = 'C:\icc'
+# ccache (idf.py turns it on when configuring) keeps compiled objects in one
+# shared cache, %LOCALAPPDATA%\ccache, for every checkout, session and person.
+# By default it only hits for the same folder; rewriting paths under the repo
+# root to relative ones and leaving the working directory out of the hash lets
+# any checkout of this repo (main folder, a worktree) reuse the others' objects.
+$env:CCACHE_BASEDIR = (git -C $ProjectDir rev-parse --show-toplevel)
+$env:CCACHE_NOHASHDIR = '1'
 if ($ActivateOnly) { return }
 
 Push-Location $ProjectDir

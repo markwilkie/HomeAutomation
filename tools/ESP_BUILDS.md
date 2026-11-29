@@ -34,6 +34,33 @@ A change to `CMakeLists.txt`, `sdkconfig`, `version.txt` or the components
 still re-runs CMake, and for the Matter projects that costs ~800 recompiles
 (5-8 min) — see cause 2 below. That's expected and rare.
 
+## Builds persist across sessions, checkouts and people (2026-11-29)
+
+A build is reused no matter who starts it (a Claude session or the owner at the
+command line) or which checkout it runs in:
+
+- **Build in a persistent checkout, never a throwaway one.** Use the main
+  checkout (`Documents\GitHub\HomeAutomation`) when it's on the branch you need.
+  When it's on someone else's branch, use the persistent build worktree
+  `Documents\GitHub\HomeAutomation-build` (create it once with
+  `git worktree add --detach ..\HomeAutomation-build origin/master` from the main
+  checkout; switch it with `git switch --detach origin/master` or your branch,
+  which rebuilds only the files that differ). Never build in a scratchpad or
+  temp worktree, and never delete either checkout's `build/` folders: ESP-IDF
+  `build/` folders hold absolute paths, so a new folder can't reuse an old one.
+- **One shared compile cache.** ccache (`%LOCALAPPDATA%\ccache`, 20 GB, set
+  with `ccache -M 20G`) is used by every build that idf.py configured.
+  `esp-build.ps1` sets `CCACHE_BASEDIR` to the repo root and `CCACHE_NOHASHDIR`
+  so a checkout in a different folder still gets hits. ESP-IDF's
+  `-fmacro-prefix-map=<project>=.` doesn't break this: ccache hashes only the
+  part before `=`. The cache also covers a CMake re-run's ~800 Matter /
+  OpenThread recompiles (same content = cache hit).
+
+Found 2026-11-28: SpaV2 0.1.1 was built in a fresh worktree at `C:\spv2` because
+the main checkout was on another session's branch. ccache was on but hashed
+the absolute folder, so all ~2000 files missed: 53 min at `-Jobs 2`, versus
+1-2 min in the main checkout's warm `build/`.
+
 ## Why full rebuilds used to happen "for no reason" (found 2026-11-23)
 
 1. **Any git commit re-ran CMake.** Two ways:
