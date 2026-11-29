@@ -119,19 +119,31 @@ mode plus sensor quiescent current, not by bursts of 5V load.
 5. **Cold-charge cutoff (decided: add it).** LiPo must not charge below
    0 °C, and charging is hardware-driven by the CN3165, so cut the solar
    input instead:
-   - **Charge switch on the 5 V side** (the PlusRoc has no enable pin),
-     between the converter's 5 V output and FireBeetle VCC:
+   - **Charge switch in the PlusRoc's negative output lead** (the PlusRoc
+     has no enable pin). One logic-level N-FET, the RFP30N06LE from Mark's
+     kit (TO-220, G-D-S, tab = drain) (Mark, 2026-11-28; replaces the
+     AO3401 P-FET + 2N7002 driver, so no SOT-23 parts or adapters):
      ```
-     PlusRoc 5V ──┬── AO3401 P-FET source ── drain ──► FireBeetle VCC
-                  └── 100K ── P-FET gate ── 2N7002 N-FET drain; source → GND
-     GPIO7 ── 2N7002 gate, 100K pull-up to 3V3
+     PlusRoc yellow 5V ─────────────────────────────► FireBeetle VCC
+     PlusRoc black (−) ── RFP30N06LE source; drain (+ tab) → GND rail
+     GPIO7 ── RFP30N06LE gate, 100K pull-up to 3V3
      ```
-     GPIO7 high (or floating, via the pull-up) → N-FET on → P-FET on →
-     charging. GPIO7 low → cut off. A P-FET alone won't do: 3.3 V on its
-     gate can't turn it off with 5 V on the source. The P-FET's body diode
-     points VCC → converter, so nothing flows to VCC when it's off.
-     Opening the switch removes FireBeetle VCC, which stops charging; the
-     board keeps running from the battery.
+     GPIO7 high (or floating, via the pull-up) → FET on → the PlusRoc's
+     return path is closed → charging. GPIO7 low → no return path → VCC
+     has no source, charging stops, the board runs from the battery.
+     Orientation matters: source to the PlusRoc, drain to GND. Reversed,
+     the body diode would conduct the return current and the switch would
+     never open. Why not one FET on the + side: a P-FET's gate can't be
+     pulled within its threshold of 5 V by a 3.3 V GPIO, so it never turns
+     off; that is what the 2N7002 driver was for.
+     **Requirement:** the PlusRoc's input and output negatives are joined
+     while it runs (Mark, 2026-11-28: open with it unpowered, beep when
+     powered, i.e. a protection FET in its input negative). So the panel's
+     negative, frame and mount must not reach the station's GND by any
+     other path, or the return current bypasses the switch.
+     RFP30N06LE Rds(on) is specified at 5 V gate, not 3.3 V (threshold
+     1–2 V); at ~540 mA the drop should be well under 0.1 V, but measure
+     the drain–source voltage while charging in M5.
    - Drive it from **GPIO7 (an LP IO pin)**. The cutoff matters most while
      the station sleeps, which is nearly all the time, so GPIO7 must be
      driven *during* sleep: hold it with `gpio_hold_en()` before every sleep
@@ -235,7 +247,7 @@ wiring** — taken from memory and from the FireBeetle schematic extract):
 | Wind pulse (LP IO) | 4 | LP IO; FireBeetle label LP_RX (LP UART unused) |
 | Rain pulse (LP IO) | 5 | LP IO; FireBeetle label LP_TX |
 | **Spare** | 6 | Was the battery thermistor (cut 2026-11-25). ADC1_CH6, LP IO, holdable. Has an internal pull-up after reset (MTCK, Table 2-2 note 5) — disable it if used for ADC. FireBeetle: GDI connector pin, free with no display |
-| Charge switch (cold cutoff) | 7 | Drives the 2N7002 gate of the P-FET switch, high = charging. LP IO, held through sleep, see Power §5. 100K pull-up to 3V3 = charging by default |
+| Charge switch (cold cutoff) | 7 | Drives the RFP30N06LE gate in the PlusRoc's negative lead, high = charging. LP IO, held through sleep, see Power §5. 100K pull-up to 3V3 = charging by default |
 | I2C SDA / SCL (BME280) | 19 / 20 | Both header rows have them: P2 labels them 19/20, P1 labels the same nets SDA/SCL. The BME280 lands on P2 19/20; the P1 SDA/SCL pins stay unused (see Pin check) |
 | MUX EN (active low; also gates UV/LDR power) | 21 | External 100K pull-up (off), held in sleep — Power §4 |
 | MUX SEL0, SEL1 | 22, 23 | |
@@ -563,7 +575,8 @@ before concluding a failure is a routing problem.
   the FireBeetle (row a/j). Pull resistors go straight from those holes to
   a rail. The harness comes in from underneath and lands straight in the
   FireBeetle strips (six of them under the FireBeetle, soldered with it
-  unplugged), so only the charge gate (GPIO7) and VCC need jumpers.
+  unplugged), so only the charge gate (GPIO7) needs a jumper under the
+  FireBeetle; the PlusRoc yellow goes straight into the VCC strip (j26).
 - **Rewire list** (old FireBeetle ESP32 DFR0478 → FireBeetle 2 C6). Colors
   are from the old readme; confirm each one with a meter before moving it,
   and tag every wire with its old GPIO before pulling it off the header.
@@ -603,12 +616,12 @@ before concluding a failure is a routing problem.
 ## Parts to buy
 
 - [x] PlusRoc PR4A063 12/24 V → 5 V converter (arrived 2026-11-27)
-- [ ] AO3401 P-FET, SOT-23 (charge switch, power §5)
-- [ ] 2N7002 N-FET, SOT-23 (charge switch)
-- [ ] 100K resistors ×4: charge switch (2), vane power pull-down, MUX EN pull-up
+- [x] RFP30N06LE N-FET, TO-220 (charge switch, power §5): in Mark's kit.
+      Replaces the AO3401 + 2N7002 and their SOT-23 adapters (2026-11-28)
+- [ ] 100K resistors ×3: charge switch gate pull-up, vane power pull-down,
+      MUX EN pull-up
 - [ ] 1M resistors ×3: rain pull-down (replaces the 10K), moisture
       pull-down, anemometer pull-up
-- [ ] SOT-23-to-DIP adapters ×2, for the two FETs on the protoboard
 - [ ] EPLZON half-size breadboard PCB (have one, photo 2026-11-27)
 - [ ] Female headers for the FireBeetle backpack: 1×18 (top row, P2, in
       protoboard row b) and 1×14 (bottom row, P1, in row i), standard. Only
@@ -635,7 +648,8 @@ before concluding a failure is a routing problem.
 3. **Hardware:** same anemometer, wind vane and rain gauge as the old
    station. Their quiescent current, 3.3 V operation and the vane resistor
    table still have to be **measured** in M2/M3. Record the results here.
-4. **Cold-charge cutoff: add it.** P-FET charge switch on held LP IO GPIO7
+4. **Cold-charge cutoff: add it.** N-FET charge switch (RFP30N06LE in the
+   PlusRoc's negative lead since 2026-11-28) on held LP IO GPIO7
    after the PlusRoc converter (Power §3, §5; was buck EN until the
    converter choice on 2026-11-25).
    Firmware-only cutoff accepted, no hardware cutoff. **Revised
