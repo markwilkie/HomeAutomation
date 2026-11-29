@@ -39,17 +39,10 @@ still re-runs CMake, and for the Matter projects that costs ~800 recompiles
 A build is reused no matter who starts it (a Claude session or the owner at the
 command line) or which checkout it runs in:
 
-- **One common build checkout for every Claude session:**
-  `Documents\GitHub\HomeAutomation-build`, a detached worktree of this repo
-  (created once from the main checkout with
-  `git worktree add --detach ..\HomeAutomation-build origin/master`). Sessions
-  never build in the main checkout (other sessions keep their branches there),
-  in their own worktrees or in a scratchpad. To build: check no build is running
-  there and `git status` is clean, `git fetch`, `git switch --detach` to the
-  pushed commit you need (only differing files recompile), then run the
-  project's `build.ps1` / `flash.ps1` from it. Never delete it or its `build/`
-  folders: ESP-IDF `build/` folders hold absolute paths, so a new folder can't
-  reuse an old one's (only ccache can).
+- **One checkout: the main one** (`Documents\GitHub\HomeAutomation`), used the
+  same way by Claude sessions and the owner. No worktrees, second checkouts or
+  scratchpad builds. Never delete a project's `build/`: ESP-IDF `build/`
+  folders hold absolute paths, so a new folder can't reuse an old one's.
 - **One shared compile cache.** ccache (`%LOCALAPPDATA%\ccache`, 20 GB, set
   with `ccache -M 20G`) is used by every build that idf.py configured.
   `esp-build.ps1` sets `CCACHE_BASEDIR` to the repo root and `CCACHE_NOHASHDIR`

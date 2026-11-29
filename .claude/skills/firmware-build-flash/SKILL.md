@@ -15,18 +15,13 @@ activate ESP-IDF).
 | DormerWindowState, MiniSplitIR | none -- build only; flashing is the owner's call | -- |
 
 ## Rules
-- **Where to build: the one common build checkout,
-  `C:\Users\Administrator\Documents\GitHub\HomeAutomation-build`, shared by every
-  Claude session.** Not the main checkout (other sessions keep their branches
-  there), not a per-session worktree, never a scratchpad. Before building:
-  make sure no build is running there (`Get-Process ninja`) and `git status` is
-  clean, then `git -C <it> fetch` and `git -C <it> switch --detach origin/master`
-  (or the commit/branch you need, pushed first); only the files that differ
-  recompile. Run `build.ps1` / `flash.ps1` from that folder. Never delete it or
-  its `build/` folders. If it doesn't exist, create it from the main checkout:
-  `git worktree add --detach ..\HomeAutomation-build origin/master`. The owner's
-  own command-line builds elsewhere still share the ccache (set up by
-  `tools\esp-build.ps1`). Details: `tools/ESP_BUILDS.md` "Builds persist".
+- **Where to build: the main checkout,
+  `C:\Users\Administrator\Documents\GitHub\HomeAutomation` -- the same folder the
+  owner works in.** An AI session and the owner work in the same place, so
+  builds carry over in both directions. Never build in a worktree, a second
+  checkout or a scratchpad, and never delete a `build/` folder. If the checkout
+  is on a branch other than the one you need, ask the owner before switching it.
+  Details: `tools/ESP_BUILDS.md` "Builds persist".
 - Only use the project's `build.ps1` / `flash.ps1` (they call `tools\esp-build.ps1` /
   `tools\flash-esp32.ps1`). Never run `idf.py set-target`, `idf.py fullclean`,
   `idf.py build` or `idf.py flash` on an existing project, never activate ESP-IDF
