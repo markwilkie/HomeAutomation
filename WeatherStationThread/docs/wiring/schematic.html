@@ -43,6 +43,8 @@ table{border-collapse:collapse;width:100%;font-size:.9rem}
 th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
 th{font-weight:600;font-size:.78rem;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
 td.n,code{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:.85rem}
+table.hook{table-layout:fixed} table.hook td{padding:3px 6px}
+@media print{table.hook td,table.hook th{padding:2px 5px}}
 .tw{overflow-x:auto}
 .chip{display:inline-block;width:.8em;height:.8em;border-radius:50%;vertical-align:-.05em;margin-right:6px;border:1px solid var(--fg)}
 ul{margin:0;padding-left:1.2em;display:grid;gap:4px;max-width:65ch}
