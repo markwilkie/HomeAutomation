@@ -4,8 +4,9 @@
 # Layout: Now and Details on top, then the 24 h and 7 day graphs as full-width
 # sections (column_span 3, three graphs per row, each with a pump or chlorinator
 # timeline), then Log and Electrode at the end. Graphs use the "per run"
-# sensors: a value when readings go live, every 30 min while the pump runs and
-# at the end of each run (packages/spa.yaml), so pump-off time shows no stale flatline or pipe cooling.
+# sensors: settled readings only -- once readings have been live 30 min, every
+# 30 min after, and at the end of the run (packages/spa.yaml), so probe settling,
+# pump-off time and pipe cooling don't show.
 views:
 - title: Spa
   path: spa
@@ -95,7 +96,7 @@ views:
     column_span: 3
     cards:
     - type: heading
-      heading: Last 24 hours (pump-running readings only)
+      heading: Last 24 hours (settled readings only)
       icon: mdi:chart-line
     - type: history-graph
       hours_to_show: 24
@@ -123,7 +124,7 @@ views:
     column_span: 3
     cards:
     - type: heading
-      heading: Last 7 days (pump-running readings only)
+      heading: Last 7 days (settled readings only)
       icon: mdi:chart-timeline-variant
     - type: history-graph
       hours_to_show: 168
