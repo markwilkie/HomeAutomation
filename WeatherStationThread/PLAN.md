@@ -269,7 +269,7 @@ P1/P2) and the DevKitC-1 user guide (J1/J3):
   their strips, since they'd short to the same signals. Before soldering,
   beep SDA↔19 and SCL↔20 with the board unpowered: each should read 0 Ω.
   P1's **VIN** is the pin the drawings and this file call VCC (the 5 V /
-  solar input, P1 column 26 on the protoboard).
+  solar input, printed protoboard column 5).
 - Free digital pins after strapping 8/9/15 and the DevKitC console 16/17:
   1 and 18–23, all used. With the thermistor cut, **GPIO6 is the one spare**.
 - **Why the 74HC4051 stays (Mark, 2026-11-25):** ADC is GPIO0–6 only, and
@@ -573,13 +573,13 @@ before concluding a failure is a routing problem.
   Rails (2026-11-28): both inner rails GND, both outer rails 3V3, each fed
   from the FireBeetle pin next to it through the strip's free hole outside
   the FireBeetle (row a/j). Pull resistors go straight from those holes to
-  a rail. The three that cross the inner GND rail to reach 3V3 (a23, j14,
-  j20) lie flat over Kapton tape on that rail (as built, Mark 2026-11-28):
+  a rail. The three that cross the inner GND rail to reach 3V3 (a8, j17,
+  j11) lie flat over Kapton tape on that rail (as built, Mark 2026-11-28):
   resistor coatings aren't rated insulation and the bare leads pass close
   to the rail. The harness comes in from underneath and lands straight in the
   FireBeetle strips (six of them under the FireBeetle, soldered with it
   unplugged), so only the charge gate (GPIO7) needs a jumper under the
-  FireBeetle; the PlusRoc yellow goes straight into the VCC strip (j26).
+  FireBeetle; the PlusRoc yellow goes straight into the VCC strip (j5).
 - **Rewire list** (old FireBeetle ESP32 DFR0478 → FireBeetle 2 C6). Colors
   are from the old readme; confirm each one with a meter before moving it,
   and tag every wire with its old GPIO before pulling it off the header.
@@ -631,8 +631,8 @@ before concluding a failure is a routing problem.
       18 of the 32 pins are used, so short header can be cut into five
       pieces, 19 sockets in all (`docs/wiring/firebeetle_pins.html`,
       https://claude.ai/artifact/XX64qCr28vprrVwP6kd8xd, 2026-11-28):
-      P2 cols 18–25 (8) and 27–29 (3); P1 col 14 (1), 18–21 (4) and
-      24–26 (3). Each cut loses one socket. Plus
+      P2 cols 13–6 (8) and 4–2 (3); P1 col 17 (1), 13–10 (4) and
+      7–5 (3), printed board columns. Each cut loses one socket. Plus
       male headers on the FireBeetle if not already fitted (2× 20-pin come
       with it).
 - [ ] Stainless screws for the enclosures. Lids thread into brass inserts;
