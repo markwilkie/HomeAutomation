@@ -573,7 +573,10 @@ before concluding a failure is a routing problem.
   Rails (2026-11-28): both inner rails GND, both outer rails 3V3, each fed
   from the FireBeetle pin next to it through the strip's free hole outside
   the FireBeetle (row a/j). Pull resistors go straight from those holes to
-  a rail. The harness comes in from underneath and lands straight in the
+  a rail. The three that cross the inner GND rail to reach 3V3 (a23, j14,
+  j20) stand upright with the crossing lead sleeved: resistor coatings
+  conduct enough to matter (Mark, 2026-11-28), so no body or bare lead
+  may rest on a rail. The harness comes in from underneath and lands straight in the
   FireBeetle strips (six of them under the FireBeetle, soldered with it
   unplugged), so only the charge gate (GPIO7) needs a jumper under the
   FireBeetle; the PlusRoc yellow goes straight into the VCC strip (j26).
