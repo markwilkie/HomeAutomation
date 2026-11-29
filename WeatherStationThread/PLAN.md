@@ -552,8 +552,9 @@ before concluding a failure is a routing problem.
   Rails (2026-11-28): both inner rails GND, both outer rails 3V3, each fed
   from the FireBeetle pin next to it through the strip's free hole outside
   the FireBeetle (row a/j). Pull resistors go straight from those holes to
-  a rail; only the five resistor-plus-wire signals and the charge gate and
-  VCC need jumpers to the free columns.
+  a rail. The harness comes in from underneath and lands straight in the
+  FireBeetle strips (six of them under the FireBeetle, soldered with it
+  unplugged), so only the charge gate (GPIO7) and VCC need jumpers.
 - **Rewire list** (old FireBeetle ESP32 DFR0478 → FireBeetle 2 C6). Colors
   are from the old readme; confirm each one with a meter before moving it,
   and tag every wire with its old GPIO before pulling it off the header.
