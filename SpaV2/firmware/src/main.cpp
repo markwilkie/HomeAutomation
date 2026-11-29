@@ -129,7 +129,10 @@ static void app_task(void *arg)
             last_amps_pub = now;
         }
 
-        // pH / ORP, gated on the pump having run long enough (or a recent cal press).
+        // pH / ORP are published every PROBE_PUBLISH_MS whether or not the pump runs, so
+        // HA keeps a complete record for analysis. "Live" (pump settled or a recent cal
+        // press) is published separately; HA's main pH/ORP sensors only follow the raw
+        // values while it's on.
         bool live = (pump.running && pump.running_s >= PUMP_SETTLE_S) || now < s_cal_live_until_us;
         probe_reading_t pr = probes_read();
         live = live && pr.valid;
@@ -137,7 +140,7 @@ static void app_task(void *arg)
             matter_publish_readings_live(live);
             last_live = live;
         }
-        if (live && now - last_probe_pub >= PROBE_PUBLISH_MS * 1000LL) {
+        if (pr.valid && now - last_probe_pub >= PROBE_PUBLISH_MS * 1000LL) {
             matter_publish_ph(pr.ph);
             matter_publish_orp(pr.orp_mv);
             last_probe_pub = now;
@@ -174,7 +177,7 @@ static void app_task(void *arg)
             ESP_LOGI(TAG, "pH %.2f (%.0f mV) ORP %+.0f mV (%.0f mV raw) %s | temp %s%.2f C | "
                      "pump %s %.2f A (bias %.0f mV, on %us) | spa %s, %lu electrode h",
                      pr.ph, pr.ph_raw_mv, pr.orp_mv, pr.orp_raw_mv,
-                     !pr.valid ? "[NO PWM]" : live ? "[live]" : "[held: pump gate]",
+                     !pr.valid ? "[NO PWM]" : live ? "[live]" : "[not live: pump gate]",
                      tok ? "" : "[none] ", tok ? t : 0.0f,
                      pump.running ? "ON" : "off", pump.amps, pump.bias_mv, pump.running_s,
                      spa_state_name((spa_state_t)spa), (unsigned long)hours);

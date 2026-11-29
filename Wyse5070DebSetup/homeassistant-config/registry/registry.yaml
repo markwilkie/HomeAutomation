@@ -426,11 +426,19 @@ entities:
     hidden: true
   sensor.spa_orp:
     area: under_deck
+  sensor.spa_orp_all:
+    area: under_deck
+    name: Spa ORP (all readings)
+    hidden: true
   sensor.spa_orp_raw:
     name: Spa ORP (raw)
     hidden: true
   sensor.spa_ph:
     area: under_deck
+  sensor.spa_ph_all:
+    area: under_deck
+    name: Spa pH (all readings)
+    hidden: true
   sensor.spa_ph_raw:
     name: Spa pH (raw)
     hidden: true

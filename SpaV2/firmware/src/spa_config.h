@@ -28,9 +28,9 @@
 #define CT_OFF_A            1.0f
 
 // ---- pH/ORP gating (Phase 4) ----
-#define PUMP_SETTLE_S       (5 * 60)        // publish pH/ORP only after the pump has run this long
-#define CAL_LIVE_S          (10 * 60)       // a calibration press un-gates publishing for this long
-#define PROBE_PUBLISH_MS    10000
+#define PUMP_SETTLE_S       (5 * 60)        // readings count as live only after the pump has run this long
+#define CAL_LIVE_S          (10 * 60)       // a calibration press marks readings live for this long
+#define PROBE_PUBLISH_MS    10000           // pH/ORP sent every 10 s, pump on or off
 
 // ---- SmarterSpa LEDs (active-low, 470k/470k dividers, no pulls) ----
 // Wired order on the board (PLAN.md): GPIO19 yellow, 20 blue, 21 red, 22 white.

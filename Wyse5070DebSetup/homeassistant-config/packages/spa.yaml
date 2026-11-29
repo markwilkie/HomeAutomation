@@ -143,24 +143,26 @@ template:
           {% if v < -100 %}{{ none }}
           {% else %}{{ (v * 9 / 5 + 32 if c else v) | round(1) }}{% endif %}
 
-      - name: "Spa pH"
-        unique_id: spa_ph
+      - name: "Spa pH all"  # entity_id sensor.spa_ph_all; shown as "(all readings)" via registry.yaml
+        unique_id: spa_ph_all
         device_class: ph
         state_class: measurement
         icon: mdi:ph
-        # firmware sends pH x100 (0 = no reading yet); HA's /100 gives pH directly
+        # Every reading, pump on or off (firmware 0.1.1+ sends every 10 s), for analysis;
+        # not on the dashboard. Firmware sends pH x100 (0 = no reading yet); HA's /100 gives pH directly
         state: >-
           {% set v = states('sensor.spa_ph_raw') | float(-1) %}
           {% set off = states('input_number.spa_ph_offset') | float(0) %}
           {{ ([0, [14, v + off] | min] | max) | round(2) if 0 < v < 14 else none }}
 
-      - name: "Spa ORP"
-        unique_id: spa_orp
+      - name: "Spa ORP all"  # entity_id sensor.spa_orp_all
+        unique_id: spa_orp_all
         unit_of_measurement: mV
         device_class: voltage
         state_class: measurement
         icon: mdi:flash-triangle-outline
-        # firmware sends mV + 2000 (unsigned, 0 = no reading yet); HA's /100 -> x100 - 2000
+        # Every reading, pump on or off, for analysis; not on the dashboard.
+        # Firmware sends mV + 2000 (unsigned, 0 = no reading yet); HA's /100 -> x100 - 2000
         state: >-
           {% set v = states('sensor.spa_orp_raw') | float(0) %}
           {% set off = states('input_number.spa_orp_offset') | float(0) %}
@@ -283,6 +285,37 @@ template:
         device_class: problem
         state: "{{ (states('sensor.spa_smarterspa_state_raw') | float(0) | round(0) | int) == 6 }}"
 
+  # Main pH / ORP (gauges, chlorine label, alerts, graphs): follow the readings
+  # only while they're live (pump on 5+ min, or a recent calibration press) and
+  # hold the last live value otherwise. Trigger-based so the held value survives
+  # an HA restart. The "(all readings)" sensors above keep the complete record.
+  - triggers:
+      - trigger: state
+        entity_id:
+          - sensor.spa_ph_raw
+          - sensor.spa_orp_raw
+          - binary_sensor.spa_readings_live
+          - input_number.spa_ph_offset
+          - input_number.spa_orp_offset
+    conditions:
+      - condition: state
+        entity_id: binary_sensor.spa_readings_live
+        state: "on"
+    sensor:
+      - name: "Spa pH"
+        unique_id: spa_ph
+        device_class: ph
+        state_class: measurement
+        icon: mdi:ph
+        state: "{{ states('sensor.spa_ph_all') if is_number(states('sensor.spa_ph_all')) else none }}"
+      - name: "Spa ORP"
+        unique_id: spa_orp
+        unit_of_measurement: mV
+        device_class: voltage
+        state_class: measurement
+        icon: mdi:flash-triangle-outline
+        state: "{{ states('sensor.spa_orp_all') if is_number(states('sensor.spa_orp_all')) else none }}"
+
   # Graph-friendly readings: one value per pump run, taken when the run ends
   # (readings live -> off), i.e. after the longest settling. Between runs the
   # value holds the last real measurement, so graphs show no pump-off flatline
@@ -314,7 +347,7 @@ template:
         state_class: measurement
         icon: mdi:ph
         state: >-
-          {% set v = states('sensor.spa_ph') %}
+          {% set v = states('sensor.spa_ph_all') %}
           {{ v if is_number(v) else this.state }}
       - name: "Spa ORP per run"
         unique_id: spa_orp_per_run
@@ -323,7 +356,7 @@ template:
         state_class: measurement
         icon: mdi:flash-triangle-outline
         state: >-
-          {% set v = states('sensor.spa_orp') %}
+          {% set v = states('sensor.spa_orp_all') %}
           {{ v if is_number(v) else this.state }}
       - name: "Spa water temperature per run"
         unique_id: spa_water_temperature_per_run

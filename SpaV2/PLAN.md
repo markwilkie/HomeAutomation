@@ -251,7 +251,7 @@ and ORP calibration stores one offset against a reference solution.
   ~~Pump measured 2026-11-15: low 2.6 A, high 8.0 A~~ -- that clamp was on heater lead P4, not the pump.
   **Clamp on the pump's white common since 2026-11-22: low 3.0 A, high 9.4 A, noise ~0.15 A.** Thresholds
   **on > 1.5 A, off < 1.0 A**. HA's *Spa pump speed* template reads Off / Low / High (Low/High split at 6 A).
-- Publish pH/ORP only after pump has run ≥5 min; hold last good value otherwise (`binary_sensor.spa_readings_live`).
+- Readings count as live after the pump has run ≥5 min (`binary_sensor.spa_readings_live`). Since firmware 0.1.1, pH/ORP are published every 10 s whether or not the pump runs; HA's main `sensor.spa_ph` / `sensor.spa_orp` follow them only while live and hold otherwise, and the hidden `sensor.spa_ph_all` / `sensor.spa_orp_all` keep every reading for analysis (pump-off stagnant water, the first 5 min of each run).
 - **Exit:** pH/ORP update only during pump runs.
 
 ### Phase 5 — SmarterSpa decoder
