@@ -49,11 +49,11 @@ ul{margin:0;padding-left:1.2em;display:grid;gap:4px;max-width:65ch}
 .note{border-left:3px solid var(--copper);padding:6px 12px;background:var(--surface);border-radius:0 6px 6px 0}
 /* Print: light colors, each drawing whole on one page, each build step starting on a new page. */
 @media print{
-  @page{size:letter portrait;margin:.45in}
+  @page{size:letter portrait;margin:.4in}
   :root{--bg:#fff!important;--surface:#fff!important;--fg:#1c2420!important;--muted:#4d5952!important;--line:#c8d0ca!important;
     --copper:#b8863b!important;--fb:#7c3aed!important;--v33:#c2410c!important;--gnd:#1d4ed8!important;--res:#d9c3a0!important;color-scheme:light}
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
-  body{background:#fff;font-size:10.5pt;padding:0}
+  body{background:#fff;font-size:10pt;padding:0}
   main{max-width:none;display:block}
   main>*+*{margin-top:18px}
   section,figure{display:block}
@@ -104,7 +104,7 @@ ul{margin:0;padding-left:1.2em;display:grid;gap:4px;max-width:65ch}
 </ul>
   <div class='tw'><table><tbody><tr><th colspan='2' style='padding-top:14px'>Resistors and FETs</th></tr><tr><td class='n'>a18 → top GND rail</td><td>100K</td></tr><tr><td class='n'>a19 → top GND rail</td><td>1M</td></tr><tr><td class='n'>a23 → top 3V3 rail</td><td>100K, body over the GND rail</td></tr><tr><td class='n'>j14 → bottom 3V3 rail</td><td>100K, body over the GND rail</td></tr><tr><td class='n'>j20 → bottom 3V3 rail</td><td>1M, body over the GND rail</td></tr><tr><td class='n'>j21 → bottom GND rail</td><td>1M</td></tr><tr><td class='n'>j3 ↔ j4</td><td>100K</td></tr><tr><td class='n'>j2 → bottom GND rail</td><td>jumper</td></tr><tr><td class='n'>g1, g2, g3</td><td>2N7002 adapter, G-S-D</td></tr><tr><td class='n'>i3, i4, i5</td><td>AO3401 adapter, G-S-D</td></tr><tr><th colspan='2' style='padding-top:14px'>Harness wires</th></tr><tr><td class='n'>c6</td><td>Rain/wet black</td></tr><tr><td class='n'>c7</td><td>Wind blue (vane)</td></tr><tr><td class='n'>c8</td><td>UV mux black</td></tr><tr><td class='n'>h4</td><td>PlusRoc yellow</td></tr><tr><td class='n'>h6</td><td>Rain/wet white</td></tr><tr><td class='n'>h7</td><td>Wind blue (anemometer)</td></tr><tr><td class='n'>a21, a22</td><td>BME280 blue, blue/white</td></tr><tr><td class='n'>a24, a25</td><td>UV mux white, yellow</td></tr><tr><td class='n'>j18</td><td>Wind yellow</td></tr><tr><td class='n'>j19</td><td>UV mux blue</td></tr><tr><td class='n'>Top 3V3 rail, cols 5, 6, 7, 8, 20</td><td>Wind brown, rain/wet red, moisture power (?), UV mux red, BME280 orange</td></tr><tr><td class='n'>Top GND rail, col 26</td><td>BME280 orange/white</td></tr><tr><td class='n'>Bottom GND rail, cols 4, 11, 12, 13</td><td>PlusRoc black, wind black, wind green, UV mux green</td></tr></tbody></table></div>
 </section>
-<section>
+<section style="break-inside:avoid">
   <h2>Before soldering</h2>
   <ul>
     <li>Beep out the board first. This plan uses all four rails and leaves the edge ring empty: check no rail connects to the ring or to another rail.</li>
