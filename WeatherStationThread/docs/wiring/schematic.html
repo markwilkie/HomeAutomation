@@ -47,6 +47,26 @@ td.n,code{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:.8
 .chip{display:inline-block;width:.8em;height:.8em;border-radius:50%;vertical-align:-.05em;margin-right:6px;border:1px solid var(--fg)}
 ul{margin:0;padding-left:1.2em;display:grid;gap:4px;max-width:65ch}
 .note{border-left:3px solid var(--copper);padding:6px 12px;background:var(--surface);border-radius:0 6px 6px 0}
+/* Print: light colors, each drawing whole on one page, each build step starting on a new page. */
+@media print{
+  @page{size:letter portrait;margin:.45in}
+  :root{--bg:#fff!important;--surface:#fff!important;--fg:#1c2420!important;--muted:#4d5952!important;--line:#c8d0ca!important;
+    --copper:#b8863b!important;--fb:#7c3aed!important;--v33:#c2410c!important;--gnd:#1d4ed8!important;--res:#d9c3a0!important;color-scheme:light}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  body{background:#fff;font-size:10.5pt;padding:0}
+  main{max-width:none;display:block}
+  main>*+*{margin-top:18px}
+  section,figure{display:block}
+  section>*+*,figure>*+*{margin-top:8px}
+  section.pg{break-before:page}
+  h2{break-after:avoid}
+  figure{break-inside:avoid}
+  .scroll,.tw{overflow:visible}
+  .scroll{padding:4px;border:0}
+  .scroll svg{min-width:0!important;width:100%;max-height:6.4in}
+  tr,.note,li{break-inside:avoid}
+  thead{display:table-header-group}
+}
 </style>
 
 <main>
