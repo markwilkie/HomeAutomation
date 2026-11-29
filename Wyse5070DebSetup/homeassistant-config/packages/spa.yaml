@@ -316,38 +316,30 @@ template:
         icon: mdi:flash-triangle-outline
         state: "{{ states('sensor.spa_orp_all') if is_number(states('sensor.spa_orp_all')) else none }}"
 
-  # Graph readings: only values the probes have settled into, so the graphs show
-  # real movement (soaks, additions, the chlorinator) and not probe artifacts.
-  # Full data (firmware 0.1.1+, every reading pump on or off) showed pH reading
-  # ~0.1 high after the pump has been off and taking 30+ min of flow to settle
-  # back (2026-11-29). So a run counts only once readings have been live for
-  # 30 min (pump on 35+ min): a point then, every 30 min after, and at the end
-  # of the run. Shorter runs record nothing. Between points the value holds, so
-  # there's no pump-off flatline of stale or cooling-pipe data. Raw data for
-  # analysis: sensor.spa_ph_all / sensor.spa_orp_all.
+  # Graph-friendly readings: one value per pump run, taken when the run ends
+  # (readings live -> off), i.e. after the longest settling. Between runs the
+  # value holds the last real measurement, so graphs show no pump-off flatline
+  # of stale data or the pipe cooling (the temperature probe is in the plumbing).
+  # Runs under 5 min (never live) record nothing. Each run also gets a point
+  # as soon as readings go live (settled), and every 30 min while live, so long
+  # runs (the chlorinator keeps the pump on for hours) aren't empty until the end.
   - triggers:
-      - trigger: state
-        entity_id: binary_sensor.spa_readings_live
-        to: "on"
-        for: "00:30:00"
-        id: settled
-      - trigger: time_pattern
-        minutes: "/30"
-        id: during_run
       - trigger: state
         entity_id: binary_sensor.spa_readings_live
         from: "on"
         to: "off"
         id: run_end
+      - trigger: state
+        entity_id: binary_sensor.spa_readings_live
+        from: "off"
+        to: "on"
+        id: run_live
+      - trigger: time_pattern
+        minutes: "/30"
+        id: during_run
     conditions:
       - condition: template
-        value_template: >-
-          {% set live = states.binary_sensor.spa_readings_live %}
-          {% if trigger.id == 'run_end' %}
-            {{ (trigger.to_state.last_changed - trigger.from_state.last_changed).total_seconds() >= 1790 }}
-          {% else %}
-            {{ live.state == 'on' and (now() - live.last_changed).total_seconds() >= 1790 }}
-          {% endif %}
+        value_template: "{{ trigger.id == 'run_end' or is_state('binary_sensor.spa_readings_live', 'on') }}"
     sensor:
       - name: "Spa pH per run"
         unique_id: spa_ph_per_run
