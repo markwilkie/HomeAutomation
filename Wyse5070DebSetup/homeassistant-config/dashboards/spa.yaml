@@ -119,15 +119,6 @@ views:
         name: Generating
       - entity: sensor.spa_chemistry_log
         name: Log
-    - type: history-graph
-      hours_to_show: 24
-      grid_options:
-        columns: 12
-      entities:
-      - entity: sensor.spa_water_temperature_per_run
-        name: Water
-      - entity: binary_sensor.spa_pump_running
-        name: Pump
   - type: grid
     column_span: 3
     cards:
@@ -154,15 +145,6 @@ views:
         name: ORP
       - entity: binary_sensor.smarterspa_generating
         name: Generating
-    - type: history-graph
-      hours_to_show: 168
-      grid_options:
-        columns: 12
-      entities:
-      - entity: sensor.spa_water_temperature_per_run
-        name: Water
-      - entity: binary_sensor.spa_pump_running
-        name: Pump
   - type: grid
     cards:
     - type: heading
