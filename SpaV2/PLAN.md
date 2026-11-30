@@ -119,6 +119,7 @@ Implemented in `SpaV2/firmware/src/matter_device.cpp`. **Endpoint order is fixed
 | 9 | Calibration status | Humidity Sensor (repurposed) | `cal_status_t` ×100 | `sensor.spa_calibration_status` |
 | 10–14 | Calibrate pH 7 / pH 4 / pH 10 / ORP / Clear | On/Off Plug-in Unit | momentary | `switch.spa_calibrate_*` (dashboard buttons) |
 | 15 | SmarterSpa readout | Humidity Sensor (repurposed) | counted-flash value (0–999) | HA side pending: needs a re-interview after the firmware update |
+| 16 | pH probe body temp | Temperature Sensor | °C ×100 (−273.15 = no sensor) | second DS18B20 strapped to the pH probe body where it leaves the tee (firmware 0.1.2); HA entity added after the re-interview |
 
 The SmarterSpa booleans are derived in HA from the one state code (fewer endpoints; one source of truth).
 Booleans use **Occupancy Sensor**, not Contact/BooleanState: in this esp-matter version BooleanState's
@@ -155,7 +156,7 @@ Rules MiniSplit learned the hard way:
 | ORP (Gravity via isolator, PWM, 3.3 V) | GPIO5 | digital input, high-pulse timing (MCPWM capture); direct, no divider/filter |
 | Pump CT clamp, SCT-013-030 (30 A → 1 V RMS, burden built in) | GPIO6 | ADC1_CH6; CT **red** lead (extended by a **purple** wire) → GPIO6; CT **white** lead (extended by a **blue** wire) → 1.65 V bias midpoint (10k/10k + 10 µF), never GND; one conductor only; RMS over 200 ms |
 | Spare analog | GPIO2, GPIO3 (C6 ADC is GPIO0–6 only; GPIO4/5 are used as digital) | ADC1_CH2/3 |
-| DS18B20 data | GPIO7 | 1-Wire via RMT (`espressif/ds18b20`); 4.7 kΩ pull-up to 3.3 V |
+| DS18B20 data | GPIO7 | 1-Wire via RMT (`espressif/ds18b20`); 4.7 kΩ pull-up to 3.3 V. Up to two sensors in parallel: the water probe (address saved in NVS `ds18b20/water` the first time it's alone on the bus) and an optional pH-probe-body sensor (any other address) |
 | SmarterSpa Yellow LED, manual's "green" (ribbon 7, **yellow** wire) | GPIO19 | 470k/470k divider, active-low, no pulls |
 | SmarterSpa Blue LED (ribbon 6, **blue** wire) | GPIO20 | 470k/470k divider, active-low, no pulls |
 | SmarterSpa Red LED (ribbon 5, **red** wire) | GPIO21 | 470k/470k divider, active-low, no pulls |

@@ -11,6 +11,8 @@ extern "C" {
 esp_err_t water_temp_init(void);
 // false if no probe found / last read failed.
 bool water_temp_get(float *celsius);
+// Second DS18B20 strapped to the pH probe body where it leaves the tee (optional).
+bool probe_body_temp_get(float *celsius);
 
 esp_err_t pump_ct_init(void);
 typedef struct {

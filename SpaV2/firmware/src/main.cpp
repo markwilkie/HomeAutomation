@@ -109,7 +109,9 @@ static void console_task(void *arg)
 
 static void app_task(void *arg)
 {
-    float last_temp = NAN;
+    float last_temp = NAN, last_body = NAN;
+    bool last_body_ok = false;
+    int64_t last_body_pub = 0;
     bool last_temp_ok = false, last_live = false, last_pump = false, first = true;
     int last_spa = -1;
     uint32_t last_hours = UINT32_MAX, last_readout_seq = 0;
@@ -155,6 +157,15 @@ static void app_task(void *arg)
             last_temp = t;
             last_temp_ok = tok;
             last_temp_pub = now;
+        }
+        float bt;
+        bool bok = probe_body_temp_get(&bt);
+        if (first || bok != last_body_ok || (bok && fabsf(bt - last_body) >= 0.1f) ||
+            now - last_body_pub > 30000000LL) {
+            matter_publish_probe_body_temp(bok, bt);
+            last_body = bt;
+            last_body_ok = bok;
+            last_body_pub = now;
         }
 
         // SmarterSpa

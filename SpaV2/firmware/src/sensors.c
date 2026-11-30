@@ -1,4 +1,5 @@
-// Water temperature (DS18B20, 1-Wire over RMT) and pump current (SCT-013-030).
+// Water and pH-probe-body temperature (DS18B20s, 1-Wire over RMT) and pump
+// current (SCT-013-030).
 
 #include "sensors.h"
 #include "spa_config.h"
@@ -8,6 +9,7 @@
 #include "freertos/task.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "nvs.h"
 #include "onewire_bus.h"
 #include "ds18b20.h"
 #include "esp_adc/adc_oneshot.h"
@@ -16,11 +18,60 @@
 
 static const char *TAG = "sensors";
 
-// ---------------- DS18B20 ----------------
+// ---------------- DS18B20s ----------------
+//
+// Two DS18B20s share the 1-Wire bus on PIN_TEMP: the water probe (in its own
+// tee beside the pH/ORP tees) and, optionally, one strapped to the pH probe
+// body where it leaves the plumbing. They're told apart by address: the first
+// time exactly one sensor is on the bus, its address is saved in NVS as the
+// water probe; any other sensor is the probe-body one. With nothing saved and
+// two sensors present, neither role can be known, so the first is used as
+// water (the old behaviour) and the probe-body reading stays empty until the
+// extra sensor is removed once (or NVS key "ds18b20/water" is erased).
+
+#define DS_MAX 4
+#define DS_NVS_NS "ds18b20"
+#define DS_NVS_WATER "water"
 
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
-static float s_temp_c;
-static bool s_temp_ok;
+static float s_temp_c, s_body_c;
+static bool s_temp_ok, s_body_ok;
+
+static uint64_t ds_load_water_addr(void)
+{
+    nvs_handle_t h;
+    uint64_t a = 0;
+    if (nvs_open(DS_NVS_NS, NVS_READONLY, &h) == ESP_OK) {
+        nvs_get_u64(h, DS_NVS_WATER, &a);
+        nvs_close(h);
+    }
+    return a;
+}
+
+static void ds_save_water_addr(uint64_t a)
+{
+    nvs_handle_t h;
+    if (nvs_open(DS_NVS_NS, NVS_READWRITE, &h) != ESP_OK) return;
+    nvs_set_u64(h, DS_NVS_WATER, a);
+    nvs_commit(h);
+    nvs_close(h);
+}
+
+static void ds_set(bool water, bool ok, float c)
+{
+    portENTER_CRITICAL(&s_mux);
+    if (water) { s_temp_ok = ok; if (ok) s_temp_c = c; }
+    else       { s_body_ok = ok; if (ok) s_body_c = c; }
+    portEXIT_CRITICAL(&s_mux);
+}
+
+static bool ds_read(ds18b20_device_handle_t ds, float *t)
+{
+    bool ok = ds18b20_trigger_temperature_conversion(ds) == ESP_OK &&
+              ds18b20_get_temperature(ds, t) == ESP_OK &&
+              *t > -50.0f && *t < 100.0f;
+    return ok && *t != 85.0f;                      // 85.0 C is the DS18B20 power-on value
+}
 
 static void temp_task(void *arg)
 {
@@ -35,48 +86,76 @@ static void temp_task(void *arg)
         vTaskDelete(NULL);
     }
 
-    ds18b20_device_handle_t ds = NULL;
+    uint64_t water_addr = ds_load_water_addr();
+    ds18b20_device_handle_t water = NULL, body = NULL;
+    int64_t last_scan = 0;
     bool warned = false;
     for (;;) {
-        if (!ds) {
+        // (Re)scan when a sensor is missing: every 5 s with no water probe, every
+        // 60 s otherwise (so a probe-body sensor added later is picked up).
+        int64_t now = esp_timer_get_time();
+        if (!water || (!body && now - last_scan > 60000000LL)) {
+            last_scan = now;
+            onewire_device_t found[DS_MAX];
+            int n = 0;
             onewire_device_iter_handle_t iter;
-            onewire_device_t dev;
             if (onewire_new_device_iter(bus, &iter) == ESP_OK) {
-                while (onewire_device_iter_get_next(iter, &dev) == ESP_OK) {
-                    ds18b20_config_t cfg = {};
-                    if (ds18b20_new_device_from_enumeration(&dev, &cfg, &ds) == ESP_OK) {
-                        ESP_LOGI(TAG, "DS18B20 found on GPIO%d, address %016llX", PIN_TEMP, dev.address);
-                        warned = false;
-                        break;
-                    }
-                }
+                while (n < DS_MAX && onewire_device_iter_get_next(iter, &found[n]) == ESP_OK) n++;
                 onewire_del_device_iter(iter);
             }
-            if (!ds) {
-                if (!warned) ESP_LOGW(TAG, "No DS18B20 on GPIO%d; retrying every 5 s", PIN_TEMP);
+            if (n == 1 && !water_addr) {
+                water_addr = found[0].address;
+                ds_save_water_addr(water_addr);
+                ESP_LOGI(TAG, "DS18B20 %016llX saved as the water probe", water_addr);
+            }
+            int wi = -1, bi = -1;
+            for (int i = 0; i < n; i++) {
+                if (water_addr && found[i].address == water_addr) wi = i;
+                else if (bi < 0) bi = i;
+            }
+            if (wi < 0 && !water_addr && n > 0) {
+                ESP_LOGE(TAG, "%d DS18B20s and no saved water probe: using %016llX as water, "
+                         "probe-body reading disabled", n, found[0].address);
+                wi = 0; bi = -1;
+            }
+            if (!water && wi >= 0) {
+                ds18b20_config_t cfg = {};
+                if (ds18b20_new_device_from_enumeration(&found[wi], &cfg, &water) == ESP_OK)
+                    ESP_LOGI(TAG, "Water DS18B20 on GPIO%d, address %016llX", PIN_TEMP, found[wi].address);
+                warned = false;
+            }
+            if (!body && bi >= 0 && water) {
+                ds18b20_config_t cfg = {};
+                if (ds18b20_new_device_from_enumeration(&found[bi], &cfg, &body) == ESP_OK)
+                    ESP_LOGI(TAG, "Probe-body DS18B20 on GPIO%d, address %016llX", PIN_TEMP, found[bi].address);
+            }
+            if (!water) {
+                if (!warned) ESP_LOGW(TAG, "Water DS18B20 not found on GPIO%d; retrying every 5 s", PIN_TEMP);
                 warned = true;
-                portENTER_CRITICAL(&s_mux);
-                s_temp_ok = false;
-                portEXIT_CRITICAL(&s_mux);
-                vTaskDelay(pdMS_TO_TICKS(5000));
-                continue;
+                ds_set(true, false, 0);
             }
         }
+
         float t;
-        bool ok = ds18b20_trigger_temperature_conversion(ds) == ESP_OK &&
-                  ds18b20_get_temperature(ds, &t) == ESP_OK &&
-                  t > -50.0f && t < 100.0f;             // 85.0 C is the DS18B20 power-on value
-        if (ok && t == 85.0f) ok = false;
-        portENTER_CRITICAL(&s_mux);
-        s_temp_ok = ok;
-        if (ok) s_temp_c = t;
-        portEXIT_CRITICAL(&s_mux);
-        if (!ok) {
-            ESP_LOGW(TAG, "DS18B20 read failed; searching again");
-            ds18b20_del_device(ds);
-            ds = NULL;
+        if (water) {
+            bool ok = ds_read(water, &t);
+            ds_set(true, ok, t);
+            if (!ok) {
+                ESP_LOGW(TAG, "Water DS18B20 read failed; searching again");
+                ds18b20_del_device(water);
+                water = NULL;
+            }
         }
-        vTaskDelay(pdMS_TO_TICKS(TEMP_PERIOD_MS));
+        if (body) {
+            bool ok = ds_read(body, &t);
+            ds_set(false, ok, t);
+            if (!ok) {
+                ESP_LOGW(TAG, "Probe-body DS18B20 read failed; searching again");
+                ds18b20_del_device(body);
+                body = NULL;
+            }
+        }
+        vTaskDelay(pdMS_TO_TICKS(water ? TEMP_PERIOD_MS : 5000));
     }
 }
 
@@ -90,6 +169,15 @@ bool water_temp_get(float *celsius)
     portENTER_CRITICAL(&s_mux);
     bool ok = s_temp_ok;
     *celsius = s_temp_c;
+    portEXIT_CRITICAL(&s_mux);
+    return ok;
+}
+
+bool probe_body_temp_get(float *celsius)
+{
+    portENTER_CRITICAL(&s_mux);
+    bool ok = s_body_ok;
+    *celsius = s_body_c;
     portEXIT_CRITICAL(&s_mux);
     return ok;
 }
