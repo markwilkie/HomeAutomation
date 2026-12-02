@@ -14,6 +14,11 @@ or "Weekend & Ahead" email may hold commands, one per line:
     undo                                remove your last change
     show                                reply with the current list
 
+For done commands the confirmation also lists the bullets of the brief
+replied to that each one hides, from one small low-effort model call that
+compares the done items with that brief (user, 2026-12-02; the commands
+themselves are still read by code, never a model).
+
 Replies to the events email edit the Trilium note "Events Taste Profile";
 replies to the brief edit "Daily Brief Preferences". Only these commands
 work: no model reads the reply (user, 2026-11-14 -- predictable, free, and
@@ -248,6 +253,57 @@ def prune_done(note: str, today: datetime.date) -> tuple[str, int]:
     return "\n".join(lines[:sec[0] + 1] + (keep or ["-"]) + lines[sec[1]:]), removed
 
 
+DONE_MATCH_PROMPT = """Below is a personal daily brief email, then items the reader marked done.
+The next brief will leave out every item that matches a done item by what it is
+about (not exact words). For each done item, list the brief's bullets it would
+hide, quoted exactly but cut to about 120 characters. If none match, give an
+empty list and suggest a few words that would match the bullet they most likely
+meant, or "" if nothing in the brief is close. Answer JSON only:
+{"items": [{"done": "<done item as given>", "hides": ["<bullet>"], "suggest": "<words or empty>"}]}"""
+
+
+def brief_replied_to(message_id: str) -> str:
+    """The reply's full text: my commands plus the quoted brief under them."""
+    m = graph("GET", f"/me/messages/{message_id}?$select=body")
+    return ((m.get("body") or {}).get("content") or "")[:30000]
+
+
+def match_done(things: list[str], brief_text: str) -> list[dict]:
+    from openai import OpenAI  # deployed venv; tests stub this function
+
+    client = OpenAI(base_url=brief.os.environ["AZURE_OPENAI_BASE_URL"], api_key=brief.os.environ["AZURE_OPENAI_API_KEY"])
+    r = client.responses.create(
+        model=brief.MODEL, reasoning={"effort": "low"}, max_output_tokens=2000, instructions=DONE_MATCH_PROMPT,
+        input=f"BRIEF:\n\n{brief_text}\n\nDONE ITEMS:\n" + "\n".join(f"- {t}" for t in things))
+    text = (r.output_text or "").strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+    brief.log(f"replies: done preview usage={r.usage and (r.usage.input_tokens, r.usage.output_tokens)}")
+    return json.loads(text).get("items") or []
+
+
+def done_preview(things: list[str], brief_text: str) -> str:
+    """The "what this hides" part of a confirmation; "" when it can't be worked out."""
+    if not things or not brief_text.strip():
+        return ""
+    try:
+        items = {(i.get("done") or "").strip().lower(): i for i in match_done(things, brief_text)}
+    except Exception as exc:  # the confirmation still goes out without it
+        brief.log(f"replies: done preview failed: {type(exc).__name__}: {exc}")
+        return ""
+    out = ["What each one hides in the brief you replied to:"]
+    for thing in things:
+        item = items.get(thing.strip().lower()) or {}
+        hides = [h for h in item.get("hides") or [] if h]
+        out.append(f"\n\u2022 {thing}")
+        if hides:
+            out += [f"    hides: \u201c{h}\u201d" for h in hides]
+        else:
+            suggest = (item.get("suggest") or "").strip()
+            out.append("    matches nothing in that brief" + (
+                f"; to hide what you probably meant, reply \u201cdone {suggest}\u201d"
+                if suggest else ""))
+    return "\n".join(out)
+
+
 def apply(which: str, who: str, note: str, commands: list[tuple[str, str]], history: list[dict]):
     """Returns (new note, lines for the reply, added lines for history, show requested)."""
     today = datetime.datetime.now(brief.TZ).date().isoformat()
@@ -272,7 +328,7 @@ def apply(which: str, who: str, note: str, commands: list[tuple[str, str]], hist
                 continue
             entry = f"- {today} {thing} ({who})"
             note = insert_under(note, SECTIONS[which]["done"], entry)
-            added.append({"rule": entry, "feedback": None,
+            added.append({"rule": entry, "feedback": None, "done": thing,
                           "said": f"Marked done: {thing}. It leaves the brief from tomorrow; this entry is deleted after {DONE_DAYS} days."})
             said.append(added[-1]["said"])
         else:
@@ -329,6 +385,10 @@ async def main(dry_run: bool) -> None:
                                                      "summary": [a["said"] for a in added]})
                             state["history"] = state["history"][-50:]
                         body = "\n".join(said)
+                        done_things_added = [a["done"] for a in added if a.get("done")]
+                        if done_things_added:
+                            preview = done_preview(done_things_added, brief_replied_to(m["id"]))
+                            body += ("\n\n" + preview) if preview else ""
                         if show:
                             body += ("\n\n" if body else "") + f"Current list (Trilium note \"{NOTES[which]}\"):\n\n{new_note.strip()}"
                         if unknown:

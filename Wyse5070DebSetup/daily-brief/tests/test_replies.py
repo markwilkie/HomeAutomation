@@ -129,3 +129,26 @@ def test_parse_several_commands_on_one_line():
     assert cmds == [("done", "jennie dental plan"), ("done", "geico")] and unknown == []
     cmds, _ = replies.parse("skip wine, beer and cider bars; more jazz, and show")
     assert cmds == [("skip", "wine, beer and cider bars"), ("more", "jazz"), ("show", "")]
+
+
+def test_done_preview_lists_hidden_bullets_and_suggests_for_misses(monkeypatch):
+    monkeypatch.setattr(replies, "match_done", lambda things, text: [
+        {"done": "Jennie dental", "hides": ["Jennie \u2014 decide whether to remove her from your dental plan"], "suggest": ""},
+        {"done": "geico easy estimate", "hides": [], "suggest": "Progressive estimate"}])
+    out = replies.done_preview(["Jennie dental", "geico easy estimate", "tyrone"], "brief text")
+    assert "hides: \u201cJennie \u2014 decide whether to remove her from your dental plan\u201d" in out
+    assert "done Progressive estimate" in out
+    assert out.count("matches nothing in that brief") == 2  # the model left tyrone out
+
+
+def test_done_preview_never_blocks_the_confirmation(monkeypatch):
+    def boom(things, text):
+        raise RuntimeError("model down")
+    monkeypatch.setattr(replies, "match_done", boom)
+    assert replies.done_preview(["Jennie dental"], "brief text") == ""
+    assert replies.done_preview([], "brief text") == ""
+
+
+def test_done_records_the_thing_for_the_preview():
+    _, _, added, _ = replies.apply("brief", "Mark", BRIEF_NOTE, [("done", "Jennie dental"), ("skip", "ads")], [])
+    assert [a.get("done") for a in added] == ["Jennie dental", None]
