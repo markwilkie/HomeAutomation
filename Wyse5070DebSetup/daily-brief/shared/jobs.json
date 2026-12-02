@@ -1,7 +1,7 @@
 {
   "_about": "The emails this project sends, in one place: which prompts each uses, subjects, footer, who gets it. Read by azure/run.py (the runner) and claude/run.sh (the fallback). Prompt files are in daily-brief/prompts (mail_guide.md is generated from mail_sources.json at deploy; azure_prompts are added on Azure runs only).",
   "also_to": ["jennie@wilkiefamily.net"],
-  "footer": "_To adjust {what}, reply with one command per line: **skip** thing · **more** thing · **done** thing (brief only: you've handled it) · **undo** · **show**. For example: “skip ice skating”. Bigger changes are made directly, not by reply._",
+  "footer": "<div style=\"font-size:12px;line-height:1.4;color:#666\">To adjust {what}, reply with one command per line, e.g. “skip ice skating”:<ul style=\"margin:4px 0;padding-left:18px\"><li><b>skip</b> <i>thing</i> — leave it out from now on (also: no, less)</li><li><b>more</b> <i>thing</i> — include more of it (also: add, like)</li><li><b>done</b> <i>thing</i> — you’ve handled it: it drops out of the brief, and the note is deleted after 30 days (daily brief only; also: handled, drop, remove)</li><li><b>undo</b> — reverse your last change</li><li><b>show</b> — reply with the current list</li></ul>Bigger changes are made directly, not by reply.</div>",
   "jobs": {
     "brief": {
       "prompts": ["prompt.md", "mail_guide.md"],

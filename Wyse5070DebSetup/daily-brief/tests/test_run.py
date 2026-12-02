@@ -83,3 +83,13 @@ def test_events_request_includes_previous_email(tmp_path):
     msg = brief.events_request("refresh", prev)
     assert "REFRESH run" in msg and "Thursday's email (2026-11-19)" in msg and "- thing" in msg
     assert "Last Saturday's email" in brief.events_request("full", prev)
+
+
+def test_footer_lists_every_reply_command_in_small_type():
+    import send_mail
+    import replies
+    html = send_mail.render_brief_html("## Today\n- thing\n\n---\n\n" + run.footer(run.CONFIG["jobs"]["brief"]))
+    footer = html[html.index("To adjust the brief") - 200:]
+    assert "font-size:12px" in footer and footer.count("<li>") == 5
+    for verb in set(replies.VERBS.values()) | {"undo", "show"}:
+        assert f"<b>{verb}</b>" in footer, verb
