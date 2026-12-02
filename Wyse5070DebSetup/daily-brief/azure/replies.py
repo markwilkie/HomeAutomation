@@ -7,6 +7,10 @@ or "Weekend & Ahead" email may hold commands, one per line:
 
     skip <thing>    (also: no, less)    add to the skip / leave-out list
     more <thing>    (also: add, like)   add to the likes / include list
+    done <thing>    (also: handled, drop, remove)  brief only: an item I've
+                    dealt with; it leaves the brief, and the entry itself
+                    is deleted after DONE_DAYS (user, 2026-12-03: so the
+                    list never grows into a year of old entries)
     undo                                remove your last change
     show                                reply with the current list
 
@@ -46,22 +50,27 @@ import mail  # the one way to find mail (mail_sources.json)
 STATE = brief.SCRIPT_DIR.parent / "state" / "replies.json"
 ALLOWED_SENDERS = {"mark@wilkiefamily.net", "jennie@wilkiefamily.net"}
 LOOKBACK_DAYS = 8
+DONE_DAYS = 30  # longer than any item stays in the brief (14 days asks, 10 waiting)
+DONE_HEADING = "DONE"
 MAX_COMMANDS = 10
 MAX_THING_CHARS = 80
 NOTES = {"events": "Events Taste Profile", "brief": "Daily Brief Preferences"}
 # Section headings each command writes under, per note (first match wins).
 SECTIONS = {
     "events": {"skip": ["SKIP"], "more": ["LIKE"]},
-    "brief": {"skip": ["LEAVE OUT"], "more": ["INCLUDE"]},
+    "brief": {"skip": ["LEAVE OUT"], "more": ["INCLUDE"], "done": [DONE_HEADING]},
 }
 FEEDBACK_HEADING = "NOTES / FEEDBACK"
-VERBS = {"skip": "skip", "no": "skip", "less": "skip", "more": "more", "add": "more", "like": "more"}
+VERBS = {"skip": "skip", "no": "skip", "less": "skip", "more": "more", "add": "more", "like": "more",
+         "done": "done", "handled": "done", "drop": "done", "remove": "done"}
 # Ends every reply we send. A reply to Mark lands in his own Inbox as
 # "RE: Daily Brief", so without this it would be read as a command next run.
 MARKER = "(Automated reply from the brief.)"
 HELP = """To adjust {what}, reply with one command per line:
   skip <thing>   (or: no, less)  e.g. "skip ice skating"
   more <thing>   (or: add, like) e.g. "more breweries"
+  done <thing>   daily brief only: you've handled it, e.g. "done Jennie dental plan";
+                 it leaves the brief, and the note entry is deleted after 30 days
   undo           remove your last change
   show           see the current list
 Bigger changes are made directly, not by reply."""
@@ -186,6 +195,49 @@ async def trilium_note(session: ClientSession, title: str) -> tuple[str, str, st
     return match["noteId"], note.get("content", ""), note["blobId"]
 
 
+_DONE_ENTRY = re.compile(r"^- (\d{4}-\d{2}-\d{2}) ")
+
+
+def _done_section(lines: list[str]) -> tuple[int, int] | None:
+    """(heading index, end) of the DONE section, or None."""
+    start = next((i for i, l in enumerate(lines) if l.strip().upper().startswith(DONE_HEADING)), None)
+    if start is None:
+        return None
+    end = start + 1
+    while end < len(lines) and lines[end].strip().startswith("-"):
+        end += 1
+    return start, end
+
+
+def done_things(note: str) -> list[str]:
+    """The things in DONE, lowercased, without date or who."""
+    lines = note.split("\n")
+    sec = _done_section(lines)
+    if not sec:
+        return []
+    return [_DONE_ENTRY.sub("", l.strip()).rsplit(" (", 1)[0].strip().lower()
+            for l in lines[sec[0] + 1:sec[1]] if _DONE_ENTRY.match(l.strip())]
+
+
+def prune_done(note: str, today: datetime.date) -> tuple[str, int]:
+    """Delete DONE entries older than DONE_DAYS. (new note, entries removed)"""
+    lines = note.split("\n")
+    sec = _done_section(lines)
+    if not sec:
+        return note, 0
+    cutoff = (today - datetime.timedelta(days=DONE_DAYS)).isoformat()
+    keep, removed = [], 0
+    for l in lines[sec[0] + 1:sec[1]]:
+        m = _DONE_ENTRY.match(l.strip())
+        if m and m.group(1) < cutoff:
+            removed += 1
+        else:
+            keep.append(l)
+    if not removed:
+        return note, 0
+    return "\n".join(lines[:sec[0] + 1] + (keep or ["-"]) + lines[sec[1]:]), removed
+
+
 def apply(which: str, who: str, note: str, commands: list[tuple[str, str]], history: list[dict]):
     """Returns (new note, lines for the reply, added lines for history, show requested)."""
     today = datetime.datetime.now(brief.TZ).date().isoformat()
@@ -201,6 +253,18 @@ def apply(which: str, who: str, note: str, commands: list[tuple[str, str]], hist
             note = remove_lines(note, last["lines"])
             last["undone"] = True
             said.append("Undone: " + "; ".join(last["summary"]))
+        elif cmd == "done":
+            if which != "brief":
+                said.append(f"“done” only works on the daily brief, so nothing changed for: {thing}. Use “skip” here.")
+                continue
+            if thing.lower() in done_things(note):
+                said.append(f"Already marked done: {thing}")
+                continue
+            entry = f"- {today} {thing} ({who})"
+            note = insert_under(note, SECTIONS[which]["done"], entry)
+            added.append({"rule": entry, "feedback": None,
+                          "said": f"Marked done: {thing}. It leaves the brief from tomorrow; this entry is deleted after {DONE_DAYS} days."})
+            said.append(added[-1]["said"])
         else:
             rule = f"- {thing}"
             if rule.lower() in (l.strip().lower() for l in note.split("\n")):
@@ -221,11 +285,11 @@ async def main(dry_run: bool) -> None:
     replies = new_replies(done)
     if not replies:
         brief.log("replies: none new")
-        return
     async with AsyncExitStack() as stack:
         read, write = await stack.enter_async_context(streamable_http_client(brief.MCP_SERVERS["trilium"]))
         session = await stack.enter_async_context(ClientSession(read, write))
         await session.initialize()
+        await expire_done(session, dry_run)
         for m in replies:
             which = kind_of(m["subject"])
             what = "the events email" if which == "events" else "the daily brief"
@@ -251,7 +315,7 @@ async def main(dry_run: bool) -> None:
                                 "noteId": note_id, "content": new_note, "expectedHash": blob, "mode": "overwrite"})
                         if added:
                             state["history"].append({"who": who, "note": which, "at": m["receivedDateTime"],
-                                                     "lines": [x for a in added for x in (a["rule"], a["feedback"])],
+                                                     "lines": [x for a in added for x in (a["rule"], a["feedback"]) if x],
                                                      "summary": [a["said"] for a in added]})
                             state["history"] = state["history"][-50:]
                         body = "\n".join(said)
@@ -268,6 +332,21 @@ async def main(dry_run: bool) -> None:
                 state["done"] = sorted(done)
                 STATE.parent.mkdir(parents=True, exist_ok=True)
                 STATE.write_text(json.dumps(state, indent=1))
+
+
+async def expire_done(session: ClientSession, dry_run: bool) -> None:
+    """Every run, replies or not: drop DONE entries past DONE_DAYS."""
+    try:
+        note_id, note, blob = await trilium_note(session, NOTES["brief"])
+        new_note, removed = prune_done(note, datetime.datetime.now(brief.TZ).date())
+        if removed:
+            brief.log(f"replies: {removed} done entr{'y' if removed == 1 else 'ies'} past {DONE_DAYS} days removed"
+                      + (" (dry run, not saved)" if dry_run else ""))
+            if not dry_run:
+                await brief.call_mcp(session, "update_note", {
+                    "noteId": note_id, "content": new_note, "expectedHash": blob, "mode": "overwrite"})
+    except Exception as exc:  # never blocks the replies or the email
+        brief.log(f"replies: couldn't expire done entries: {type(exc).__name__}: {exc}")
 
 
 if __name__ == "__main__":

@@ -49,6 +49,14 @@ for more or less of, often from our replies to this email. Follow it when
 deciding what to include and what to leave out; it overrides the defaults
 below on content, but not the format or the section rules.
 
+Its DONE section lists items we've handled ("- 2026-12-03 Jennie dental
+plan (Mark)"). Leave out of every section any item that matches one, even
+though its source still looks open. Match on what the item is about, not
+the exact words. Bring it back only when something new arrives after that
+date in the same thread or about the same thing (a new message, a new
+deadline), and then show only the new part. Entries are deleted
+automatically after 30 days; never mention them in the brief.
+
 ## Sober count
 If the user message gives a "Sober count", use its numbers exactly.
 Otherwise get the top-level Trilium note titled "Sober" (`search_notes`

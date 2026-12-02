@@ -83,3 +83,42 @@ def test_kind_of_routes_by_subject():
     assert replies.kind_of("Re: Weekend & Ahead: Thu Nov 19") == "events"
     assert replies.kind_of("Daily Brief (OpenAI)") is None  # not a reply
     assert replies.kind_of("Re: dinner") is None
+
+
+def test_parse_done_and_synonyms():
+    cmds, unknown = replies.parse("done Jennie dental plan\nhandled: Tom call\ndrop Ces RSVP\nremove Google refund")
+    assert cmds == [("done", "Jennie dental plan"), ("done", "Tom call"), ("done", "Ces RSVP"),
+                    ("done", "Google refund")] and unknown == []
+
+
+def test_done_adds_a_dated_entry_without_feedback_and_undoes():
+    history = []
+    note, said, added, _ = replies.apply("brief", "Mark", BRIEF_NOTE, [("done", "Jennie dental plan")], history)
+    today = replies.datetime.datetime.now(replies.brief.TZ).date().isoformat()
+    lines = note.split("\n")
+    assert lines[lines.index("DONE") + 1] == f"- {today} Jennie dental plan (Mark)"
+    assert not any("Mark: " in l for l in lines)  # no feedback line: nothing to pile up
+    assert said[0].startswith("Marked done: Jennie dental plan")
+    _, said, _, _ = replies.apply("brief", "Jennie", note, [("done", "jennie dental plan")], history)
+    assert said == ["Already marked done: jennie dental plan"]
+    history.append({"who": "Mark", "note": "brief", "summary": [a["said"] for a in added],
+                    "lines": [x for a in added for x in (a["rule"], a["feedback"]) if x]})
+    undone, said, _, _ = replies.apply("brief", "Mark", note, [("undo", "")], history)
+    assert "Jennie dental plan" not in undone and said[0].startswith("Undone:")
+
+
+def test_done_is_brief_only():
+    note, said, added, _ = replies.apply("events", "Mark", EVENTS_NOTE, [("done", "jazz night")], [])
+    assert note == EVENTS_NOTE and not added and "only works on the daily brief" in said[0]
+
+
+def test_prune_done_drops_entries_past_30_days_only():
+    note = BRIEF_NOTE + "\nDONE\n- 2026-10-01 old thing (Mark)\n- 2026-11-03 edge thing (Jennie)\n- 2026-11-20 recent thing (Mark)\n"
+    today = replies.datetime.date(2026, 12, 3)
+    new, removed = replies.prune_done(note, today)
+    assert removed == 1
+    assert "old thing" not in new and "edge thing" in new and "recent thing" in new  # exactly 30 days stays
+    assert "LEAVE OUT / LESS OF" in new and new.count("\n-\n") == note.count("\n-\n")  # rest untouched
+    emptied, removed = replies.prune_done(new, replies.datetime.date(2027, 3, 1))
+    assert removed == 2 and emptied.split("\n")[emptied.split("\n").index("DONE") + 1] == "-"
+    assert replies.prune_done(BRIEF_NOTE, today) == (BRIEF_NOTE, 0)
