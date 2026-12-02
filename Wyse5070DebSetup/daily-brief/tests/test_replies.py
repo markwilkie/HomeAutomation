@@ -131,22 +131,39 @@ def test_parse_several_commands_on_one_line():
     assert cmds == [("skip", "wine, beer and cider bars"), ("more", "jazz"), ("show", "")]
 
 
-def test_done_preview_lists_hidden_bullets_and_suggests_for_misses(monkeypatch):
+def test_done_section_reads_like_a_short_list(monkeypatch):
     monkeypatch.setattr(replies, "match_done", lambda things, text: [
-        {"done": "Jennie dental", "hides": ["Jennie \u2014 decide whether to remove her from your dental plan"], "suggest": ""},
-        {"done": "geico easy estimate", "hides": [], "suggest": "Progressive estimate"}])
-    out = replies.done_preview(["Jennie dental", "geico easy estimate", "tyrone"], "brief text")
-    assert "hides: \u201cJennie \u2014 decide whether to remove her from your dental plan\u201d" in out
-    assert "done Progressive estimate" in out
-    assert out.count("matches nothing in that brief") == 2  # the model left tyrone out
+        {"done": "Jennie dental", "hides": ["Jennie \u2014 discuss removing her from your dental plan"], "suggest": ""},
+        {"done": "geico easy estimate", "hides": ["GEICO \u2014 complete Easy Estimate inspection"], "suggest": ""}])
+    out = replies.done_section(["Jennie dental", "geico easy estimate"], "brief text")
+    lead, rows = out.split("\n\n")
+    assert lead.startswith("Marked done. Both matched a bullet in the brief you replied to.")
+    assert rows.split("\n") == [
+        "- **Jennie dental** hides \u201cJennie \u2014 discuss removing her from your dental plan\u201d",
+        "- **geico easy estimate** hides \u201cGEICO \u2014 complete Easy Estimate inspection\u201d"]
+    html = replies.to_html(out)
+    assert html.count("<li>") == 2 and "<strong>Jennie dental</strong>" in html and replies.MARKER in html
 
 
-def test_done_preview_never_blocks_the_confirmation(monkeypatch):
+def test_done_section_misses_and_model_failure(monkeypatch):
+    monkeypatch.setattr(replies, "match_done", lambda things, text: [
+        {"done": "geico", "hides": [], "suggest": "GEICO Easy Estimate"}])
+    out = replies.done_section(["geico", "tyrone"], "brief text")
+    assert out.startswith("Marked done. 0 of 2 matched")
+    assert "- **geico** matches nothing in that brief. To hide what you probably meant, reply \u201cdone GEICO Easy Estimate\u201d" in out
+    assert "- **tyrone** matches nothing in that brief" in out
+
     def boom(things, text):
         raise RuntimeError("model down")
     monkeypatch.setattr(replies, "match_done", boom)
-    assert replies.done_preview(["Jennie dental"], "brief text") == ""
-    assert replies.done_preview([], "brief text") == ""
+    assert replies.done_section(["Jennie dental"], "brief text") == (
+        "Marked done. They leave the brief from tomorrow and come off the list after 30 days.\n\n- **Jennie dental**")
+    assert replies.done_section([], "brief text") == ""
+
+
+def test_help_renders_as_a_list():
+    html = replies.to_html(replies.HELP.format(what="the daily brief"))
+    assert html.count("<li>") == 5 and "<strong>done</strong>" in html
 
 
 def test_done_records_the_thing_for_the_preview():

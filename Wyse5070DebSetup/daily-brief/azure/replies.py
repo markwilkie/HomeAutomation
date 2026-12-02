@@ -72,12 +72,13 @@ VERBS = {"skip": "skip", "no": "skip", "less": "skip", "more": "more", "add": "m
 # "RE: Daily Brief", so without this it would be read as a command next run.
 MARKER = "(Automated reply from the brief.)"
 HELP = """To adjust {what}, reply with commands, one per line or separated by commas:
-  skip <thing>   (or: no, less)  e.g. "skip ice skating"
-  more <thing>   (or: add, like) e.g. "more breweries"
-  done <thing>   daily brief only: you've handled it, e.g. "done Jennie dental plan";
-                 it leaves the brief, and the note entry is deleted after 30 days
-  undo           remove your last change
-  show           see the current list
+
+- **skip** *thing* — leave it out from now on, e.g. “skip ice skating” (also: no, less)
+- **more** *thing* — include more of it, e.g. “more breweries” (also: add, like)
+- **done** *thing* — you’ve handled it; it leaves the brief and comes off the list after 30 days (daily brief only)
+- **undo** — reverse your last change
+- **show** — see the current list
+
 Bigger changes are made directly, not by reply."""
 
 
@@ -107,7 +108,18 @@ def graph(method: str, path: str, body: dict | None = None) -> dict:
 
 
 def reply(message_id: str, text: str) -> None:
-    graph("POST", f"/me/messages/{message_id}/reply", {"comment": f"{text}\n\n{MARKER}"})
+    """`text` is Markdown. Sent as HTML: Outlook treats the comment as HTML,
+    so plain text lost every line break (2026-12-02: one unreadable run-on
+    paragraph)."""
+    graph("POST", f"/me/messages/{message_id}/reply", {"comment": to_html(text)})
+
+
+def to_html(text: str) -> str:
+    import markdown  # deployed venv (send_mail.py uses it too)
+
+    body = markdown.markdown(text, extensions=["extra", "sane_lists"])
+    return (f'<div style="font-family:Segoe UI,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.5">'
+            f'{body}<p style="font-size:12px;color:#888">{MARKER}</p></div>')
 
 
 def kind_of(subject: str) -> str | None:
@@ -280,28 +292,39 @@ def match_done(things: list[str], brief_text: str) -> list[dict]:
     return json.loads(text).get("items") or []
 
 
-def done_preview(things: list[str], brief_text: str) -> str:
-    """The "what this hides" part of a confirmation; "" when it can't be worked out."""
-    if not things or not brief_text.strip():
+def done_section(things: list[str], brief_text: str) -> str:
+    """The Markdown confirmation for done items: one line, then one bullet
+    each with what it hides in the brief replied to. Without the model's
+    answer (no brief text, or the call failed) it just lists them."""
+    if not things:
         return ""
-    try:
-        items = {(i.get("done") or "").strip().lower(): i for i in match_done(things, brief_text)}
-    except Exception as exc:  # the confirmation still goes out without it
-        brief.log(f"replies: done preview failed: {type(exc).__name__}: {exc}")
-        return ""
-    out = ["What each one hides in the brief you replied to:"]
+    when = "They leave the brief from tomorrow and come off the list after 30 days."
+    items = None
+    if brief_text.strip():
+        try:
+            items = {(i.get("done") or "").strip().lower(): i for i in match_done(things, brief_text)}
+        except Exception as exc:  # the confirmation still goes out without it
+            brief.log(f"replies: done preview failed: {type(exc).__name__}: {exc}")
+    if items is None:
+        return f"Marked done. {when}\n\n" + "\n".join(f"- **{t}**" for t in things)
+    rows, matched = [], 0
     for thing in things:
         item = items.get(thing.strip().lower()) or {}
         hides = [h for h in item.get("hides") or [] if h]
-        out.append(f"\n\u2022 {thing}")
         if hides:
-            out += [f"    hides: \u201c{h}\u201d" for h in hides]
+            matched += 1
+            rows.append(f"- **{thing}** hides " + " and ".join(f"\u201c{h}\u201d" for h in hides))
         else:
             suggest = (item.get("suggest") or "").strip()
-            out.append("    matches nothing in that brief" + (
-                f"; to hide what you probably meant, reply \u201cdone {suggest}\u201d"
-                if suggest else ""))
-    return "\n".join(out)
+            rows.append(f"- **{thing}** matches nothing in that brief"
+                        + (f". To hide what you probably meant, reply \u201cdone {suggest}\u201d" if suggest else ""))
+    n = len(things)
+    if matched == n:
+        lead = ("Marked done. It matched a bullet in the brief you replied to." if n == 1 else
+                f"Marked done. {'Both' if n == 2 else 'All ' + str(n)} matched a bullet in the brief you replied to.")
+    else:
+        lead = f"Marked done. {matched} of {n} matched a bullet in the brief you replied to."
+    return f"{lead} {when}\n\n" + "\n".join(rows)
 
 
 def apply(which: str, who: str, note: str, commands: list[tuple[str, str]], history: list[dict]):
@@ -328,8 +351,7 @@ def apply(which: str, who: str, note: str, commands: list[tuple[str, str]], hist
                 continue
             entry = f"- {today} {thing} ({who})"
             note = insert_under(note, SECTIONS[which]["done"], entry)
-            added.append({"rule": entry, "feedback": None, "done": thing,
-                          "said": f"Marked done: {thing}. It leaves the brief from tomorrow; this entry is deleted after {DONE_DAYS} days."})
+            added.append({"rule": entry, "feedback": None, "done": thing, "said": f"Marked done: {thing}"})
             said.append(added[-1]["said"])
         else:
             rule = f"- {thing}"
@@ -384,15 +406,19 @@ async def main(dry_run: bool) -> None:
                                                      "lines": [x for a in added for x in (a["rule"], a["feedback"]) if x],
                                                      "summary": [a["said"] for a in added]})
                             state["history"] = state["history"][-50:]
-                        body = "\n".join(said)
                         done_things_added = [a["done"] for a in added if a.get("done")]
+                        parts = []
                         if done_things_added:
-                            preview = done_preview(done_things_added, brief_replied_to(m["id"]))
-                            body += ("\n\n" + preview) if preview else ""
+                            parts.append(done_section(done_things_added, brief_replied_to(m["id"])))
+                        other = [s for s in said if not s.startswith("Marked done: ")]
+                        if other:
+                            parts.append("\n".join(f"- {s}" for s in other))
                         if show:
-                            body += ("\n\n" if body else "") + f"Current list (Trilium note \"{NOTES[which]}\"):\n\n{new_note.strip()}"
+                            parts.append(f"Current list (Trilium note \u201c{NOTES[which]}\u201d):\n\n```\n{new_note.strip()}\n```")
                         if unknown:
-                            body += "\n\nNot understood, so ignored: " + " / ".join(unknown[:5]) + "\n\n" + HELP.format(what=what)
+                            parts.append("Not understood, so ignored: " + " / ".join(f"\u201c{u}\u201d" for u in unknown[:5])
+                                         + "\n\n" + HELP.format(what=what))
+                        body = "\n\n".join(parts)
                         reply(m["id"], body.strip())
             except Exception as exc:  # one bad reply mustn't stop the rest, or the email after
                 brief.log(f"replies: error on {m['subject']!r}: {type(exc).__name__}: {exc}")
