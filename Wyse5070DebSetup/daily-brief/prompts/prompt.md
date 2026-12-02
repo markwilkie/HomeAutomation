@@ -128,7 +128,13 @@ From these, find:
   marked with "?": "come over for Thanksgiving if you're still in town",
   "you're welcome to stay with us", "let me know if you want the
   tickets" all wait on an answer (2026-11-26: an unanswered Thanksgiving
-  invitation by text was missed).
+  invitation by text was missed). With `texts_digest`, judge these from
+  its `awaiting_reply` list: every thread from the last 10 days where I
+  sent the last message, with my messages in full and their message
+  before mine. Don't open conversations to look for asks; open one with
+  `get_conversation` only when an `awaiting_reply` entry still can't be
+  judged, at most 2 in all (2026-12-02: opening thread after thread to
+  find invitations raised the brief's cost ~45%).
 - **Busy threads**: 3+ messages since yesterday morning that are actually
   interesting (family and friends planning things, news, decisions) —
   what happened and anything I may have missed (a plan that changed, a
