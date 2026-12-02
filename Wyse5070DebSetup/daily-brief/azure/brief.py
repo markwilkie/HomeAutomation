@@ -263,13 +263,20 @@ async def texts_digest(session: ClientSession) -> str:
         if not messages:
             continue
         recent = [m for m in messages if m[0] >= yesterday_6am]
-        if messages[-1][1] and messages[-1][0] >= waiting_since and len(awaiting) < TEXTS_WAITING_MAX:
+        waiting = messages[-1][1] and messages[-1][0] >= waiting_since and len(awaiting) < TEXTS_WAITING_MAX
+        if waiting:
             awaiting.append(_awaiting_reply(name, conv_id, messages))
         # Busy: everything since yesterday. Quiet with my last word: kept
         # (it may be an ask nobody answered -- Waiting on others; 2026-11-14
         # these were dropped and "Dinner Friday the 20th?" was missed), with
         # a little context. Otherwise the last few.
-        if len(recent) >= TEXTS_BUSY:
+        if waiting:
+            # my trailing messages are in awaiting_reply; show what led up to them
+            i = len(messages)
+            while i > 0 and messages[i - 1][1]:
+                i -= 1
+            shown = messages[max(0, i - 3):i]
+        elif len(recent) >= TEXTS_BUSY:
             shown = recent
         elif messages[-1][1] and not recent:
             shown = messages[-3:]
@@ -283,6 +290,7 @@ async def texts_digest(session: ClientSession) -> str:
                 "unread": int(unread or 0),
                 "last_at": messages[-1][0].astimezone(TZ).strftime("%a %-m/%-d %-I:%M %p"),
                 "last_from_me": messages[-1][1],
+                **({"my_last_messages": "in awaiting_reply"} if waiting else {}),
                 "messages_since_yesterday": len(recent),
                 "messages": [
                     {
@@ -313,6 +321,18 @@ async def texts_digest(session: ClientSession) -> str:
         for conv in conversations:
             limit = keep * 5 if conv["messages_since_yesterday"] >= TEXTS_BUSY else keep
             conv["messages"] = [{**m, "text": m["text"][:chars]} for m in conv["messages"][-limit:]]
+    # Still too big: leave out quiet threads, and say how many so a cut is
+    # visible instead of mid-JSON. First those already in awaiting_reply
+    # (only their lead-up is lost), then the oldest. awaiting_reply stays.
+    left_out = 0
+    while size() > TEXTS_BUDGET_CHARS:
+        quiet = [i for i, c in enumerate(conversations) if c["messages_since_yesterday"] < TEXTS_BUSY]
+        if not quiet:
+            break
+        covered = [i for i in quiet if "my_last_messages" in conversations[i]]
+        conversations.pop((covered or quiet)[-1])  # newest first, so the last is the oldest
+        left_out += 1
+        result["quiet_conversations_left_out"] = left_out
     return json.dumps(result, ensure_ascii=False, separators=(",", ":"))
 
 

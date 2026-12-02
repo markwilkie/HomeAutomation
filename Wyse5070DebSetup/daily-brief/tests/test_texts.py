@@ -38,7 +38,8 @@ def test_quiet_thread_where_i_asked_last_is_kept(monkeypatch):
     names = {c["name"]: c for c in out["conversations"]}
     assert set(names) == {"Isaac Wellborn", "Karl Abel"}
     isaac = names["Isaac Wellborn"]
-    assert isaac["last_from_me"] and isaac["messages"][-1]["text"] == "Dinner Friday the night of the 20th?"
+    assert isaac["last_from_me"]
+    assert out["awaiting_reply"][0]["my_messages"][-1]["text"] == "Dinner Friday the night of the 20th?"
 
 
 def test_awaiting_reply_has_my_whole_messages_and_is_never_trimmed(monkeypatch):
@@ -50,7 +51,7 @@ def test_awaiting_reply_has_my_whole_messages_and_is_never_trimmed(monkeypatch):
     # enough quiet chatter that the digest has to trim
     for n in range(60):
         monkeypatch.setitem(CONVERSATIONS, str(5000 + n), (f"Chatty {n}", [
-            (1.6, "→", "Me", "y" * 270), (1.5, "←", f"Chatty {n}", "x" * 270)]))
+            (1.6, "→", "Me", "y" * 270), (1 + n / 100, "←", f"Chatty {n}", "x" * 270)]))
     monkeypatch.setattr(brief, "call_mcp", fake_call)
     out = json.loads(asyncio.run(brief.texts_digest(None)))
     waiting = {w["name"]: w for w in out["awaiting_reply"]}
@@ -60,5 +61,17 @@ def test_awaiting_reply_has_my_whole_messages_and_is_never_trimmed(monkeypatch):
     assert jamie["their_message_before"]["text"] == "Back in Seattle for a bit"
     assert waiting["Isaac Wellborn"]["their_message_before"]["from"] == "Isaac Wellborn"
     convs_out = {c["name"]: c for c in out["conversations"]}
-    assert len(convs_out["Jamie"]["messages"][-1]["text"]) < len(long_invite)  # conversations were trimmed
+    # over the cap: threads already in awaiting_reply go first, then the oldest
+    assert out["quiet_conversations_left_out"] > 2
+    assert "Jamie" not in convs_out and "Isaac Wellborn" not in convs_out
+    assert "Chatty 0" in convs_out and "Chatty 59" not in convs_out
+
+
+def test_awaiting_thread_shows_only_the_lead_up_in_conversations(monkeypatch):
+    monkeypatch.setattr(brief, "call_mcp", fake_call)
+    out = json.loads(asyncio.run(brief.texts_digest(None)))
+    isaac = {c["name"]: c for c in out["conversations"]}["Isaac Wellborn"]
+    assert [m["text"] for m in isaac["messages"]] == ["half an hour*"]
+    assert isaac["my_last_messages"] == "in awaiting_reply"
+    assert "quiet_conversations_left_out" not in out
     assert len(json.dumps(out, ensure_ascii=False, separators=(",", ":"))) <= brief.MAX_TOOL_OUTPUT_CHARS
