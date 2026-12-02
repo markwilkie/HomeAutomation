@@ -89,7 +89,7 @@ def test_footer_lists_every_reply_command_in_small_type():
     import send_mail
     import replies
     html = send_mail.render_brief_html("## Today\n- thing\n\n---\n\n" + run.footer(run.CONFIG["jobs"]["brief"]))
-    footer = html[html.index("<div style="font-size:12px"):]  # small type
+    footer = html[html.index('<div style="font-size:12px'):]  # small type
     assert "To adjust the brief" in footer and footer.count("<li>") == 5
     for verb in set(replies.VERBS.values()) | {"undo", "show"}:
         assert f"<b>{verb}</b>" in footer, verb
