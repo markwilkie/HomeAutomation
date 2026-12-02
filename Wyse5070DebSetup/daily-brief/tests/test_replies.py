@@ -122,3 +122,10 @@ def test_prune_done_drops_entries_past_30_days_only():
     emptied, removed = replies.prune_done(new, replies.datetime.date(2027, 3, 1))
     assert removed == 2 and emptied.split("\n")[emptied.split("\n").index("DONE") + 1] == "-"
     assert replies.prune_done(BRIEF_NOTE, today) == (BRIEF_NOTE, 0)
+
+
+def test_parse_several_commands_on_one_line():
+    cmds, unknown = replies.parse("done jennie dental plan, done geico")
+    assert cmds == [("done", "jennie dental plan"), ("done", "geico")] and unknown == []
+    cmds, _ = replies.parse("skip wine, beer and cider bars; more jazz, and show")
+    assert cmds == [("skip", "wine, beer and cider bars"), ("more", "jazz"), ("show", "")]

@@ -66,7 +66,7 @@ VERBS = {"skip": "skip", "no": "skip", "less": "skip", "more": "more", "add": "m
 # Ends every reply we send. A reply to Mark lands in his own Inbox as
 # "RE: Daily Brief", so without this it would be read as a command next run.
 MARKER = "(Automated reply from the brief.)"
-HELP = """To adjust {what}, reply with one command per line:
+HELP = """To adjust {what}, reply with commands, one per line or separated by commas:
   skip <thing>   (or: no, less)  e.g. "skip ice skating"
   more <thing>   (or: add, like) e.g. "more breweries"
   done <thing>   daily brief only: you've handled it, e.g. "done Jennie dental plan";
@@ -139,15 +139,25 @@ def read_reply(message_id: str) -> tuple[bool, str, str]:
 _SIGNATURE = re.compile(r"^(sent from|get outlook|-- ?$|__+$|from:|on .+ wrote:)", re.I)
 
 
+_COMMAND_SPLIT = re.compile(
+    r"\s*[,;]\s*(?:and\s+)?(?=(?:please\s+)?(?:" + "|".join(sorted(VERBS) + ["undo", "show"]) + r")\b)", re.I)
+
+
 def parse(text: str) -> tuple[list[tuple[str, str]], list[str]]:
     """([(command, thing)], lines not understood). Stops at a signature or quote."""
     commands, unknown = [], []
+    segments = []
     for raw in text.splitlines():
         line = raw.strip().strip("•*-").strip()
         if not line:
             continue
         if _SIGNATURE.match(line) or line.startswith(">"):
             break
+        # Several commands on one line, split at a comma or semicolon that is
+        # followed by a command word: "done jennie dental plan, done geico".
+        # A comma inside a thing stays ("skip wine, beer and cider bars").
+        segments += [s.strip() for s in _COMMAND_SPLIT.split(line) if s.strip()]
+    for line in segments:
         words = re.sub(r"^please[, ]+", "", line, flags=re.I).rstrip(".!").split(None, 1)
         verb = words[0].lower().rstrip(":,") if words else ""
         if verb in ("undo", "show") and len(words) == 1:
