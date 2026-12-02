@@ -362,6 +362,16 @@
         </div>
       </div>
       <div class="card disabled">
+        <div class="row"><span class="name">Kindle highlights</span><span class="port">8608</span></div>
+        <div class="desc">My Kindle + Scribe highlights and notes (Kindle Notebook, synced nightly): search,
+          browse the library, one book's highlights. Read-only; the cron sync is the only writer.</div>
+        <div class="meta">Path <code>/kindle/</code> · container <code>mcp-kindle</code> · skill: kindle-highlights</div>
+        <div class="links">
+          <a href="https://github.com/markwilkie/kindle-highlights/blob/main/README.md" target="_blank" rel="noopener">README</a>
+          <a href="https://github.com/markwilkie/kindle-highlights/blob/main/skill/SKILL.md" target="_blank" rel="noopener">Skill</a>
+        </div>
+      </div>
+      <div class="card disabled">
         <div class="row"><span class="name">Monarch Money</span><span class="port">8602</span></div>
         <div class="desc">Accounts, transactions, budgets, cash flow. Upstream robcerda/monarch-mcp-server wrapped
           with supergateway. Restaurant Finder reads its history through this.</div>
@@ -450,6 +460,17 @@
         <div class="row"><span class="name">TripTracker backup</span><span class="badge ok">3am daily</span></div>
         <div class="desc">Backs up TripTracker's database</div>
         <div class="meta"><code>~/github/TripTracker/scripts/backup.sh</code> · log <code>~/backup.log</code></div>
+      </div>
+      <div class="card disabled" id="kindle-sync-card">
+        <div class="row"><span class="name">Kindle Notebook sync</span><span class="badge ok" id="kindle-sync-badge">3:40am daily</span></div>
+        <div class="desc">Pulls highlights and notes from read.amazon.com/notebook for the Kindle MCP server
+          (Sundays re-reads every book). Amazon sign-in expires every few weeks: re-run
+          <code>ssh -t 192.168.15.30 ~/github/kindle-highlights/deploy/kh login</code>.</div>
+        <div class="desc" id="kindle-sync-status">Status: loading…</div>
+        <div class="meta">crontab · <code>/mnt/data/appdata/kindle-highlights</code> · log <code>~/kindle-sync.log</code></div>
+        <div class="links">
+          <a href="https://github.com/markwilkie/kindle-highlights/blob/main/deploy/setup-kindle-highlights.sh" target="_blank" rel="noopener">Setup &amp; notes</a>
+        </div>
       </div>
       <div class="card disabled" id="photo-sync-card">
         <div class="row"><span class="name">Photo backup + edit saver</span><span class="badge ok" id="photo-sync-badge">1am / 2am daily</span></div>
@@ -612,6 +633,19 @@ fetch('photo-status.json', {cache: 'no-store'}).then(r => r.ok ? r.json() : null
     if (days < 3) badge.className = 'badge warn';
   }
   if (b.ok === false || e.ok === false) badge.className = 'badge warn';
+  el.textContent = parts.join(' · ');
+}).catch(() => {});
+// Kindle Notebook sync status (kindle-status.json is written by kindle-highlights' deploy/cron-sync.sh after each run)
+fetch('kindle-status.json', {cache: 'no-store'}).then(r => r.ok ? r.json() : null).then(d => {
+  const el = document.getElementById('kindle-sync-status'), badge = document.getElementById('kindle-sync-badge');
+  if (!d) { el.textContent = 'Status: not run yet'; return; }
+  const ago = t => t ? Math.round((Date.now() - Date.parse(t)) / 36e5) + ' h ago' : 'never';
+  const n = Object.values(d.highlights || {}).reduce((a, b) => a + b, 0);
+  const parts = ['Last good sync ' + ago(d.last_sync_ok), d.books + ' books, ' + n + ' highlights'];
+  if (d.signin !== 'ok') parts.unshift('Amazon sign-in ' + (d.signin || 'unknown').toUpperCase() + ': run kh login');
+  if (d.error) parts.push(d.error);
+  const stale = !d.last_sync_ok || Date.now() - Date.parse(d.last_sync_ok) > 36 * 36e5;
+  if (d.signin !== 'ok' || d.error || stale) badge.className = 'badge warn';
   el.textContent = parts.join(' · ');
 }).catch(() => {});
 </script>
