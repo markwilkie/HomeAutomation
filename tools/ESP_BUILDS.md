@@ -108,3 +108,14 @@ cost nothing.
 
 Check what a build would do without doing it:
 `ninja -C <project>\build -n -d explain` (after `tools\esp-build.ps1 -ProjectDir <project> -ActivateOnly`).
+
+## Rollback (2026-12-01)
+Every flash must be undoable without a rebuild. `tools/flash-esp32.ps1` copies each image it writes
+(flash_args + the .bin files) to `%LOCALAPPDATA%\fw-archive\<board MAC>\<time>_<project>_<version>\`,
+keyed by board because several projects share one. A board with no archive yet gets its whole flash
+read back first (~90 s). `flash.ps1 -Rollback` writes the previous entry back in seconds;
+`-FromArchive <folder>` writes a specific one. The newest 10 per board are kept.
+
+Why: SpaV2 0.1.2 added a 17th Matter endpoint with `CONFIG_ESP_MATTER_MAX_DYNAMIC_ENDPOINT_COUNT=16`, so
+Matter never started and the spa dropped out of HA. The 0.1.1 image had been overwritten by the build,
+and going back meant a 2,008-step rebuild. Check that cap (it counts the root node) when adding endpoints.

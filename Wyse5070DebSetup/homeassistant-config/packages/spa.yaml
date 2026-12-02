@@ -143,6 +143,20 @@ template:
           {% if v < -100 %}{{ none }}
           {% else %}{{ (v * 9 / 5 + 32 if c else v) | round(1) }}{% endif %}
 
+      - name: "Spa pH probe body temperature"
+        unique_id: spa_ph_probe_body_temperature
+        device_class: temperature
+        state_class: measurement
+        unit_of_measurement: "°F"
+        # Second DS18B20 strapped to the pH probe body where it leaves the tee
+        # (firmware 0.1.2+, Matter endpoint 16). -273.15 C (-459.67 F) = no sensor.
+        # For the pH temperature-lag analysis; not on the dashboard.
+        state: >-
+          {% set v = states('sensor.under_deck_spa_monitor_temperature_16') | float(-999) %}
+          {% set c = state_attr('sensor.under_deck_spa_monitor_temperature_16', 'unit_of_measurement') == '°C' %}
+          {% if v < -100 %}{{ none }}
+          {% else %}{{ (v * 9 / 5 + 32 if c else v) | round(1) }}{% endif %}
+
       - name: "Spa pH all"  # entity_id sensor.spa_ph_all; shown as "(all readings)" via registry.yaml
         unique_id: spa_ph_all
         device_class: ph

@@ -13,12 +13,24 @@
 #      readable from Windows without touching the board.
 #   2. esptool read_mac -- resets the board, so only used when exactly one
 #      Espressif board is attached.
+#
+# Rollback (added 2026-12-01, after SpaV2 0.1.2 failed to start Matter and the
+# 0.1.1 image no longer existed -- getting back meant a 2,000-step rebuild):
+# every successful flash copies what it wrote to
+# %LOCALAPPDATA%\fw-archive\<board MAC>\<time>_<project>_<version>\, keyed by
+# board because several projects share one board. If a board has no archive
+# yet, its whole flash is read back first (~90 s) so even that first flash can
+# be undone. -Rollback writes the previous entry back (no build, seconds);
+# -FromArchive <folder name> writes a specific one. The newest 10 per board
+# are kept.
 param(
     [Parameter(Mandatory)] [string]$ProjectDir,
     [Parameter(Mandatory)] [string]$ExpectedMac,
     [string]$Port,
     [int]$Jobs = 4,
-    [switch]$NoBuild
+    [switch]$NoBuild,
+    [switch]$Rollback,
+    [string]$FromArchive
 )
 # No global ErrorActionPreference=Stop: Windows PowerShell 5.1 turns any
 # native-tool stderr (ESP-IDF's activation, idf.py progress) into a
@@ -64,6 +76,43 @@ if (-not $target) {
     }
 }
 
+$archRoot = Join-Path $env:LOCALAPPDATA ("fw-archive\" + ($target.Mac -replace ':', ''))
+function Get-Archives { if (Test-Path $archRoot) { @(Get-ChildItem $archRoot -Directory | Sort-Object Name) } else { @() } }
+function Write-FromDir([string]$dir) {
+    Push-Location $dir
+    try {
+        python -m esptool --chip esp32c6 -p $target.Port -b 460800 --before default_reset --after hard_reset write_flash '@flash_args'
+        if ($LASTEXITCODE -ne 0) { throw "esptool write_flash failed ($LASTEXITCODE)" }
+    } finally { Pop-Location }
+}
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+
+if ($Rollback -or $FromArchive) {
+    $arch = Get-Archives
+    if ($FromArchive) {
+        $src = Join-Path $archRoot $FromArchive
+        if (-not (Test-Path (Join-Path $src 'flash_args'))) { throw "No archive '$FromArchive' for $($target.Mac). Have: $(($arch | % Name) -join ', ')" }
+    } else {
+        if ($arch.Count -lt 2) { throw "Nothing to roll back to for $($target.Mac): archive has $($arch.Count) entr$(if ($arch.Count -eq 1) {'y'} else {'ies'}) in $archRoot." }
+        $src = $arch[-2].FullName
+    }
+    $name = Split-Path $src -Leaf
+    Write-Host "Rolling $($target.Mac) on $($target.Port) back to $name (no build)"
+    Write-FromDir $src
+    # Record it as what's installed now, so the next -Rollback goes back from here.
+    Copy-Item $src (Join-Path $archRoot "${stamp}_rollback-to_$name") -Recurse
+    return
+}
+
+if ((Get-Archives).Count -eq 0) {
+    $dump = Join-Path $archRoot "${stamp}_installed-before-first-archive"
+    New-Item -ItemType Directory -Force $dump | Out-Null
+    Write-Host "No saved copy of what's on $($target.Mac) yet: reading its whole flash first (~90 s) so this flash can be rolled back."
+    python -m esptool --chip esp32c6 -p $target.Port -b 460800 --before default_reset --after no_reset read_flash 0 ALL (Join-Path $dump 'flash.bin')
+    if ($LASTEXITCODE -ne 0) { Remove-Item $dump -Recurse -Force; throw "Couldn't read the board's flash for a rollback copy ($LASTEXITCODE). Not flashing." }
+    Set-Content -Encoding ascii (Join-Path $dump 'flash_args') '0x0 flash.bin'
+}
+
 if ($NoBuild) {
     # Dry run. ESP-IDF's bootloader sub-build and partition size check show up
     # every time; anything else means build/ is behind the source.
@@ -89,3 +138,20 @@ try {
 } finally {
     Pop-Location
 }
+
+# Keep exactly what was written, for -Rollback.
+$dst = Join-Path $archRoot "$(Get-Date -Format 'yyyyMMdd-HHmmss')_$($desc.project_name)_$($desc.project_version)"
+New-Item -ItemType Directory -Force $dst | Out-Null
+foreach ($f in @('flash_args', 'project_description.json', 'build-info.txt')) {
+    if (Test-Path (Join-Path $build $f)) { Copy-Item (Join-Path $build $f) $dst }
+}
+foreach ($line in Get-Content (Join-Path $build 'flash_args')) {
+    if ($line -match '^0x[0-9a-fA-F]+\s+(\S+)') {
+        $rel = $Matches[1]
+        $to = Join-Path $dst $rel
+        New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
+        Copy-Item (Join-Path $build $rel) $to
+    }
+}
+Get-Archives | Select-Object -SkipLast 10 | Remove-Item -Recurse -Force
+Write-Host "Saved for rollback: $dst  (undo with: flash.ps1 -Rollback)"

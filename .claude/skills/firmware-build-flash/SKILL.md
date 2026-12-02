@@ -29,6 +29,17 @@ activate ESP-IDF).
   of those forces a full rebuild or a wrong-install build.
 - Never pipe a build through `Select-Object -First N` / `head`: it kills the build
   mid-run. Send output to a log file and read the tail.
+- **Rollback before every flash.** Never flash without a way back that needs no
+  rebuild. `flash-esp32.ps1` saves every image it writes to
+  `%LOCALAPPDATA%\fw-archive\<board MAC>\` (and reads the whole flash first if
+  that board has no archive yet); `.\<project>\flash.ps1 -Rollback` writes the
+  previous one back in seconds, `-FromArchive <folder>` a specific one. Before
+  flashing, check the archive has the image that's on the board now; after
+  flashing, confirm the device rejoins and reports (HA, or the boot log) before
+  calling it done. If it doesn't, roll back first, investigate after.
+- Adding Matter endpoints: check `CONFIG_ESP_MATTER_MAX_DYNAMIC_ENDPOINT_COUNT`
+  (counts the root node). SpaV2 0.1.2 went to 17 with a cap of 16 and Matter
+  didn't start at all (2026-12-01).
 - Matter builds can take minutes: run them with `run_in_background` and wait for
   the notification. Use `-Jobs 2` when the owner is away or it's unattended
   (memory: a full-parallel esp-matter build runs this PC out of memory).

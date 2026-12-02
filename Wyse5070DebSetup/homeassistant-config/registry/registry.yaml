@@ -459,6 +459,12 @@ entities:
   sensor.spa_water_temperature_raw:
     name: Spa water temperature (raw)
     hidden: true
+  sensor.spa_ph_probe_body_temperature:
+    area: under_deck
+    hidden: true
+  sensor.under_deck_spa_monitor_temperature_16:
+    name: Spa pH probe body temperature (raw)
+    hidden: true
   switch.bedroom_mini_split_ac_bridge:
     name: Main Power (True Off)
   switch.hidden_awning_state_on_down:

@@ -43,3 +43,6 @@ CONFIG_CHIP_PROJECT_CONFIG="include/chip_project_config.h"
 # The DevKitM-1's only PC link is USB-Serial-JTAG: make it the primary console
 # so the serial calibration commands (PHCAL/ORPCAL) can be typed in.
 CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+
+# Endpoints 1-16 plus the root node (default cap is 16; 0.1.2 failed to start Matter at 17)
+CONFIG_ESP_MATTER_MAX_DYNAMIC_ENDPOINT_COUNT=20
