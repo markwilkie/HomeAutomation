@@ -197,6 +197,9 @@ async def todo_due_tasks(session: ClientSession) -> str:
 TEXTS_OPEN_DAYS = 14  # how far back an unanswered text still counts as open (prompt.md: How long items stay)
 TEXTS_BUSY = 3  # messages since yesterday morning that make a thread "busy" (this many or more)
 TEXTS_BODY_CHARS = 280
+TEXTS_WAITING_DAYS = 10  # prompt.md: waiting on others stays 10 days from my latest ask
+TEXTS_WAITING_CHARS = 600  # my unanswered messages are shown in full up to this
+TEXTS_WAITING_MAX = 25  # threads in awaiting_reply, newest first
 TEXTS_BUDGET_CHARS = MAX_TOOL_OUTPUT_CHARS - 500
 _TEXTS_CONV_RE = re.compile(r"^- (.+?)(?: \((\d+) unread\))? \(ID: (\S+), last: (\S+)\)$", re.M)
 # get_conversation lines: "[2026-10-28T23:06:36Z] → Me: «text»" (→ = sent by
@@ -206,6 +209,27 @@ _TEXTS_MSG_RE = re.compile(r"^\[(\S+)\] (←|→) (.+?): «(.*?)»", re.M | re.S
 
 def _utc(stamp: str) -> datetime.datetime:
     return datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+
+
+def _awaiting_reply(name: str, conv_id: str, messages: list) -> dict:
+    """A thread where I sent the last message(s): all of my trailing
+    messages in full, and the message of theirs just before them."""
+    i = len(messages)
+    while i > 0 and messages[i - 1][1]:
+        i -= 1
+    mine = messages[i:][-3:]
+    before = messages[i - 1] if i > 0 else None
+    return {
+        "name": name,
+        "id": conv_id,
+        "group": name.endswith("[group]"),
+        "my_last_at": mine[-1][0].astimezone(TZ).strftime("%a %-m/%-d %-I:%M %p"),
+        "my_messages": [{"at": at.astimezone(TZ).strftime("%a %-m/%-d %-I:%M %p"),
+                         "text": body[:TEXTS_WAITING_CHARS]} for at, _, _, body in mine],
+        "their_message_before": before and {
+            "at": before[0].astimezone(TZ).strftime("%a %-m/%-d %-I:%M %p"),
+            "from": before[2], "text": before[3][:TEXTS_BODY_CHARS]},
+    }
 
 
 async def texts_digest(session: ClientSession) -> str:
@@ -226,7 +250,8 @@ async def texts_digest(session: ClientSession) -> str:
     )
     listing = await call_mcp(session, "list_conversations", {"limit": 100})
 
-    conversations = []
+    conversations, awaiting = [], []
+    waiting_since = now - datetime.timedelta(days=TEXTS_WAITING_DAYS)
     for name, unread, conv_id, last in _TEXTS_CONV_RE.findall(listing):
         if _utc(last) < open_since:
             break  # sorted newest first
@@ -238,6 +263,8 @@ async def texts_digest(session: ClientSession) -> str:
         if not messages:
             continue
         recent = [m for m in messages if m[0] >= yesterday_6am]
+        if messages[-1][1] and messages[-1][0] >= waiting_since and len(awaiting) < TEXTS_WAITING_MAX:
+            awaiting.append(_awaiting_reply(name, conv_id, messages))
         # Busy: everything since yesterday. Quiet with my last word: kept
         # (it may be an ask nobody answered -- Waiting on others; 2026-11-14
         # these were dropped and "Dinner Friday the 20th?" was missed), with
@@ -268,13 +295,18 @@ async def texts_digest(session: ClientSession) -> str:
             }
         )
 
-    result = {"problem": problem, "open_window_days": TEXTS_OPEN_DAYS, "conversations": conversations}
+    result = {"problem": problem, "open_window_days": TEXTS_OPEN_DAYS,
+              "awaiting_reply": awaiting, "conversations": conversations}
 
     def size() -> int:
         return len(json.dumps(result, ensure_ascii=False, separators=(",", ":")))
 
     # Fit the tool-output cap by trimming, quiet threads before busy ones,
     # rather than having the tail (oldest activity) cut off mid-JSON.
+    # awaiting_reply is never trimmed: judging an unanswered ask or
+    # invitation needs my whole message, and when it was cut to 100 chars
+    # the model reopened thread after thread (2026-12-02: 25-38 text
+    # lookups a day, input up ~45%).
     for keep, chars in ((4, TEXTS_BODY_CHARS), (2, 160), (1, 100)):
         if size() <= TEXTS_BUDGET_CHARS:
             break
@@ -662,7 +694,7 @@ async def generate_brief(prompt_text: str, request: str | None = None, prefetch:
                 {
                     "type": "function",
                     "name": "texts_digest",
-                    "description": f"My SMS + RCS texts: every conversation active in the last {TEXTS_OPEN_DAYS} days with its latest messages, who sent the last one, and how busy it's been since yesterday morning. One call covers everything; includes the fix steps if the texts connection is broken.",
+                    "description": f"My SMS + RCS texts: every conversation active in the last {TEXTS_OPEN_DAYS} days with its latest messages, who sent the last one, and how busy it's been since yesterday morning; plus awaiting_reply, every thread from the last {TEXTS_WAITING_DAYS} days where I sent the last message, with my messages in full. One call covers everything; includes the fix steps if the texts connection is broken.",
                     "parameters": {"type": "object", "properties": {}},
                     "strict": False,
                 }

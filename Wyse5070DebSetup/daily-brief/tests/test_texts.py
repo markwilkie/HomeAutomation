@@ -39,3 +39,26 @@ def test_quiet_thread_where_i_asked_last_is_kept(monkeypatch):
     assert set(names) == {"Isaac Wellborn", "Karl Abel"}
     isaac = names["Isaac Wellborn"]
     assert isaac["last_from_me"] and isaac["messages"][-1]["text"] == "Dinner Friday the night of the 20th?"
+
+
+def test_awaiting_reply_has_my_whole_messages_and_is_never_trimmed(monkeypatch):
+    long_invite = ("We're doing Thanksgiving at our place this year and if you're still in town "
+                   "you'd be very welcome to come over, bring anyone you like. " * 4).strip()
+    monkeypatch.setitem(CONVERSATIONS, "3001", ("Jamie", [
+        (3, "←", "Jamie", "Back in Seattle for a bit"),
+        (2, "→", "Me", "Great to hear!"), (2, "→", "Me", long_invite)]))
+    # enough quiet chatter that the digest has to trim
+    for n in range(60):
+        monkeypatch.setitem(CONVERSATIONS, str(5000 + n), (f"Chatty {n}", [
+            (1.6, "→", "Me", "y" * 270), (1.5, "←", f"Chatty {n}", "x" * 270)]))
+    monkeypatch.setattr(brief, "call_mcp", fake_call)
+    out = json.loads(asyncio.run(brief.texts_digest(None)))
+    waiting = {w["name"]: w for w in out["awaiting_reply"]}
+    assert set(waiting) == {"Isaac Wellborn", "Jamie"}  # Karl replied; Old Friend too old
+    jamie = waiting["Jamie"]
+    assert [m["text"] for m in jamie["my_messages"]] == ["Great to hear!", long_invite[:brief.TEXTS_WAITING_CHARS]]
+    assert jamie["their_message_before"]["text"] == "Back in Seattle for a bit"
+    assert waiting["Isaac Wellborn"]["their_message_before"]["from"] == "Isaac Wellborn"
+    convs_out = {c["name"]: c for c in out["conversations"]}
+    assert len(convs_out["Jamie"]["messages"][-1]["text"]) < len(long_invite)  # conversations were trimmed
+    assert len(json.dumps(out, ensure_ascii=False, separators=(",", ":"))) <= brief.MAX_TOOL_OUTPUT_CHARS
