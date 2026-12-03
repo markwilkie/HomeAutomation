@@ -42,6 +42,20 @@
 #     them out. Cost: a dead link or offline phone is noticed later (the
 #     hourly catch-up in texts-mcp still fills anything the feed drops).
 #
+# Plus patches to libgm, the Google Messages library: OpenMessage builds it
+# from its fork (MaxGhenis/gmessages, LIBGM_REF below = the commit
+# PINNED_REF's go.mod points at). The script checks that out into
+# third_party/, applies openmessage/libgm-patches/, and points go.mod at it.
+#   0001-nested-ids-mautrix-166: upstream mautrix/gmessages#166. From Nov 30
+#     2026 ~1:30pm the phone sent conversations and messages with empty
+#     IDs (the real ones are in nested fields), so every chat active since
+#     then collapsed into one blank-ID row that each new text overwrote,
+#     and catch-ups/repairs fetched nothing while reporting success
+#     (found 2026-12-03). Adapted to the fork's spelling
+#     GetLatestMessageAnoherID. Drop it once PINNED_REF's libgm has #166.
+# Images are tagged ${IMAGE_TAG}; the previous tag stays in docker images
+# for rollback (set IMAGE_TAG back in the compose file, docker compose up -d).
+#
 # Data: ${APPDATA_ROOT}/data (session.json = the pairing, messages.db = the
 # archive, unencrypted -- keep it on this host). It was first created in a
 # docker volume (openmessage_openmessage-data) by a hand-run trial; the
@@ -106,7 +120,10 @@ CHROMIUM_DIR="${APPDATA_ROOT}/chromium"
 MCP_STATE_DIR="${APPDATA_ROOT}/texts-mcp"
 REPO_URL="https://github.com/MaxGhenis/openmessage.git"
 PINNED_REF="a455f63"
-BASE_IMAGE="openmessage-upstream:${PINNED_REF}"
+LIBGM_REPO="https://github.com/MaxGhenis/gmessages.git"
+LIBGM_REF="6495a585293d"
+IMAGE_TAG="${PINNED_REF}-libgm166"
+BASE_IMAGE="openmessage-upstream:${IMAGE_TAG}"
 CHROMIUM_IMAGE="lscr.io/linuxserver/chromium:2dba585f-ls60"
 LISTEN_PORT="7007"
 MCP_PORT="8607"
@@ -127,8 +144,24 @@ for patch in "${SCRIPT_DIR}"/openmessage/patches/*.patch; do
   git -C "${BUILD_DIR}" apply "${patch}"
 done
 
+LIBGM_DIR="${BUILD_DIR}/third_party/gmessages"
+echo "==> Fetching libgm ${LIBGM_REPO} at ${LIBGM_REF}"
+grep -q "^replace go.mau.fi/mautrix-gmessages => .*${LIBGM_REF}" "${BUILD_DIR}/go.mod" || {
+  echo "!! ${PINNED_REF}'s go.mod no longer uses libgm ${LIBGM_REF}: update LIBGM_REF and recheck the libgm patches"; exit 1; }
+git clone --quiet "${LIBGM_REPO}" "${LIBGM_DIR}"
+git -C "${LIBGM_DIR}" checkout --quiet "${LIBGM_REF}"
+for patch in "${SCRIPT_DIR}"/openmessage/libgm-patches/*.patch; do
+  echo "==> Applying libgm $(basename "${patch}")"
+  git -C "${LIBGM_DIR}" apply "${patch}"
+done
+rm -rf "${LIBGM_DIR}/.git"
+sed -i "s#^replace go.mau.fi/mautrix-gmessages => .*#replace go.mau.fi/mautrix-gmessages => ./third_party/gmessages#" "${BUILD_DIR}/go.mod"
+# The patched copy has to be in the image before `go mod download`.
+grep -q "^RUN go mod download" "${BUILD_DIR}/Dockerfile" || { echo "!! upstream Dockerfile changed: no 'RUN go mod download'"; exit 1; }
+sed -i "s#^RUN go mod download#COPY third_party ./third_party\nRUN go mod download#" "${BUILD_DIR}/Dockerfile"
+
 echo "==> Building ${BASE_IMAGE}"
-docker build -q -t "${BASE_IMAGE}" --build-arg VERSION="${PINNED_REF}" "${BUILD_DIR}"
+docker build -q -t "${BASE_IMAGE}" --build-arg VERSION="${IMAGE_TAG}" "${BUILD_DIR}"
 
 # One-time move of the trial's data out of its docker volume. The trial
 # container (same name) has to stop first so the database copy is consistent.
@@ -153,7 +186,7 @@ services:
         upstream: ${BUILD_DIR}
       args:
         BASE: ${BASE_IMAGE}
-    image: openmessage:${PINNED_REF}
+    image: openmessage:${IMAGE_TAG}
     container_name: openmessage
     restart: unless-stopped
     user: "$(id -u):$(id -g)"

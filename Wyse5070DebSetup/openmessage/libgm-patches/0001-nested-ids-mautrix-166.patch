@@ -1,0 +1,77 @@
+From b580a1a14f5893d7afcf3538f065b783a0d51a29 Mon Sep 17 00:00:00 2001
+From: "indent[bot]" <297468268+indent[bot]@users.noreply.github.com>
+Date: Thu, 12 Nov 2026 17:48:29 +0200
+Subject: [PATCH] libgm: fall back to nested IDs when conversations and
+ messages arrive without them (#166)
+
+---
+ pkg/libgm/event_handler.go | 49 ++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 49 insertions(+)
+
+diff --git a/pkg/libgm/event_handler.go b/pkg/libgm/event_handler.go
+index 9824021a..c5d0c00c 100644
+--- a/pkg/libgm/event_handler.go
++++ b/pkg/libgm/event_handler.go
+@@ -102,6 +102,7 @@ func (c *Client) decryptInternalMessage(data *gmproto.IncomingRPCMessage) (*Inco
+ 						Msg("Errored decrypted data event content")
+ 					return nil, fmt.Errorf("failed to decode decrypted data event: %w", err)
+ 				}
++				fillMissingIDs(msg.DecryptedMessage)
+ 			}
+ 		} else if msg.Message.EncryptedData2 != nil {
+ 			msg.DecryptedData, err = c.AuthData.RequestCrypto.Decrypt(msg.Message.EncryptedData2)
+@@ -130,6 +131,54 @@ func (c *Client) decryptInternalMessage(data *gmproto.IncomingRPCMessage) (*Inco
+ 	return msg, nil
+ }
+ 
++func fillMissingConversationIDs(conv *gmproto.Conversation) {
++	if conv == nil {
++		return
++	}
++	if conv.ConversationID == "" {
++		conv.ConversationID = conv.GetSomeKindOfGroupID().GetConversationID()
++	}
++	if conv.LatestMessageID == "" {
++		conv.LatestMessageID = conv.GetLatestMessageAnoherID().GetMessageID()
++	}
++}
++
++func fillMissingMessageIDs(msg *gmproto.Message) {
++	if msg == nil {
++		return
++	}
++	if msg.MessageID == "" {
++		msg.MessageID = msg.GetAnotherMessageID().GetMessageID()
++	}
++	if msg.ConversationID == "" {
++		msg.ConversationID = msg.GetSomeKindOfGroupID().GetConversationID()
++	}
++}
++
++func fillMissingIDs(data proto.Message) {
++	switch typed := data.(type) {
++	case *gmproto.UpdateEvents:
++		for _, conv := range typed.GetConversationEvent().GetData() {
++			fillMissingConversationIDs(conv)
++		}
++		for _, msg := range typed.GetMessageEvent().GetData() {
++			fillMissingMessageIDs(msg)
++		}
++	case *gmproto.ListConversationsResponse:
++		for _, conv := range typed.GetConversations() {
++			fillMissingConversationIDs(conv)
++		}
++	case *gmproto.GetConversationResponse:
++		fillMissingConversationIDs(typed.GetConversation())
++	case *gmproto.GetOrCreateConversationResponse:
++		fillMissingConversationIDs(typed.GetConversation())
++	case *gmproto.ListMessagesResponse:
++		for _, msg := range typed.GetMessages() {
++			fillMissingMessageIDs(msg)
++		}
++	}
++}
++
+ func (c *Client) deduplicateHash(id string, hash [32]byte) bool {
+ 	const recentUpdatesLen = len(c.recentUpdates)
+ 	for i := c.recentUpdatesPtr + recentUpdatesLen - 1; i >= c.recentUpdatesPtr; i-- {
