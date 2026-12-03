@@ -109,6 +109,15 @@ FIX_CALL_FAILED = (
     "if it keeps failing, restart it:\n"
     f"  {SSH} 'cd {COMPOSE_DIR} && docker compose restart openmessage'"
 )
+FIX_BLANK_IDS = (
+    "New texts are arriving without conversation IDs, so they're being lost: every "
+    "chat active since then shows up as one blank conversation and repairs fetch "
+    "nothing. This needs a code fix, not a phone step: Google Messages changed how "
+    "it sends texts and the texts server can't read the new form (2026-12-03 this "
+    "was fixed by a libgm patch; see \"libgm patches\" in "
+    "Wyse5070DebSetup/setup-openmessage.sh). Ask Claude to investigate the "
+    "OpenMessage logs."
+)
 NOTE_RECONNECTING = (
     "The texts server is reconnecting to Google Messages (it retries on its own). "
     "If this note persists for more than 30 minutes, check the phone is online, then "
@@ -187,6 +196,18 @@ async def health_problems() -> list[str]:
             "check the phone is online with Google Messages working, then fill the gap:\n"
             + repair_command(newest - GAP_MARGIN)
         )
+
+    # Texts saved without IDs: every chat active since collapses into one
+    # blank row, and catch-ups and repairs fetch nothing while reporting
+    # success. Those rows also keep freshness looking current, so this is the
+    # only check that sees it (2026-11-30 to 12-03: three days of texts
+    # missing, no warning).
+    try:
+        conversations = await get_json("/api/conversations?limit=50")
+    except Exception:
+        conversations = []
+    if any(not (c.get("ConversationID") or "").strip() for c in conversations if isinstance(c, dict)):
+        problems.append(FIX_BLANK_IDS)
     return problems
 
 

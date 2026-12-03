@@ -91,6 +91,11 @@
 #   freshness.stale true        -> archive behind (texts may be missing since
 #                                  freshness.newest_ms); same checks as above,
 #                                  then repair-gap.sh from that date
+#   a conversation with a blank -> texts arriving without IDs (Google changed
+#   ConversationID                 the format; libgm can't read it): needs a
+#                                  code fix, see "libgm patches" above. Repairs
+#                                  can't help until then (repair-gap.sh now says
+#                                  so when it finds 0 texts)
 #   offline > 3h (texts-mcp's   -> gap: texts-mcp backfills it by itself
 #   gap.json)                      every 10 min until clean; manual way is
 #       ssh 192.168.15.30 ~/github/HomeAutomation/Wyse5070DebSetup/openmessage/repair-gap.sh YYYY-MM-DD
