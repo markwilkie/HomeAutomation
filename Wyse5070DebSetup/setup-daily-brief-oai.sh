@@ -67,7 +67,7 @@ cp "${BRIEF_SRC}"/shared/*.py "${BRIEF_SRC}"/shared/*.json "${BRIEF_SRC}"/prompt
 # Generated prompt file (jobs.json lists it after prompt.md / events.md): the same
 # mail-finding rules as mail.py, from mail_sources.json. Deployed prompts stay identical to the repo.
 python3 "${APP_DIR}/mail_guide.py" > "${APP_DIR}/mail_guide.md"
-chmod +x "${APP_DIR}/run.sh" "${APP_DIR}/run_events.sh"
+chmod +x "${APP_DIR}/run.sh" "${APP_DIR}/run_events.sh" "${APP_DIR}/run_replies.sh"
 
 echo ""
 echo "==> Done."
@@ -79,3 +79,5 @@ echo "      0 6 * * * ${APP_DIR}/venv/bin/python ${APP_DIR}/monarch_refresh.py >
 echo "      30 6 * * * ${APP_DIR}/run.sh >> \$HOME/daily-brief-oai.log 2>&1"
 echo "      0 5 * * 4 ${APP_DIR}/run_events.sh >> \$HOME/daily-brief-oai.log 2>&1   # events email, full"
 echo "      0 5 * * 6 ${APP_DIR}/run_events.sh >> \$HOME/daily-brief-oai.log 2>&1    # events email, refresh"
+echo "      */10 7-8 * * * ${APP_DIR}/run_replies.sh >> \$HOME/daily-brief-oai.log 2>&1   # reply commands, 7:00-8:50"
+echo "      0 9 * * * ${APP_DIR}/run_replies.sh >> \$HOME/daily-brief-oai.log 2>&1        # ... and 9:00"

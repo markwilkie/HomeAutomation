@@ -29,19 +29,33 @@ Internal) counts, so a spoofed From can't edit anything. Trilium keeps the
 previous version of a note as a revision.
 
 State (processed ids, change history for undo): ../state/replies.json.
+Ids are Graph immutable ids, which survive a move between folders: normal
+ids change, so a reply deleted after it was handled came back under a new
+id and was handled twice (2026-12-03). Replies received before the switch
+("immutable_since" in the state) count as handled.
 Never blocks the email that follows: the run scripts ignore its exit code.
 
-Usage: replies.py [--dry-run]   # show what it would do, change nothing
+Besides the start of each run, it runs on its own every 10 minutes from 7
+to 9am (run_replies.sh, cron) so a confirmation comes back while the
+brief is still open (user, 2026-12-03). A lock file keeps two runs from
+handling the same reply at once.
+
+Usage: replies.py [--dry-run] [--quiet]
+  --dry-run  show what it would do, change nothing
+  --quiet    log nothing when there's nothing new (the 10-minute checks)
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import datetime
+import fcntl
 import json
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from contextlib import AsyncExitStack
@@ -53,6 +67,8 @@ import brief  # MCP URLs, log()
 import mail  # the one way to find mail (mail_sources.json)
 
 STATE = brief.SCRIPT_DIR.parent / "state" / "replies.json"
+LOCK = STATE.with_suffix(".lock")
+LOCK_WAIT_S = 120
 ALLOWED_SENDERS = {"mark@wilkiefamily.net", "jennie@wilkiefamily.net"}
 LOOKBACK_DAYS = 8
 DONE_DAYS = 30  # longer than any item stays in the brief (14 days asks, 10 waiting)
@@ -96,7 +112,7 @@ def graph(method: str, path: str, body: dict | None = None) -> dict:
         headers={
             "Authorization": f"Bearer {graph_token()}",
             "Content-Type": "application/json",
-            "Prefer": 'outlook.body-content-type="text"',
+            "Prefer": mail.PREFER_IMMUTABLE,
         },
     )
     try:
@@ -133,12 +149,46 @@ def kind_of(subject: str) -> str | None:
     return None
 
 
-def new_replies(done: set[str]) -> list[dict]:
+def new_replies(done: set[str], since: str = "") -> list[dict]:
     """Replies in every folder (mail.find), so one read and deleted before the
-    run still counts."""
-    hits = mail.find(days=LOOKBACK_DAYS, select="id,subject,from,receivedDateTime")
-    return sorted((m for m in hits if m["id"] not in done and kind_of(m.get("subject"))),
+    run still counts. `since`: ISO time; anything received at or before it
+    was handled before ids were immutable."""
+    hits = mail.find(days=LOOKBACK_DAYS, select="id,subject,from,receivedDateTime", immutable_ids=True)
+    return sorted((m for m in hits if m["id"] not in done and kind_of(m.get("subject"))
+                   and m["receivedDateTime"] > since),
                   key=lambda m: m["receivedDateTime"])
+
+
+def load_state(now: datetime.datetime) -> dict:
+    """The state, switched to immutable ids on first use: the old ids can't be
+    matched any more, so they're dropped and everything received until now
+    counts as handled."""
+    state = json.loads(STATE.read_text()) if STATE.exists() else {"done": [], "history": []}
+    if state.get("id_type") != "immutable":
+        state.update(id_type="immutable", done=[],
+                     immutable_since=now.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+    return state
+
+
+@contextlib.contextmanager
+def locked():
+    """True once this run holds the lock (waits up to LOCK_WAIT_S), else False."""
+    LOCK.parent.mkdir(parents=True, exist_ok=True)
+    with open(LOCK, "w") as f:
+        deadline = time.monotonic() + LOCK_WAIT_S
+        while True:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() > deadline:
+                    yield False
+                    return
+                time.sleep(2)
+        try:
+            yield True
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
 
 
 def read_reply(message_id: str) -> tuple[bool, str, str]:
@@ -367,11 +417,29 @@ def apply(which: str, who: str, note: str, commands: list[tuple[str, str]], hist
     return note, said, added, show
 
 
-async def main(dry_run: bool) -> None:
-    state = json.loads(STATE.read_text()) if STATE.exists() else {"done": [], "history": []}
+async def main(dry_run: bool, quiet: bool = False) -> None:
+    with locked() as got_it:
+        if not got_it:
+            brief.log(f"replies: another run held the lock for {LOCK_WAIT_S}s; skipped")
+            return
+        await _main(dry_run, quiet)
+
+
+def save_state(state: dict) -> None:
+    STATE.parent.mkdir(parents=True, exist_ok=True)
+    STATE.write_text(json.dumps(state, indent=1))
+
+
+async def _main(dry_run: bool, quiet: bool) -> None:
+    switching = STATE.exists() and json.loads(STATE.read_text()).get("id_type") != "immutable"
+    state = load_state(datetime.datetime.now(datetime.timezone.utc))
+    if switching:
+        brief.log(f"replies: switched to immutable ids; replies before {state['immutable_since']} count as handled")
+        if not dry_run:
+            save_state(state)
     done = set(state["done"])
-    replies = new_replies(done)
-    if not replies:
+    replies = new_replies(done, state.get("immutable_since", ""))
+    if not replies and not quiet:
         brief.log("replies: none new")
     async with AsyncExitStack() as stack:
         read, write = await stack.enter_async_context(streamable_http_client(brief.MCP_SERVERS["trilium"]))
@@ -426,8 +494,7 @@ async def main(dry_run: bool) -> None:
             if not dry_run:
                 done.add(m["id"])
                 state["done"] = sorted(done)
-                STATE.parent.mkdir(parents=True, exist_ok=True)
-                STATE.write_text(json.dumps(state, indent=1))
+                save_state(state)
 
 
 async def expire_done(session: ClientSession, dry_run: bool) -> None:
@@ -448,5 +515,7 @@ async def expire_done(session: ClientSession, dry_run: bool) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--dry-run", action="store_true")
-    asyncio.run(main(parser.parse_args().dry_run))
+    parser.add_argument("--quiet", action="store_true")
+    args = parser.parse_args()
+    asyncio.run(main(args.dry_run, args.quiet))
     sys.exit(0)

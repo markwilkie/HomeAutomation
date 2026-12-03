@@ -1,3 +1,6 @@
+import datetime
+import json
+
 import replies
 
 EVENTS_NOTE = """Events Taste Profile.
@@ -169,3 +172,40 @@ def test_help_renders_as_a_list():
 def test_done_records_the_thing_for_the_preview():
     _, _, added, _ = replies.apply("brief", "Mark", BRIEF_NOTE, [("done", "Jennie dental"), ("skip", "ads")], [])
     assert [a.get("done") for a in added] == ["Jennie dental", None]
+
+
+def test_switch_to_immutable_ids_drops_old_ids_and_sets_cutoff(tmp_path, monkeypatch):
+    monkeypatch.setattr(replies, "STATE", tmp_path / "replies.json")
+    replies.STATE.write_text(json.dumps({"done": ["old-folder-id"], "history": [{"who": "Mark"}]}))
+    now = datetime.datetime(2026, 12, 3, 20, 0, tzinfo=datetime.timezone.utc)
+    state = replies.load_state(now)
+    assert state["id_type"] == "immutable" and state["done"] == []
+    assert state["immutable_since"] == "2026-12-03T20:00:00Z"
+    assert state["history"] == [{"who": "Mark"}]  # undo still works
+    replies.STATE.write_text(json.dumps({**state, "done": ["imm-1"]}))
+    assert replies.load_state(now + datetime.timedelta(days=1))["done"] == ["imm-1"]  # only once
+
+
+def test_new_replies_uses_immutable_ids_and_skips_before_cutoff(monkeypatch):
+    seen = {}
+
+    def find(**kw):
+        seen.update(kw)
+        return [{"id": "a", "subject": "RE: Daily Brief (OpenAI)", "receivedDateTime": "2026-12-02T16:28:57Z"},
+                {"id": "b", "subject": "RE: Daily Brief (OpenAI)", "receivedDateTime": "2026-12-04T14:00:00Z"},
+                {"id": "c", "subject": "RE: Daily Brief (OpenAI)", "receivedDateTime": "2026-12-04T15:00:00Z"},
+                {"id": "d", "subject": "Lunch?", "receivedDateTime": "2026-12-04T15:00:00Z"}]
+    monkeypatch.setattr(replies.mail, "find", find)
+    got = replies.new_replies({"c"}, "2026-12-03T20:00:00Z")
+    assert [m["id"] for m in got] == ["b"] and seen["immutable_ids"] is True
+
+
+def test_lock_lets_only_one_run_at_a_time(tmp_path, monkeypatch):
+    monkeypatch.setattr(replies, "LOCK", tmp_path / "replies.lock")
+    monkeypatch.setattr(replies, "LOCK_WAIT_S", 0)
+    with replies.locked() as first:
+        assert first
+        with replies.locked() as second:
+            assert not second
+    with replies.locked() as again:
+        assert again

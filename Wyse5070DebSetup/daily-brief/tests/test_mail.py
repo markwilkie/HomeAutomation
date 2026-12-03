@@ -9,8 +9,9 @@ def fake_graph(folders: dict):
     """graph_get stand-in: folder name -> list of messages; missing folder -> RuntimeError."""
     calls = []
 
-    def get(path, params=None):
+    def get(path, params=None, immutable_ids=False):
         calls.append(path)
+        get.immutable.append(immutable_ids)
         if path.startswith("/me/mailFolders/"):
             folder = path.split("/")[3]
             if folder not in folders:
@@ -27,6 +28,7 @@ def fake_graph(folders: dict):
             return {"name": "scan", "contentType": "image/jpeg", "contentBytes": "QUJD"}
         raise AssertionError(path)
 
+    get.immutable = []
     return get, calls
 
 
@@ -64,6 +66,15 @@ def test_find_by_domain_and_subject(usps_mailbox):
 def test_find_stops_after_enough(usps_mailbox):
     mail.find("usps", stop_after=1)
     assert len(usps_mailbox) == 2  # inbox, deleteditems
+
+
+def test_find_asks_for_immutable_ids_only_when_told(monkeypatch):
+    get, _ = fake_graph({"inbox": []})
+    monkeypatch.setattr(mail, "graph_get", get)
+    mail.find(folders=["inbox"])
+    mail.find(folders=["inbox"], immutable_ids=True)
+    assert get.immutable == [False, True]
+    assert 'IdType="ImmutableId"' in mail.PREFER_IMMUTABLE and "body-content-type" in mail.PREFER_IMMUTABLE
 
 
 def test_latest_uses_the_senders_subject(usps_mailbox):
