@@ -388,14 +388,20 @@ graph_get = mail.graph_get
 # USPS Informed Delivery scans, checked once a day as a backstop so important
 # paper mail doesn't sit in the mailbox (user, 2026-11-14). The digest arrives
 # ~7:15am, after the brief, so each morning looks at the latest digest from
-# the last ~30 hours: yesterday's mail. A separate small call with low-detail
-# images, not a tool in the brief's loop (images there would be re-sent every
-# turn). Most days it finds nothing and the brief says nothing.
+# the last ~30 hours: yesterday's mail. A separate small call, not a tool in
+# the brief's loop (images there would be re-sent every turn). Most days it
+# finds nothing and the brief says nothing.
+# High-detail images (2026-12-04): at low detail it couldn't read return
+# addresses and dropped a stamped Christmas card from friends as junk (or called
+# it "account mail from Kettel Oil"); high costs ~150 more tokens a day.
 
 MAIL_BACKSTOP_PROMPT = """These are USPS scans of envelopes delivered to a household
 (Mark, Jennie, and their grown kids, e.g. Hannah). List only pieces someone should
 be sure to pick up and open soon:
-- personal mail: handwritten address, a card or letter from a person;
+- personal mail: handwritten address, a card or letter from a person. A real postage
+  stamp with a postmark and no bulk-mail permit ("PRSRT STD", "NONPROFIT ORG",
+  "PERMIT #") usually means a person mailed it, even with a printed label or a
+  printed return address (e.g. a family name: holiday cards, invitations, thank-yous);
 - government or courts: IRS, Social Security, DMV, jury duty, tax forms, ballots;
 - real account mail: a statement, notice, check, new card or legal letter from a
   bank, insurer, employer, doctor or utility (not an offer or ad from them).
@@ -403,6 +409,8 @@ Everything else is junk and must be left out: ads, offers, catalogs, "pre-approv
 or discount mailers, insurance or credit solicitations, donation requests.
 Most days nothing qualifies. Answer with JSON only:
 {"important": [{"to": "<addressee first name>", "what": "<few words, e.g. handwritten letter, postmarked Seattle>"}]}"""
+
+MAIL_BACKSTOP_DETAIL = "high"
 
 
 def mail_backstop() -> str:
@@ -413,7 +421,7 @@ def mail_backstop() -> str:
     scans = mail.usps_scans(digest["id"])
     if not scans:
         return ""
-    images = [{"type": "input_image", "detail": "low",
+    images = [{"type": "input_image", "detail": MAIL_BACKSTOP_DETAIL,
                "image_url": f"data:{a['contentType']};base64,{a['contentBytes']}"} for a in scans]
     client = OpenAI(base_url=os.environ["AZURE_OPENAI_BASE_URL"], api_key=os.environ["AZURE_OPENAI_API_KEY"])
     r = client.responses.create(

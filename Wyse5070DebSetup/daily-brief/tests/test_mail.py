@@ -97,3 +97,27 @@ def test_brief_email_tool_all_folders_uses_mail_find(usps_mailbox):
     out = json.loads(brief.outlook_email_search({"folderName": "all", "sender": "usps"}))
     assert [m["id"] for m in out["messages"]] == ["b", "c"]
     assert out["messages"][0]["folder"] == "deleteditems"
+
+
+def test_mail_backstop_reads_scans_at_high_detail_and_trusts_stamps(usps_mailbox, monkeypatch):
+    # 2026-12-04: at low detail a stamped Christmas card from friends (printed
+    # label, printed family return address) was dropped as junk.
+    import brief
+    sent = {}
+
+    class FakeResponses:
+        def create(self, **kw):
+            sent.update(kw)
+            return type("R", (), {"output_text": '{"important": [{"to": "Jennie", "what": "card"}]}', "usage": None})()
+
+    monkeypatch.setattr(brief, "OpenAI", lambda **kw: type("C", (), {"responses": FakeResponses()})())
+    monkeypatch.setenv("AZURE_OPENAI_BASE_URL", "x")
+    monkeypatch.setenv("AZURE_OPENAI_API_KEY", "x")
+    monkeypatch.setattr(brief, "log", lambda *a: None)
+    monkeypatch.setattr(mail, "latest", lambda *a, **k: {"id": "b", "subject": "Your Daily Digest for Sat, 11/14 is ready to view"})
+    line = brief.mail_backstop()
+    content = sent["input"][0]["content"]
+    assert content[0]["text"] == brief.MAIL_BACKSTOP_PROMPT
+    assert "postmark" in brief.MAIL_BACKSTOP_PROMPT and "PRSRT STD" in brief.MAIL_BACKSTOP_PROMPT
+    assert [c["detail"] for c in content[1:]] == ["high"]
+    assert line == " Mail to pick up (USPS scans, delivered Sat, 11/14): card for Jennie."
