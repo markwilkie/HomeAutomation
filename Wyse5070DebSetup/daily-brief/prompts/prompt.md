@@ -315,6 +315,16 @@ this is the most important thing in the brief.
 ### How long items stay
 Applies to 🎯 Needs you and ⏳ Waiting on others, whatever the source:
 - Has a date (an RSVP, a webinar, "before Dec 9"): until that date passes.
+  Relative times count as dates, fixed to the day the message was sent:
+  "this morning", "today", "tonight", "in an hour", "before my interview
+  this afternoon" mean that day only, so drop it the next morning. So
+  does an in-the-moment question with no date that only matters while
+  something is happening: an address or directions on the way somewhere,
+  "where are you?", "are you here?", "running late?" (2026-12-05:
+  Thursday texts asking to talk "this morning", and "Beverly Park in
+  Lynnwood? They never sent me an address" on the way to an interview,
+  were still listed on Saturday). A weekday ("Friday") means the next one
+  after the message.
 - ⚠️ Risk alert (a failed sign-in, a new payee): 3 days.
 - A reply I owe or a request made to me, with no date: 14 days.
 - Connection problems: until fixed.
