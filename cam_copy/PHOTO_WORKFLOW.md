@@ -46,7 +46,7 @@ OneDrive (work)  Backups/Photos/Xt5
 1. Do the basic edits in Lightroom first.
 2. In Lightroom: right-click the photo → **Edit in Photoshop** (Ctrl+E). Photoshop opens a copy with the Lightroom edits applied.
 3. Work in Photoshop, then **File → Save** (Ctrl+S) and close. Lightroom adds the result as a new photo next to the original (usually `NAME-Edit`), layers intact, synced to Adobe's cloud.
-4. **Keep the layers on the NAS:** in Photoshop also **File → Save a Copy** (as TIFF or PSD; TIFF with ZIP compression keeps the size down) into `C:\Photos\Export Outbox\`. The next Import Photos files it into `P:\Xt5\Edited\_photoshop\`. (Adobe's API won't hand out original files, so this one step stays manual.)
+4. **Keep the layers on the NAS:** in Photoshop also **File → Save a Copy** (as TIFF or PSD; TIFF with ZIP compression keeps the size down) straight into `P:\Xt5\Edited\_photoshop\` (any name with the camera number works, e.g. Photoshop's default `WJD01472-Edit copy.tif`). Nothing on this PC needs to run: wyse sees it there. (Adobe's API won't hand out original files, so this one step stays manual.)
 5. That night the edit saver saves the flattened full-size JPEG of the Photoshop version to `Edited\YYYY\YYYY-MM Month\YYYY-MM-DD NAME-Edit.jpg` by itself (no Pick needed). If a Photoshop photo still has no layered copy in `_photoshop` after 2 nights, the daily brief names it.
 
 For a file that never goes through Lightroom: save the finished JPEG (and the TIFF or PSD if you want the layers) into `C:\Photos\Export Outbox\`; Import Photos files them.
@@ -121,7 +121,7 @@ It ends with one line, e.g. "✔ 21 photos checked: all 21 are on the NAS (or a 
 
 - **From OneDrive**: work OneDrive → `Backups/Photos/Xt5/...` (same folders as the NAS). A photo deleted or replaced on the NAS in the last 90 days is in `Backups/Photos/_deleted/<date it disappeared>/`. OneDrive's own recycle bin (93 days) and version history are behind that.
 - **An edit**: `P:\Xt5\Edited\...` (and the same path in OneDrive). The settings that made it are in `_recipes`.
-- **Deleted in Lightroom**: Lightroom's Deleted folder (60 days); the saved edit stays on the NAS regardless.
+- **Deleted in Lightroom**: Lightroom's Deleted folder (30 days, per its delete prompt); the saved edit stays on the NAS regardless.
 
 ## Things worth knowing
 

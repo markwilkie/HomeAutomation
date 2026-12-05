@@ -71,4 +71,4 @@ def test_photoshop_without_layers_after_grace():
     assert pc.brief_lines(NOW, GOOD_BACKUP, fresh) == []
     old = dict(GOOD_EDITS, photoshop_layers_missing=[{"name": "WJD01472-Edit", "since": ago(hours=40)}])
     (line,) = pc.brief_lines(NOW, GOOD_BACKUP, old)
-    assert "1 Photoshop edit has no layered copy" in line and "WJD01472-Edit" in line and "Export Outbox" in line
+    assert "1 Photoshop edit has no layered copy" in line and "WJD01472-Edit" in line and "_photoshop" in line

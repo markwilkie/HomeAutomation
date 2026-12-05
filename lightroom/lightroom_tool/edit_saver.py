@@ -33,7 +33,7 @@ import click
 
 VOLATILE_DEVELOP_KEYS = {"device", "needsUpdateAISettings"}
 PHOTOSHOP_EXTS = (".psd", ".psb", ".tif", ".tiff")  # what Lightroom gets back from "Edit in Photoshop"
-LAYERS_DIR = "_photoshop"  # <dest>/_photoshop/: layered copies, saved by hand via the Export Outbox
+LAYERS_DIR = "_photoshop"  # <dest>/_photoshop/: layered copies, saved there by hand from Photoshop
 RENDER_TIMEOUT_S = 180
 FULL_SIZE_TOLERANCE = 0.98
 

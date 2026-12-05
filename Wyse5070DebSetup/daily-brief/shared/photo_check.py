@@ -81,7 +81,7 @@ def brief_lines(now: dt.datetime | None = None, backup=None, edits=None) -> list
         if no_layers:
             shown = ", ".join(no_layers[:5]) + (f" and {len(no_layers) - 5} more" if len(no_layers) > 5 else "")
             out.append(f"📷 {len(no_layers)} Photoshop edit{'s have' if len(no_layers) != 1 else ' has'} no layered copy on the NAS: "
-                       f"{shown} (in Photoshop: File > Save a Copy to C:\\Photos\\Export Outbox, then run Import Photos)")
+                       f"{shown} (in Photoshop: File > Save a Copy into P:\\Xt5\\Edited\\_photoshop)")
     return out
 
 
