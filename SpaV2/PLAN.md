@@ -322,11 +322,82 @@ All times PST. Values before each change aren't comparable with values after it.
 | 2026-11-27 8:05 pm – 11-28 7:15 am | **pH start-of-run jump is the probe, not the water.** Every run starts high and drifts down 30–45 min (8:05 pm 7.81→7.75; 9:32 pm 7.78→7.74; 11:00 pm 7.77→7.75; 2:36 am 7.85→7.78; 6:24 am 7.87→7.78) | Jump size tracks idle time: +0.03 after ~35 min off, +0.09–0.10 after ~3 h off, when the plumbing water cooled to 84–88 °F (DS18B20 recovers in ~2 min, the pH glass takes 30–45). No chlorinator or air during these runs. Use end-of-run pH: 7.69 → 7.75 → 7.74 → 7.75 → 7.78 → 7.78, a slow rise of ~0.1/day |
 | 2026-11-29 8:44 am | **Firmware 0.1.1 flashed**: pH/ORP now sent every 10 s pump on or off (`sensor.spa_ph_all` / `sensor.spa_orp_all`). First full cycle: pump off 8:11 → pH climbed 7.82 → 7.88 by 8:53 then flat at 7.88–7.89 to 9:27 while the pipe cooled to 86 °F; pump on 9:27 (temp 88 → 100 °F in ~70 s), live 9:32 at 7.84, still sliding at 7.79–7.80 at 9:58 | Start-of-run pH jump is a reading artifact (fresh tub water within a minute, pH takes 30+ min). Temperature vs flow not yet separated. **Graph goal (owner):** graphs show real data incl. soak/addition movement and filter out points that aren't real. A settled-only rule (graph points only after readings live 30 min) was drafted 2026-11-29 and held back until there's enough full data to pick the settle time |
 | 2026-11-29 ~10:30 am | **pH drift analysis, 31 runs 11-25 → 11-29** (DS18B20 is in its own tee right beside the pH/ORP tees, probe tips in the main pipe; outdoor temp from NWS Boeing Field + Paine Field, the HA outdoor sensor is offline) | Water at the probes is fresh within ~70 s of pump start, so the drift is inside the probe. pH falls 0.1–0.16 from pump start and keeps sliding ~1.5–2 h (11-28: 7.87 at 6:24 → 7.79 at the 7:21 stop → 10 min off → 7.71 flat from 8:15), so end-of-run values of 45–60 min runs are still ~0.05–0.08 high. Pump off: rises ~0.1 in ~40 min, then flat. Fast rise / slow fall and the 2 h tail fit a flow/reference-junction effect better than probe temperature. Jump vs outdoor temp: ~0.04 at 55–59 °F, 0.04–0.06 at 42–46 °F, too narrow a range to call. Chlorinator cycles run on their own schedule (often with the pump off); no pH step at 9:48 Standby |
-| 2026-11-30 ~9 am | **pH vs pipe temperature, 15 pump-off periods 11-29 8:45 am → 11-30 7:53 am** (full 10 s data, firmware 0.1.1) | Pump off: the reading climbs in step with the pipe cooling, ~+0.10 for 102 → 86 °F (~0.011 pH/°C), every period, and flattens when the temperature flattens. Pump on: water back to 100 °F in ~2 min, but pH drops only ~0.03 in that time and the rest over 60+ min (no run was long enough to see where it settles). So the reading follows the probe's temperature with a lag of an hour or more, not the water. This corrects the 11-29 "flow/junction" reading: the asymmetry is just the temperature changing slowly when the pump stops and fast when it starts. ATC (Nernst slope) can't explain it: at pH ~7.8 it is ~0.003 pH/°C and in the opposite direction. Either the cooled pipe water's real pH rises (carbonate/borate water is ~−0.01 pH/°C) and the probe lags it, or the electrode's reference shifts with temperature; both mean pump-off and early-run readings aren't the tub's pH. The probe-body DS18B20 (0.1.2) will show whether the body's warming matches the hour-long tail |
+| 2026-11-30 ~9 am | **pH vs pipe temperature, 15 pump-off periods 11-29 8:45 am → 11-30 7:53 am** (full 10 s data, firmware 0.1.1) | Pump off: the reading climbs in step with the pipe cooling, ~+0.10 for 102 → 86 °F (~0.011 pH/°C), every period, and flattens when the temperature flattens. Pump on: water back to 100 °F in ~2 min, but pH drops only ~0.03 in that time and the rest over 60+ min (no run was long enough to see where it settles). ~~So the reading follows the probe's temperature with a lag of an hour or more, not the water.~~ **Corrected 12-06:** the hour lag was eyeballed from the slow tail, not fitted, and it was wrong: a lag model fitted to this same data (11-29 9 am → 11-30 8 am) fits best at ~10 min (R² 0.93, −0.0063 pH/°F, plus +0.06/day trend); a 60 min lag fits worse (R² 0.70). See the 12-06 row. This corrects the 11-29 "flow/junction" reading: the asymmetry is just the temperature changing slowly when the pump stops and fast when it starts. ATC (Nernst slope) can't explain it: at pH ~7.8 it is ~0.003 pH/°C and in the opposite direction. Either the cooled pipe water's real pH rises (carbonate/borate water is ~−0.01 pH/°C) and the probe lags it, or the electrode's reference shifts with temperature; both mean pump-off and early-run readings aren't the tub's pH. The probe-body DS18B20 (0.1.2) will show whether the body's warming matches the hour-long tail (12-06: it doesn't; see that row) |
 | 2026-12-01 8:01 pm – 9:05 pm | **0.1.2 flashed and failed; 0.1.3 fixed it.** 0.1.2's new endpoint 16 made 17 endpoints with `CONFIG_ESP_MATTER_MAX_DYNAMIC_ENDPOINT_COUNT=16`; boot log: "Matter failed to start; sensors still run". The spa was out of HA ~8:02 – 9:05 pm. The 0.1.1 image had been overwritten, so no quick rollback (a 0.1.1 rebuild was 2,008 steps). 0.1.3 = cap 20; flashed 9:02 pm, back in HA 9:05 pm, endpoint 16 added. Since then `flash.ps1` archives every image (`-Rollback`, tools/ESP_BUILDS.md). Water DS18B20 saved as the water probe (933C01B607CC7F28) | No pH/ORP data 8:02 – 9:05 pm. Probe-body sensor not fitted yet (reads empty) |
 | 2026-12-01 ~9:10 pm | **SmarterSpa power level 4 → 3** (2 h cycles; zero point unchanged at 35). Cycles had been starting almost as soon as each 3 h rest ended, with ORP 700–790 mV | Chlorinator in Standby; ORP 781, pH 7.86. Watch whether ORP holds with ~1/3 less output |
 | 2026-12-01 9:10 pm | **SmarterSpa readouts** (decoded by SpaV2, `sensor.smarterspa_readout`): 1 at 9:09:28 (likely the power-change DOWN), 43 at 9:10:06, **48 at 9:11:37 (owner pressed DOWN in standby)**; **zero point read back as 35 at 9:18:22 pm** (hold UP) | ORP 781 at the time (label Good). 43 is near the low end (11-25, old electrode: 110 at ~1.3 ppm, 30 at ~0), so the wand and ORP disagree; strip test to decide. Second DS18B20 not fitted yet |
 | 2026-12-01 ~9:15 pm | **Strip test** (photo): TBr ~10 (purple, between 5 and 20 → ≈ 4+ ppm FC), pH ~7.8–8.4, TA ~120–180, CH not readable in the light | SpaV2: pH 7.86–7.96, ORP 781. **The wand's 43 is wrong for this much chlorine** (11-25: 30 at ~0 ppm): its sensor reads near the zero point even at ~4 ppm, so it keeps starting cycles. Chlorine is high, not low; L3 was the right move. Tune power level by strip ±1/day (L2 next if still high) rather than lowering the zero point, which could stop it starting when chlorine really runs out |
 | 2026-12-05 10:13 am | **Soak** (Soak button tapped 10:13 am; pump ran 9:25–11:55 am, longer than the usual run). Chlorinator in Standby (no generating cycle since 12-01 9:07 pm) | Settled ORP ~765 → 758 by the end of that run and 737–740 in the 1:55–2:30 pm run: about −25 mV, and it lasted into the next run. Small, like 11-26, because FC was high (~4 ppm on 12-01). No pH change visible beyond the usual start-of-run drift |
-| 2026-12-05 3:15–3:49 pm | **SpaV2 offline 34 min** (cause not known), then more short drops at 5:07, 5:24 and 5:35 pm | Back at 3:49 with water 96.8 °F (was 100.4 at 3:10, pump on), pH 8.32 and ORP 476. ORP then climbed 476 → 700 by 4:42 → 724 by 7:11 pm and pH fell 8.32 → 7.81 by 4:58 pm with the chlorinator in Standby, so that was the probes recovering, not the water |
+| 2026-12-05 3:15–3:49 pm | **SpaV2 offline 34 min**, almost certainly while the probe-body DS18B20 was being fitted (`sensor.spa_ph_probe_body_temperature` reports from 3:49 pm), then more short drops at 5:07, 5:24 and 5:35 pm | Back at 3:49 with water 96.8 °F (was 100.4 at 3:10, pump on), pH 8.32 and ORP 476. ORP then climbed 476 → 700 by 4:42 → 724 by 7:11 pm and pH fell 8.32 → 7.81 by 4:58 pm with the chlorinator in Standby, so that was the probes recovering, not the water |
 | 2026-11-29 → 12-05 | **pH trend** (median of the last 10 min of runs over 50 min) | 7.80 (11-30) → 7.83 (12-01) → 7.88 (12-02) → 7.91 (12-03) → 7.93 (12-04) → 7.95 (12-05 2:40 am): about +0.03/day, against +0.4/day before the borates. Probably still CO2 outgassing (strip TA 120–180 on 12-01); the chlorinator did not run 12-02 → 12-05, so it is not the cause this week |
+| 2026-12-06 ~8 am | **pH vs probe-body and pipe temperature, 12-05 5:55 pm → 12-06 7:39 am** (825 min, 1-min grid; fitted models, first 2 h after the fitting skipped) | Probe body sits 75–91 °F, far below the water, and warmed to 86–89 °F after ~1 am while the water cycled as usual. pH vs body temperature alone: R² 0.20; adding it to pipe temperature changes nothing (R² 0.959 → 0.963), so **the electrode body's temperature is not the cause**. Pipe water temperature lagged ~5 min fits the cycling: −0.0041 pH/°F, R² 0.96, rms 0.008, but only with a steady +0.19/day rise on top (+0.10 overnight), ~6× the ~0.03/day settled trend. Same model on 11-29/30: ~10 min, −0.0063 pH/°F, +0.06/day. Slope and trend changed since then, possibly because the fitting disturbed the probe (it read 8.32 at 3:49 pm); guess, not confirmed. Still confounded: pump state and temperature always change together, so cause isn't proven (cup test or pump-on cooling would separate them). Compensation candidate once 2–3 undisturbed days show a stable slope: pH + k × (5–10 min lagged water °F − 101), k ≈ 0.004–0.006 |
+| 2026-12-06 | **Why pH rises: CO2 loss model and plan** (see §5) | One CO2-loss rate constant (k ≈ 0.22–0.23 at TA 100) fits 11-22 → 12-05 in three separate stretches; chlorinator effect not measurable; resting level ~8.4. Open: 11-27 air-run jump, daily late-morning dip, fast recovery after the 12-05 soak, TA only measured by strip |
+
+## 5. Why pH rises: chemistry, model and plan (2026-12-06)
+
+### What the sources say
+- **CO2 loss drives it.** Spa and pool water is supersaturated with CO2 because it carries more alkalinity than water in balance with air can hold; the excess escapes and pH rises. Total alkalinity (TA) is unchanged (bicarbonate shifts to carbonate). In 189 real pools 92–96 % of all acid added went to undoing CO2 loss (Wojtowicz, *Factors Affecting Loss of CO2*, Table 5).
+- **Rate law (measured):** CO2 loss rate = k × (excess CO2)², second order. k rises with stirring and pump run time, surface-to-volume ratio and temperature (activation energy 5 kcal/mol); a cover cuts it more than tenfold; drift per week rises roughly in proportion to TA (same paper, Tables 2–4).
+- **Resting level:** the rise slows and stops when dissolved CO2 matches the air; higher TA means a higher resting pH and a faster climb. Wojtowicz's pool examples level off near 8.3 (*Buffer Chemistry*, Table 9).
+- **Borates** buffer weakly below pH 7.8 and strongly above it, so they slow the rise near 8 (*Buffer Chemistry*, Table 3).
+- **Bathers:** urea adds little CO2 in a pool (~0.03 ppm/day for 4 bathers in 20,000 gal). Chlorine reacting with ammonia releases acid (TFP wiki).
+- **Salt chlorinator:** base at the cathode, acid when the chlorine forms; a full make-then-use-up cycle is about pH neutral. Its only real push on pH is hydrogen bubbles stirring CO2 out (TFP wiki; Orenda).
+- **Hot tub practice (TFP forum consensus, not measured):** TA around 50 (40–60) plus 30–50 ppm borates slows the rise.
+
+### Model fitted to this tub (fitted, not a guess)
+Wojtowicz's rate law in a full carbonate and borate model at 102 °F (Plummer–Busenberg constants, ionic strength 0.04, outdoor-air CO2 420 ppm). It was fitted separately to three stretches; scripts and the run-end data are in `SpaV2/analysis/ph_co2_model/` (see its README).
+
+| Stretch | Borates? | pH | Rate constant k at TA 100, (ppm·day)⁻¹ |
+|---|---|---|---|
+| A: 11-22 → 11-25 (data log) | no | 6.56 → 7.43 → 7.93 | 0.22 |
+| B: night of 11-25 (data log) | no | 7.0 → 7.31 in 8 h | 0.23 |
+| C: 11-26 → 12-05 (56 run-end readings) | yes | 7.58 → 7.96 | 0.23 (rms 0.02 pH, implies ~20 ppm boron) |
+
+- **One rate constant fits all three** (k 0.18–0.29 for TA 80–120). The slowdown from +0.4/day to +0.01–0.03/day comes from the water nearing its resting level, plus the borates. For comparison, Wojtowicz's uncovered pool pumping 24 h/day measured 0.19.
+- **The chlorinator has no measurable effect.** Mean residual −0.008 while cycling (11-28 → 12-01) and +0.004 with no cycles (12-02 → 12-05).
+- **Forecast with no action** (TA 100, ~20 ppm boron): 7.95 → 8.01 in 1 week, 8.11 in 1 month, 8.16 in 2 months; resting level ~8.4. It depends on TA, which only strips have measured, and on the CO2 under the cover, assumed to be outdoor air.
+
+### Not explained by the model (open)
+1. **11-27 air run:** readings ran +0.03 to +0.06 above the model until ~7 am 11-28. That fits a burst of CO2 loss from the air run, but it's only one event.
+2. **Daily dip:** residual −0.016 for 9 am–noon runs vs +0.012 for 3–9 am runs, worst on the fixed 10:27 am/pm runs. Chemistry doesn't predict it. Candidates (unverified): a different pump speed or the heater on those cycles, the cover open in the day, the probe responding to temperature.
+3. **12-05 soak:** −0.12 during the soak, recovered in ~20 h, but the model's rate from 7.83 is 0.028/day, 5–7× too slow. Acid from the soak would recover only that slowly, and extra CO2 is too small (+1.2 ppm CO2 = −0.06). Unexplained.
+4. **TA:** strips said 80–120 (11-26, 11-27) and 120–180 (12-01); too coarse for the model.
+
+### Plan
+**Phase 1: measure what the model needs**
+- Measure TA with a drop test (titration, e.g. Taylor K-2006).
+- Measure borate with a test strip (e.g. AquaChek borate), and note the borate product and amount added 11-26. pH went 7.31 → 7.70 after that addition, which fits a borax-type product rather than boric acid.
+- Measure the fill water's pH and TA. Seattle surface water is ~15–30 TA; the Lake Forest Park Water District uses groundwater, which may be higher.
+- Check pH once with a drop test against the probe.
+- Then refit with only k free, so the model becomes a prediction.
+
+**Phase 2: one test per open effect, logged in HA**
+- Air run of 10–15 min with the cover closed. Expect a lasting step of a few hundredths.
+- Cover open 2 h with the pump idle, compared with a normal covered day.
+- Find what the 10:27 cycle does differently (pump speed, heater) and compare it with the runs on either side.
+- Next soak: Soak button at the start, log the end time, drop test before and after. That shows whether the drop and recovery are water or probe.
+- Cup test (hot vs cooled tub water, no pump).
+
+**Phase 3: control, chosen after Phase 1** (model, ~23 ppm boron)
+
+| Option | Resting pH | pH 1 month later | Trade-off |
+|---|---|---|---|
+| Leave TA ~100 | ~8.4 | 8.1 from 7.95 | small acid doses, ongoing |
+| Lower TA to 70 | ~8.24 | ~7.95 from 7.5 | one-time acid-plus-aeration |
+| Lower TA to 50 (TFP hot tub target) | ~8.09 | ~7.84 from 7.5 | lowest drift; TFP pairs it with 30–50 ppm borates |
+
+Acid-plus-aeration lowers TA in steps: acid drops pH and TA, then jets and air bring pH back up without restoring TA. In 250 gal, each 10 ppm of TA takes ~0.8 oz dry acid (sodium bisulfate) or ~19 mL 31 % muriatic.
+
+**Phase 4: ongoing monitoring**
+Put the model in HA as the expected pH drift. Departures from it (soaks, air runs, chlorinator problems) become the signal. Refit at each drop-test TA and borate reading.
+
+### Sources
+- Wojtowicz, "Factors Affecting Loss of Carbon Dioxide," J. Swimming Pool & Spa Industry 1(3): https://www.poolhelp.com/wp-content/uploads/2017/05/JSPSI_V1N3_pp19-26.pdf
+- Wojtowicz, "Swimming Pool Water Buffer Chemistry," JSPSI 3(2): https://www.poolhelp.com/wp-content/uploads/2024/09/JSPSI_V3N2_pp34-41.pdf
+- Wojtowicz, "Swimming Pool and Spa Water Chemical Adjustments," JSPSI 5(1): https://www.poolhelp.com/wp-content/uploads/2017/05/JSPSI_V5N1_pp39-56.pdf
+- TFP wiki, Pool Chemistry: https://www.troublefreepool.com/wiki/index.php?title=Pool_Chemistry
+- Orenda, "Does chlorine affect pH?": https://blog.orendatech.com/does-chlorine-affect-ph
+- TFP threads: https://www.troublefreepool.com/threads/ph-keeps-creeping-up.88747 , https://www.troublefreepool.com/threads/borates-good-ta-ph-still-goes-high.34339 , https://www.troublefreepool.com/threads/ta-and-ph-new-hot-tub-owner.154551/post-1367209 , https://www.troublefreepool.com/threads/water-balance-with-borax.168373
+- Mav Aquadoc, hot tub pH rising: https://www.mavaquadoc.com/blogs/hot-tub-maintenance-blog/hot-tub-ph-keeps-rising-why-it-happens-and-how-to-fix-it
+- SPU water quality analyses: https://www.seattle.gov/utilities/services/water/water-quality/analyses
+- LFP Water District groundwater source: https://shorelineareanews.com/2016/09/lfp-water-district-hydrogeological.html
