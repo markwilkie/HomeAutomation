@@ -655,6 +655,11 @@ before concluding a failure is a routing problem.
     Later that evening Mark fixed the vane wiring; vane and moisture both
     work. The moisture sensor is spliced to the vane Blue (GPIO1), so it is
     switched as planned; Mark: leave it that way.
+  - Rain: board side works — Mark shorted the gauge's leads by hand, 20
+    counts with the 50 ms lockout (raw edges far higher, as expected from a
+    hand-made contact). The gauge's reed switch is bad: Mark is replacing it
+    (2026-12-05). Retest with a real tip after, and check raw vs counted
+    per tip to set the M3 debounce.
 
 ### M8 — Deploy and retire the old station
 - Run side-by-side with the old station for a few days if possible; compare
@@ -723,4 +728,6 @@ before concluding a failure is a routing problem.
 
 ## Still open
 
-None. New questions go here — ask Mark, don't guess.
+- Rain gauge reed switch bad; Mark replacing it (2026-12-05). Retest after.
+
+New questions go here — ask Mark, don't guess.
