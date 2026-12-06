@@ -123,13 +123,11 @@ views:
       - entity: sensor.spa_chemistry_log
         name: Log
     - type: history-graph
-      # Probe temperature vs pH, every reading (pump on or off), for pH temperature compensation.
+      # Every pH reading, pump on or off (the probe-body temperature is a tile above; its history is in HA).
       hours_to_show: 24
       grid_options:
         columns: 12
       entities:
-      - entity: sensor.spa_ph_probe_body_temperature
-        name: pH probe body
       - entity: sensor.spa_ph_all
         name: pH (all readings)
       - entity: binary_sensor.spa_pump_running
