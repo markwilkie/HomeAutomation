@@ -112,8 +112,9 @@ mode plus sensor quiescent current, not by bursts of 5V load.
      it with the M7 battery measurement.
    **Re-estimate with the measured floor, 2026-12-06 (supersedes the
    ~42 days above):** board + chip in light sleep **0.3 mA (measured)**;
-   extra 0.7–1.7 mA depending on cup position, **suspected to be the
-   anemometer (not confirmed)**, mid case 1.2 mA; polls 19 µA (calculated);
+   extra 0.7–1.7 mA depending on cup position (later split: anemometer
+   **measured** 0.1–1.2 mA, ~0.6 mA unexplained; the totals below still
+   hold, but "Anemometer" in the table means both), mid case 1.2 mA; polls 19 µA (calculated);
    reports 86–150 mC each (**guess**: the 86 mC above, up to 150 mC for
    the 1.6–1.9 s SED session, measured length, unmeasured current).
    800 mAh usable, no charging, day 120 s / night 600 s (528 reports/day):
