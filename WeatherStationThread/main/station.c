@@ -82,8 +82,18 @@ void station_run(void)
         status_led_set(true);
         sensor_data_t s;
         sensors_read(&s);
+        // Counts from reports that weren't delivered are carried into this
+        // one, so no rain tip or wind pulse is lost to a failed send: rain
+        // adds up, wind speed averages over the whole span, gust keeps the
+        // shortest gap.
+        static pulse_counts_t carry;
         pulse_counts_t pc;
         pulses_take(&pc);
+        pc.wind_pulses += carry.wind_pulses;
+        pc.rain_tips += carry.rain_tips;
+        pc.elapsed_ms += carry.elapsed_ms;
+        if (carry.wind_shortest_us && (!pc.wind_shortest_us || carry.wind_shortest_us < pc.wind_shortest_us))
+            pc.wind_shortest_us = carry.wind_shortest_us;
         charge_update(s.bme_ok, s.temp_c);
 
         float secs = pc.elapsed_ms / 1000.0f;
@@ -138,6 +148,7 @@ void station_run(void)
         }
         char *json = cJSON_PrintUnformatted(j);
         bool delivered = report_send(json, attached);
+        carry = delivered ? (pulse_counts_t){ 0 } : pc;
         cJSON_free(json);
         cJSON_Delete(j);
 

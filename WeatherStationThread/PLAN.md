@@ -520,9 +520,10 @@ Picking the transport from the result:
 
 ### M4 shared requirements (B1 and B2)
 - **Thread:** OpenThread SED on `WilkieMatterNet`.
-- **Home Assistant:** MQTT discovery. Retained config at
-  `homeassistant/sensor/weatherstation/<id>/config` for every field, with
-  device class and units (wind in **knots**, rain in **inches**, pressure,
+- **Home Assistant:** ~~MQTT discovery. Retained config at
+  `homeassistant/sensor/weatherstation/<id>/config`~~ (superseded
+  2026-12-06: YAML MQTT sensors in `homeassistant-config`, config as code)
+  for every field, with device class and units (wind in **knots**, rain in **inches**, pressure,
   temperature, humidity, lux, UV index, battery V, charge cutoff), grouped
   under one HA device. State on `weatherstation/state` as one JSON object.
   Set `expire_after` so stale data shows unavailable. Republish discovery
@@ -568,7 +569,8 @@ Picking the transport from the result:
   cycle keeps the radio awake (it's several round trips over a sleepy
   link — temporarily raise the SED poll rate during the exchange if it's
   slow).
-- Device publishes its own HA discovery config. No new service on wyse.
+- ~~Device publishes its own HA discovery config.~~ Superseded 2026-12-06:
+  HA sensors are YAML (config as code), see status below. No new service on wyse.
 
 **Status 2026-12-06 (station 0.3.0):** `main/mqtt_report.c` does the
 custom transport (raw `AF_INET6` socket to `CONFIG_WS_MQTT_HOST`, wyse's OMR
@@ -582,9 +584,12 @@ mosquitto's `config/users.env`, copied into the gitignored
 bench, parent RSSI ≈ −43): reports arrive on wyse every 120 s; one
 connect → publish → PUBACK → disconnect takes **794 ms** (radio always on,
 no SED polling yet). Image with esp-mqtt: 0xCC210 = 836 KB, 43 % of a slot.
-Not done yet: HA discovery, the retained
-`weatherstation/cmd/#` topics (interval, OTA), and keeping wind/rain counts
-when a report isn't delivered (they're dropped today).
+Wind/rain counts from an undelivered report carry into the next one
+(0.3.1). Not done yet: the retained `weatherstation/cmd/#` topics
+(interval, OTA). **HA entities: config as code (Mark, 2026-12-06)** — MQTT
+sensors defined in YAML in `Wyse5070DebSetup/homeassistant-config`, deployed
+with its `deploy.sh`; the station publishes **no** discovery config
+(replaces "Device publishes its own HA discovery config" above).
 
 ### M4 Option B2 — UDP relay (fallback if only UDP works)
 - **Device:** each report cycle, send one JSON datagram (raw lwIP socket,
