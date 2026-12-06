@@ -110,6 +110,9 @@ mode plus sensor quiescent current, not by bursts of 5V load.
      interval, then the BME280 board's LDO. Poll period matters little above
      ~30 s. TX power (20 dBm) only affects the short TX bursts. Confirm all of
      it with the M7 battery measurement.
+   - Not covered: the charging side (winter sun, panel angle, PlusRoc and
+     charger losses, and how often the 4 °C cutoff blocks charging). That
+     decides whether the station ever runs down; no measured inputs yet.
 3. **Solar: keep the 10 W / 12 V panel; step it down with a PlusRoc
    PR4A063 (Mark, 2026-11-25)** — potted, waterproof 15 W car converter,
    "12V/24V" in, 5 V 3 A out, 4 wires, no enable pin. Output goes to
@@ -943,5 +946,7 @@ delay turns out to matter.
 - **SED poll period (2026-12-06):** how often the sleeping station wakes to
   poll its Thread parent between reports. Not set anywhere in this plan yet;
   it sets idle current and how fast a message to the station gets through.
+  Power estimate (Power §2, 2026-12-06): 19 µA at 30 s, 5 µA at 120 s, so
+  above ~30 s it matters little for power; decide after M5 measurements.
 
 New questions go here — ask Mark, don't guess.
