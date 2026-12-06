@@ -252,3 +252,49 @@ views:
         name: UV sensor 3
       - entity: sensor.weather_station_rain_this_report
         name: Rain in last report
+  - type: grid
+    column_span: 3
+    cards:
+    - type: heading
+      heading: Station settings
+      icon: mdi:tune-variant
+    - type: entities
+      title: Set here (sent at the station's next report)
+      grid_options:
+        columns: 6
+      entities:
+      - entity: input_number.weather_station_day_interval
+        name: Day interval
+      - entity: input_number.weather_station_night_interval
+        name: Night interval
+      - entity: input_datetime.weather_station_night_start
+        name: Night starts
+      - entity: input_datetime.weather_station_night_end
+        name: Night ends
+      - entity: input_number.weather_station_low_batt_threshold
+        name: Low-battery threshold
+      - entity: input_number.weather_station_low_batt_interval
+        name: Low-battery interval
+      - entity: input_number.weather_station_poll_period
+        name: Thread poll period
+      - entity: input_text.weather_station_ota_version
+        name: Install firmware version
+    - type: entities
+      title: Applied by the station (from its last report)
+      grid_options:
+        columns: 6
+      entities:
+      - entity: binary_sensor.weather_station_night_schedule
+        name: Night schedule now
+      - entity: sensor.weather_station_report_interval
+        name: Report interval
+      - entity: sensor.weather_station_applied_low_battery_threshold
+        name: Low-battery threshold
+      - entity: sensor.weather_station_applied_low_battery_interval
+        name: Low-battery interval
+      - entity: sensor.weather_station_applied_poll_period
+        name: Thread poll period
+      - entity: sensor.weather_station_ota_requested
+        name: Firmware requested
+      - entity: sensor.weather_station_firmware
+        name: Firmware running

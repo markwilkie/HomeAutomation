@@ -212,6 +212,39 @@ mqtt:
     entity_category: diagnostic
     device: *dev
 
+  # Settings the station actually applied (M4c), echoed in every report.
+  - name: Applied low-battery threshold
+    unique_id: weather_station_applied_low_batt_mv
+    state_topic: weatherstation/state
+    value_template: "{{ value_json.low_batt_mv if value_json.low_batt_mv is defined else none }}"
+    device_class: voltage
+    unit_of_measurement: mV
+    entity_category: diagnostic
+    device: *dev
+  - name: Applied low-battery interval
+    unique_id: weather_station_applied_low_batt_interval
+    state_topic: weatherstation/state
+    value_template: "{{ value_json.low_batt_interval if value_json.low_batt_interval is defined else none }}"
+    device_class: duration
+    unit_of_measurement: s
+    entity_category: diagnostic
+    device: *dev
+  - name: Applied poll period
+    unique_id: weather_station_applied_poll_period
+    state_topic: weatherstation/state
+    value_template: "{{ value_json.poll_period if value_json.poll_period is defined else none }}"
+    device_class: duration
+    unit_of_measurement: s
+    entity_category: diagnostic
+    device: *dev
+  - name: OTA requested
+    unique_id: weather_station_ota_requested
+    state_topic: weatherstation/state
+    value_template: "{{ value_json.ota_requested if value_json.ota_requested is defined and value_json.ota_requested else 'none' }}"
+    icon: mdi:cloud-download-outline
+    entity_category: diagnostic
+    device: *dev
+
   binary_sensor:
   - name: Raining
     unique_id: weather_station_moisture
@@ -282,6 +315,15 @@ template:
       {% set interval = state_attr('sensor.weather_station_last_report', 'interval') | float(120) %}
       {{ last is not none and (now() - last).total_seconds() < interval * 2.5 + 60 }}
 
+  - name: Weather station night schedule
+    unique_id: weather_station_night_schedule
+    icon: mdi:weather-night
+    state: >-
+      {% set t = now().strftime('%H:%M:%S') %}
+      {% set a = states('input_datetime.weather_station_night_start') %}
+      {% set b = states('input_datetime.weather_station_night_end') %}
+      {{ (a <= t < b) if a <= b else (t >= a or t < b) }}
+
 utility_meter:
   weather_station_rain_today:
     name: Weather station rain today
@@ -295,3 +337,107 @@ utility_meter:
     name: Weather station rain this year
     source: sensor.weather_station_rain_total
     cycle: yearly
+
+# ---- Station settings from HA (WeatherStationThread PLAN.md M4c) ----------
+# Helper definitions are code; their values are HA state (set on the Weather
+# dashboard, covered by the nightly backup). A new helper starts at its
+# minimum, so after the first deploy the values were set once by hand
+# (homeassistant-config/history/weather-station-settings-2026-12-06.md).
+# The station clamps everything again (intervals 60-3600 s, threshold
+# 3.3-3.9 V, poll 5-300 s), so a bad value here can't drain its battery.
+input_number:
+  weather_station_day_interval:
+    name: Weather station day interval
+    min: 60
+    max: 3600
+    step: 10
+    unit_of_measurement: s
+    mode: box
+    icon: mdi:timer-outline
+  weather_station_night_interval:
+    name: Weather station night interval
+    min: 60
+    max: 3600
+    step: 10
+    unit_of_measurement: s
+    mode: box
+    icon: mdi:timer-sand
+  weather_station_low_batt_threshold:
+    name: Weather station low-battery threshold
+    min: 3.3
+    max: 3.9
+    step: 0.01
+    unit_of_measurement: V
+    mode: box
+    icon: mdi:battery-alert-variant-outline
+  weather_station_low_batt_interval:
+    name: Weather station low-battery interval
+    min: 60
+    max: 3600
+    step: 60
+    unit_of_measurement: s
+    mode: box
+    icon: mdi:battery-clock-outline
+  weather_station_poll_period:
+    name: Weather station Thread poll period
+    min: 5
+    max: 300
+    step: 5
+    unit_of_measurement: s
+    mode: box
+    icon: mdi:access-point-network
+
+input_datetime:
+  weather_station_night_start:
+    name: Weather station night starts
+    has_date: false
+    has_time: true
+  weather_station_night_end:
+    name: Weather station night ends
+    has_date: false
+    has_time: true
+
+input_text:
+  # Version for the station to install: publish the image and manifest
+  # first (WeatherStationThread/publish-ota.ps1 sets this when it's done).
+  weather_station_ota_version:
+    name: Weather station OTA version
+    max: 31
+    pattern: "[0-9A-Za-z._-]*"
+    icon: mdi:cloud-download-outline
+
+automation:
+- id: weather_station_publish_settings
+  alias: Weather station publish settings
+  description: >-
+    Publishes the settings that apply now (day or night interval, low-battery
+    threshold and interval, poll period, OTA version) as retained JSON on
+    weatherstation/cmd/config. The station reads it at its next report.
+  mode: queued
+  triggers:
+  - trigger: homeassistant
+    event: start
+  - trigger: state
+    entity_id:
+    - binary_sensor.weather_station_night_schedule
+    - input_number.weather_station_day_interval
+    - input_number.weather_station_night_interval
+    - input_number.weather_station_low_batt_threshold
+    - input_number.weather_station_low_batt_interval
+    - input_number.weather_station_poll_period
+    - input_text.weather_station_ota_version
+  actions:
+  - action: mqtt.publish
+    data:
+      topic: weatherstation/cmd/config
+      retain: true
+      qos: 1
+      payload: >-
+        {{ {
+          'interval': (states('input_number.weather_station_night_interval') if is_state('binary_sensor.weather_station_night_schedule', 'on')
+                       else states('input_number.weather_station_day_interval')) | float(120) | int,
+          'low_batt_mv': (states('input_number.weather_station_low_batt_threshold') | float(3.55) * 1000) | round | int,
+          'low_batt_interval': states('input_number.weather_station_low_batt_interval') | float(3600) | int,
+          'poll_period': states('input_number.weather_station_poll_period') | float(30) | int,
+          'ota': states('input_text.weather_station_ota_version') if states('input_text.weather_station_ota_version') not in ['unknown', 'unavailable'] else ''
+        } | to_json }}
