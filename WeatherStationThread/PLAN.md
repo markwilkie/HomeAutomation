@@ -401,7 +401,7 @@ Done 2026-11-16 (see Decisions). M1 can start.
 - **Image-size check:** record the app binary size in this file. Matters for
   OTA slot sizing.
 
-- **Status 2026-12-05 (station firmware 0.2.0, built, not flashed yet):**
+- **Status 2026-12-05 (station firmware 0.2.0; flashed and reporting 2026-12-06, now 0.3.1 — see M4 B1):**
   `main/sensors.c` reads everything with the old station's conversions
   (UV index, LDR lux, vane table converted to mV, dew point, NOAA heat index);
   `main/bme280.c` is the bench-tested driver. Mux channel order from the old
@@ -645,8 +645,11 @@ with its `deploy.sh`; the station publishes **no** discovery config
   the dashboard's nginx already serves `/mnt/data/appdata/dashboard/html`,
   so a `firmware/weatherstation/` folder there needs no config change
   (`setup-dashboard.sh` only copies index.html, so redeploys keep it).
-  `publish-ota.ps1` copies the image + manifest there — **not run**, see
-  Still open. Not tested on hardware yet.
+  `publish-ota.ps1` copies the image + manifest there.
+  **Update 2026-12-06:** confirmation is now "delivered one report over
+  MQTT"; `publish-ota.ps1` approved and run; update 0.3.0 → 0.3.1 tested on
+  the FireBeetle (Decisions: "OTA tested end to end"). Still to test: bad
+  image rollback, power loss mid-download.
 
 ### M7 — Port to FireBeetle
 - Build with `sdkconfig.defaults.firebeetle`. Verify battery ADC on GPIO0
