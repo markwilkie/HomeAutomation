@@ -242,6 +242,10 @@ static bool bme_read(int32_t *t, uint32_t *p, uint32_t *h)
 
 static void i2c_setup(void)
 {
+    gpio_config_t probe = { .pin_bit_mask = BIT64(PIN_I2C_SDA) | BIT64(PIN_I2C_SCL), .mode = GPIO_MODE_INPUT };
+    gpio_config(&probe);
+    ESP_LOGI(TAG, "I2C lines before the driver (no internal pull-ups): SDA=%d SCL=%d (both 1 = BME280 pull-ups present)",
+             gpio_get_level(PIN_I2C_SDA), gpio_get_level(PIN_I2C_SCL));
     i2c_master_bus_config_t b = {
         .i2c_port = -1, .sda_io_num = PIN_I2C_SDA, .scl_io_num = PIN_I2C_SCL,
         .clk_source = I2C_CLK_SRC_DEFAULT, .glitch_ignore_cnt = 7,
@@ -253,12 +257,24 @@ static void i2c_setup(void)
 
 static void i2c_scan(void)
 {
-    printf("I2C scan on SDA=GPIO%d SCL=GPIO%d:", PIN_I2C_SDA, PIN_I2C_SCL);
+    // A timeout (not a NACK) means a line is held low: SDA/SCL shorted to GND,
+    // swapped, or the BME280 board unpowered (its pull-ups go to its own VIN).
+    esp_log_level_set("i2c.master", ESP_LOG_NONE);
+    printf("I2C scan on SDA=GPIO%d SCL=GPIO%d (levels now SDA=%d SCL=%d):", PIN_I2C_SDA, PIN_I2C_SCL,
+           gpio_get_level(PIN_I2C_SDA), gpio_get_level(PIN_I2C_SCL));
     int found = 0;
     for (int a = 0x08; a < 0x78; a++) {
-        if (i2c_master_probe(s_bus, a, 20) == ESP_OK) { printf(" 0x%02X", a); found++; }
+        esp_err_t e = i2c_master_probe(s_bus, a, 20);
+        if (e == ESP_OK) { printf(" 0x%02X", a); found++; }
+        else if (e == ESP_ERR_TIMEOUT) {
+            printf(" bus stuck (timeout at 0x%02X): a line is held low. Check the BME280's VIN/GND, "
+                   "and SDA/SCL for a short to GND or a swap.\n", a);
+            esp_log_level_set("i2c.master", ESP_LOG_WARN);
+            return;
+        }
     }
-    printf(found ? "\n" : " nothing (check SDA/SCL, 3V3 and GND to the BME280)\n");
+    esp_log_level_set("i2c.master", ESP_LOG_WARN);
+    printf(found ? "\n" : " nothing answers (check SDA/SCL, 3V3 and GND to the BME280)\n");
     if (!s_bme_ok) bme_init();
 }
 

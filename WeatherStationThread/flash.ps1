@@ -23,7 +23,7 @@ param(
 )
 $Macs = @{
     devkitc    = 'ac:eb:e6:d2:94:0c'   # DevKitC-1-N8, read 2026-11-25
-    firebeetle = ''   # not recorded yet
+    firebeetle = '10:bd:a3:a2:02:f0'   # FireBeetle 2 C6, USB serial number, 2026-12-05
 }
 if (-not $Mac) { $Mac = $Macs[$Board] }
 if (-not $Mac) { throw "No MAC recorded for $Board in flash.ps1: pass -Mac once, then record it." }

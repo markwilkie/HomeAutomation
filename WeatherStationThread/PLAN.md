@@ -634,6 +634,22 @@ before concluding a failure is a routing problem.
      USB 5 V reaches VCC). PlusRoc no-load ≤ 6.0 V. On: charge LED, record
      FET Vds. Off: charge LED out, board runs on. Battery mV vs meter.
   Record results here.
+  **First run (2026-12-05 evening, FireBeetle MAC 10:BD:A3:A2:02:F0, on USB,
+  sensors outdoors):**
+  - Mux works: EN on, ch0-2 (UV) 1-5 mV (dark), ch3 (LDR; old code SEL0=SEL1
+    high) 1614 mV; EN off floats. ch3 differing proves SEL0 and SEL1 both work.
+  - Anemometer counts in real wind; raw edges ~1.4x counted (edges <1 ms
+    apart): noise or bounce on the 1M pull-up — look at it in M3.
+  - Battery reading 4230 mV (uncalibrated x2).
+  - BME280: no answer. SDA=0 SCL=0 with internal pull-ups off, so the
+    Adafruit board's own pull-ups aren't there: board unpowered or not
+    connected.
+  - Vane: 560-940 mV drifting, no change with GPIO1 on/off: GPIO2 floating
+    (Yellow not reaching it, or the vane not connected).
+  - Moisture: moist=1 throughout, GPIO1 on or off. Old readme: the sensor
+    has only Black (signal, 1M pull-down) and White, its top end on a
+    "splice" in the vane cable — so its power shares another wire. Not yet
+    proven which; check after the vane is fixed.
 
 ### M8 — Deploy and retire the old station
 - Run side-by-side with the old station for a few days if possible; compare
