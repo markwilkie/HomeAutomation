@@ -331,3 +331,73 @@ All times PST. Values before each change aren't comparable with values after it.
 | 2026-12-05 3:15–3:49 pm | **SpaV2 offline 34 min**, almost certainly while the probe-body DS18B20 was being fitted (`sensor.spa_ph_probe_body_temperature` reports from 3:49 pm), then more short drops at 5:07, 5:24 and 5:35 pm | Back at 3:49 with water 96.8 °F (was 100.4 at 3:10, pump on), pH 8.32 and ORP 476. ORP then climbed 476 → 700 by 4:42 → 724 by 7:11 pm and pH fell 8.32 → 7.81 by 4:58 pm with the chlorinator in Standby, so that was the probes recovering, not the water |
 | 2026-11-29 → 12-05 | **pH trend** (median of the last 10 min of runs over 50 min) | 7.80 (11-30) → 7.83 (12-01) → 7.88 (12-02) → 7.91 (12-03) → 7.93 (12-04) → 7.95 (12-05 2:40 am): about +0.03/day, against +0.4/day before the borates. Probably still CO2 outgassing (strip TA 120–180 on 12-01); the chlorinator did not run 12-02 → 12-05, so it is not the cause this week |
 | 2026-12-06 ~8 am | **pH vs probe-body and pipe temperature, 12-05 5:55 pm → 12-06 7:39 am** (825 min, 1-min grid; fitted models, first 2 h after the fitting skipped) | Probe body sits 75–91 °F, far below the water, and warmed to 86–89 °F after ~1 am while the water cycled as usual. pH vs body temperature alone: R² 0.20; adding it to pipe temperature changes nothing (R² 0.959 → 0.963), so **the electrode body's temperature is not the cause**. Pipe water temperature lagged ~5 min fits the cycling: −0.0041 pH/°F, R² 0.96, rms 0.008, but only with a steady +0.19/day rise on top (+0.10 overnight), ~6× the ~0.03/day settled trend. Same model on 11-29/30: ~10 min, −0.0063 pH/°F, +0.06/day. Slope and trend changed since then, possibly because the fitting disturbed the probe (it read 8.32 at 3:49 pm); guess, not confirmed. Still confounded: pump state and temperature always change together, so cause isn't proven (cup test or pump-on cooling would separate them). Compensation candidate once 2–3 undisturbed days show a stable slope: pH + k × (5–10 min lagged water °F − 101), k ≈ 0.004–0.006 |
+| 2026-12-06 | **Why pH rises: CO2 loss model and plan** (see §5) | One CO2-loss rate constant (k ≈ 0.22–0.23 at TA 100) fits 11-22 → 12-05 in three separate stretches; chlorinator effect not measurable; resting level ~8.4. Open: 11-27 air-run jump, daily late-morning dip, fast recovery after the 12-05 soak, TA only measured by strip |
+
+## 5. Why pH rises: chemistry, model and plan (2026-12-06)
+
+### What the sources say
+- **CO2 loss drives it.** Spa and pool water is supersaturated with CO2 because it carries more alkalinity than water in balance with air can hold; the excess escapes and pH rises. Total alkalinity (TA) is unchanged (bicarbonate shifts to carbonate). In 189 real pools 92–96 % of all acid added went to undoing CO2 loss (Wojtowicz, *Factors Affecting Loss of CO2*, Table 5).
+- **Rate law (measured):** CO2 loss rate = k × (excess CO2)², second order. k rises with stirring and pump run time, surface-to-volume ratio and temperature (activation energy 5 kcal/mol); a cover cuts it more than tenfold; drift per week rises roughly in proportion to TA (same paper, Tables 2–4).
+- **Resting level:** the rise slows and stops when dissolved CO2 matches the air; higher TA means a higher resting pH and a faster climb. Wojtowicz's pool examples level off near 8.3 (*Buffer Chemistry*, Table 9).
+- **Borates** buffer weakly below pH 7.8 and strongly above it, so they slow the rise near 8 (*Buffer Chemistry*, Table 3).
+- **Bathers:** urea adds little CO2 in a pool (~0.03 ppm/day for 4 bathers in 20,000 gal). Chlorine reacting with ammonia releases acid (TFP wiki).
+- **Salt chlorinator:** base at the cathode, acid when the chlorine forms; a full make-then-use-up cycle is about pH neutral. Its only real push on pH is hydrogen bubbles stirring CO2 out (TFP wiki; Orenda).
+- **Hot tub practice (TFP forum consensus, not measured):** TA around 50 (40–60) plus 30–50 ppm borates slows the rise.
+
+### Model fitted to this tub (fitted, not a guess)
+Wojtowicz's rate law in a full carbonate and borate model at 102 °F (Plummer–Busenberg constants, ionic strength 0.04, outdoor-air CO2 420 ppm). It was fitted separately to three stretches; scripts `co2model.py` / `resid.py` were in the 12-06 session scratchpad and are not in the repo.
+
+| Stretch | Borates? | pH | Rate constant k at TA 100, (ppm·day)⁻¹ |
+|---|---|---|---|
+| A: 11-22 → 11-25 (data log) | no | 6.56 → 7.43 → 7.93 | 0.22 |
+| B: night of 11-25 (data log) | no | 7.0 → 7.31 in 8 h | 0.23 |
+| C: 11-26 → 12-05 (56 run-end readings) | yes | 7.58 → 7.96 | 0.23 (rms 0.02 pH, implies ~20 ppm boron) |
+
+- **One rate constant fits all three** (k 0.18–0.29 for TA 80–120). The slowdown from +0.4/day to +0.01–0.03/day comes from the water nearing its resting level, plus the borates. For comparison, Wojtowicz's uncovered pool pumping 24 h/day measured 0.19.
+- **The chlorinator has no measurable effect.** Mean residual −0.008 while cycling (11-28 → 12-01) and +0.004 with no cycles (12-02 → 12-05).
+- **Forecast with no action** (TA 100, ~20 ppm boron): 7.95 → 8.01 in 1 week, 8.11 in 1 month, 8.16 in 2 months; resting level ~8.4. It depends on TA, which only strips have measured, and on the CO2 under the cover, assumed to be outdoor air.
+
+### Not explained by the model (open)
+1. **11-27 air run:** readings ran +0.03 to +0.06 above the model until ~7 am 11-28. That fits a burst of CO2 loss from the air run, but it's only one event.
+2. **Daily dip:** residual −0.016 for 9 am–noon runs vs +0.012 for 3–9 am runs, worst on the fixed 10:27 am/pm runs. Chemistry doesn't predict it. Candidates (unverified): a different pump speed or the heater on those cycles, the cover open in the day, the probe responding to temperature.
+3. **12-05 soak:** −0.12 during the soak, recovered in ~20 h, but the model's rate from 7.83 is 0.028/day, 5–7× too slow. Acid from the soak would recover only that slowly, and extra CO2 is too small (+1.2 ppm CO2 = −0.06). Unexplained.
+4. **TA:** strips said 80–120 (11-26, 11-27) and 120–180 (12-01); too coarse for the model.
+
+### Plan
+**Phase 1: measure what the model needs**
+- Measure TA with a drop test (titration, e.g. Taylor K-2006).
+- Measure borate with a test strip (e.g. AquaChek borate), and note the borate product and amount added 11-26. pH went 7.31 → 7.70 after that addition, which fits a borax-type product rather than boric acid.
+- Measure the fill water's pH and TA. Seattle surface water is ~15–30 TA; the Lake Forest Park Water District uses groundwater, which may be higher.
+- Check pH once with a drop test against the probe.
+- Then refit with only k free, so the model becomes a prediction.
+
+**Phase 2: one test per open effect, logged in HA**
+- Air run of 10–15 min with the cover closed. Expect a lasting step of a few hundredths.
+- Cover open 2 h with the pump idle, compared with a normal covered day.
+- Find what the 10:27 cycle does differently (pump speed, heater) and compare it with the runs on either side.
+- Next soak: Soak button at the start, log the end time, drop test before and after. That shows whether the drop and recovery are water or probe.
+- Cup test (hot vs cooled tub water, no pump).
+
+**Phase 3: control, chosen after Phase 1** (model, ~23 ppm boron)
+
+| Option | Resting pH | pH 1 month later | Trade-off |
+|---|---|---|---|
+| Leave TA ~100 | ~8.4 | 8.1 from 7.95 | small acid doses, ongoing |
+| Lower TA to 70 | ~8.24 | ~7.95 from 7.5 | one-time acid-plus-aeration |
+| Lower TA to 50 (TFP hot tub target) | ~8.09 | ~7.84 from 7.5 | lowest drift; TFP pairs it with 30–50 ppm borates |
+
+Acid-plus-aeration lowers TA in steps: acid drops pH and TA, then jets and air bring pH back up without restoring TA. In 250 gal, each 10 ppm of TA takes ~0.8 oz dry acid (sodium bisulfate) or ~19 mL 31 % muriatic.
+
+**Phase 4: ongoing monitoring**
+Put the model in HA as the expected pH drift. Departures from it (soaks, air runs, chlorinator problems) become the signal. Refit at each drop-test TA and borate reading.
+
+### Sources
+- Wojtowicz, "Factors Affecting Loss of Carbon Dioxide," J. Swimming Pool & Spa Industry 1(3): https://www.poolhelp.com/wp-content/uploads/2017/05/JSPSI_V1N3_pp19-26.pdf
+- Wojtowicz, "Swimming Pool Water Buffer Chemistry," JSPSI 3(2): https://www.poolhelp.com/wp-content/uploads/2024/09/JSPSI_V3N2_pp34-41.pdf
+- Wojtowicz, "Swimming Pool and Spa Water Chemical Adjustments," JSPSI 5(1): https://www.poolhelp.com/wp-content/uploads/2017/05/JSPSI_V5N1_pp39-56.pdf
+- TFP wiki, Pool Chemistry: https://www.troublefreepool.com/wiki/index.php?title=Pool_Chemistry
+- Orenda, "Does chlorine affect pH?": https://blog.orendatech.com/does-chlorine-affect-ph
+- TFP threads: https://www.troublefreepool.com/threads/ph-keeps-creeping-up.88747 , https://www.troublefreepool.com/threads/borates-good-ta-ph-still-goes-high.34339 , https://www.troublefreepool.com/threads/ta-and-ph-new-hot-tub-owner.154551/post-1367209 , https://www.troublefreepool.com/threads/water-balance-with-borax.168373
+- Mav Aquadoc, hot tub pH rising: https://www.mavaquadoc.com/blogs/hot-tub-maintenance-blog/hot-tub-ph-keeps-rising-why-it-happens-and-how-to-fix-it
+- SPU water quality analyses: https://www.seattle.gov/utilities/services/water/water-quality/analyses
+- LFP Water District groundwater source: https://shorelineareanews.com/2016/09/lfp-water-district-hydrogeological.html
