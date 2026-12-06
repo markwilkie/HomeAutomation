@@ -41,7 +41,7 @@ for arg in "$@"; do
 done
 
 remote() { ssh "$HOST" "$@"; }
-sha() { sha256sum | cut -d' ' -f1; }
+sha() { tr -d '' | sha256sum | cut -d' ' -f1; }   # ignore CRLF: Windows checkouts (autocrlf) vs wyse's LF clone
 # The token stays on the host: read and used in the same remote shell.
 read_token='T=$(sed -n "s/^HA_TOKEN=//p" /mnt/data/appdata/homeassistant/.env 2>/dev/null)'
 # registry/registry.yaml -> live floors/areas/devices/entities, via the HA API
