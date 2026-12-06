@@ -112,9 +112,8 @@ mode plus sensor quiescent current, not by bursts of 5V load.
      it with the M7 battery measurement.
    **Re-estimate with the measured floor, 2026-12-06 (supersedes the
    ~42 days above):** board + chip in light sleep **0.3 mA (measured)**;
-   extra 0.7–1.7 mA depending on cup position (later split: anemometer
-   **measured** 0.1–1.2 mA, ~0.6 mA unexplained; the totals below still
-   hold, but "Anemometer" in the table means both), mid case 1.2 mA; polls 19 µA (calculated);
+   extra 0.7–1.7 mA depending on cup position, mid case 1.2 mA
+   (**superseded by the corrected table below**); polls 19 µA (calculated);
    reports 86–150 mC each (**guess**: the 86 mC above, up to 150 mC for
    the 1.6–1.9 s SED session, measured length, unmeasured current).
    800 mAh usable, no charging, day 120 s / night 600 s (528 reports/day):
@@ -128,6 +127,19 @@ mode plus sensor quiescent current, not by bursts of 5V load.
    With no anemometer draw: 32 days at today's intervals, 52 at 300 s by
    day, 65 at 600 s. **The anemometer is the biggest single drain (~54 % of
    the mid case); report interval is second (~32 %).**
+   **Corrected, same evening, from the split measurements:** floor without
+   the anemometer **0.4 mA (measured)**; anemometer **0.1–1.2 mA
+   (measured)**, mid case 0.65 mA (cups stop at random); polls and reports
+   as above (reports still a guess).
+   | Case | mAh/day | Days | Floor | Anemometer | Reports |
+   |---|---|---|---|---|---|
+   | Low (0.1 mA, 86 mC) | 25 | 32 | 10 | 2 | 13 |
+   | Mid (0.65 mA, 118 mC) | 43 | 19 | 10 | 16 | 17 |
+   | High (1.2 mA, 150 mC) | 61 | 13 | 10 | 29 | 22 |
+   Levers (mid case, days; with the anemometer switched off in brackets):
+   today 19 (29); 300 s by day 24 (45); 600 s all day 26 (54); 3600 s
+   30 (74). Anemometer and reports are now about equal (~37 % / ~40 % of
+   the mid case); the 0.4 mA floor is ~22 %.
    - Not covered: the charging side (winter sun, panel angle, PlusRoc and
      charger losses, and how often the 4 °C cutoff blocks charging). That
      decides whether the station ever runs down; no measured inputs yet.
@@ -833,10 +845,11 @@ delay turns out to matter.
   **Where the 2 mA goes (same setup, by elimination).** Update, same
   evening: **anemometer measured alone** (µCurrent in its brown 3V3
   lead): **0.1 mA idle, ~1.2 mA when the cups stop in an "on" position.**
-  So it's confirmed as the position-dependent part. Board 0.3 + anemometer
-  0.1–1.2 doesn't reach the 1–2 mA totals: **~0.6 mA is unaccounted for**
-  (another 3V3 load, or the totals were rough — partly read in V on
-  auto-range). Next: floor with the anemometer lead open. Earlier steps:
+  So it's confirmed as the position-dependent part. **Floor with the
+  anemometer lead open: 0.4 mA (measured)** — board 0.3 + the rest of the
+  sensor side ~0.1 (BME280 board LDO etc.). So there's no second drain; the
+  earlier 1–2 mA totals were rough (partly read in V on auto-range).
+  **Sleep floor = 0.4 mA + anemometer 0.1–1.2 mA = 0.5–1.6 mA.** Earlier steps:
   - Sensor board's 3V3 disconnected: floor ~0.3 mA (FireBeetle + chip in
     light sleep; close to the 257 µA estimate's chip + board part).
   - BME280 unplugged: still ~2 mA, so not the BME280.
@@ -1063,7 +1076,7 @@ delay turns out to matter.
 
 ## Still open
 - **Anemometer sleep current (2026-12-06, M7):** measured 0.1–1.2 mA
-  depending on where the cups stop (plus ~0.6 mA elsewhere, unexplained).
+  depending on where the cups stop; the rest of the floor is 0.4 mA.
   It's on the always-on 3V3 rail (brown wire, M7 rewiring table) with no
   switch, so firmware can't turn it off today. Proposed: power it from
   GPIO6 (the one spare, P1 header "6", LP IO) — needs firmware 0.6.5
