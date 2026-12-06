@@ -22,8 +22,10 @@
 #define ADC_CH_MUX          ADC_CHANNEL_3
 #define PIN_WIND_PULSE      GPIO_NUM_4      // LP IO, anemometer (falling edges)
 #define PIN_RAIN_PULSE      GPIO_NUM_5      // LP IO, rain gauge (rising edges)
-// GPIO6: spare (battery thermistor cut 2026-11-25; cold cutoff uses BME280).
-//        ADC1_CH6 / LP IO. Internal pull-up is on after reset (MTCK): disable it for ADC use.
+#define PIN_ANEMO_PWR       GPIO_NUM_6      // LP IO, powers the anemometer (brown wire, moved off 3V3 2026-12-06):
+                                            // it draws 0.1-1.2 mA in sleep (PLAN.md M7). High = on; held through sleep.
+                                            // Was the spare (thermistor cut 2026-11-25). After reset only the weak
+                                            // MTCK pull-up (~70 uA): not enough to run it, so firmware must drive it.
 #define PIN_CHARGE_EN       GPIO_NUM_7      // LP IO, solar charge switch (RFP30N06LE gate, PlusRoc − lead): high = charging,
                                             // 100K pull-up = charging by default; held through sleep
 

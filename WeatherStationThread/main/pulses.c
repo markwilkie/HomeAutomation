@@ -5,6 +5,7 @@
 // pulse_pins.h.
 #include <assert.h>
 #include "freertos/FreeRTOS.h"
+#include "driver/gpio.h"
 #include "driver/rtc_io.h"
 #include "esp_err.h"
 #include "esp_log.h"
@@ -35,8 +36,24 @@ static void lp_input(gpio_num_t pin)
     ESP_ERROR_CHECK(rtc_gpio_pulldown_dis(pin));
 }
 
+// The anemometer runs from GPIO6, not the 3V3 rail, so it can be switched
+// off later (PLAN.md Still open). For now it's always on. Powered before the
+// counter starts, so any power-up glitch on its output isn't counted.
+static void anemometer_power(int on)
+{
+    gpio_hold_dis(PIN_ANEMO_PWR);
+    gpio_set_level(PIN_ANEMO_PWR, on);
+    gpio_hold_en(PIN_ANEMO_PWR);
+}
+
 void pulses_init(void)
 {
+    gpio_set_level(PIN_ANEMO_PWR, 1);
+    gpio_config_t o = { .pin_bit_mask = BIT64(PIN_ANEMO_PWR), .mode = GPIO_MODE_OUTPUT };
+    ESP_ERROR_CHECK(gpio_config(&o));
+    anemometer_power(1);
+    vTaskDelay(pdMS_TO_TICKS(20));
+
     lp_input(PIN_WIND_PULSE);
     lp_input(PIN_RAIN_PULSE);
     ESP_ERROR_CHECK(ulp_lp_core_load_binary(ulp_main_bin_start, ulp_main_bin_end - ulp_main_bin_start));

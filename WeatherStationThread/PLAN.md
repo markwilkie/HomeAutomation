@@ -302,7 +302,7 @@ wiring** — taken from memory and from the FireBeetle schematic extract):
 | MUX common: LDR / UV (ADC) | 3 | ADC1, free on both |
 | Wind pulse (LP IO) | 4 | LP IO; FireBeetle label LP_RX (LP UART unused) |
 | Rain pulse (LP IO) | 5 | LP IO; FireBeetle label LP_TX |
-| **Spare** | 6 | Was the battery thermistor (cut 2026-11-25). ADC1_CH6, LP IO, holdable. Has an internal pull-up after reset (MTCK, Table 2-2 note 5) — disable it if used for ADC. FireBeetle: GDI connector pin, free with no display |
+| Anemometer power | 6 | Since 2026-12-06 (0.6.5): the anemometer's brown wire moved here from 3V3 so firmware can switch it (it draws 0.1–1.2 mA, M7). High = on, held through sleep; on all the time for now. After reset only the weak MTCK pull-up (~70 µA), too little to run it. Was the spare (thermistor cut 2026-11-25). P1 header "6" |
 | Charge switch (cold cutoff) | 7 | Drives the RFP30N06LE gate in the PlusRoc's negative lead, high = charging. LP IO, held through sleep, see Power §5. 100K pull-up to 3V3 = charging by default |
 | I2C SDA / SCL (BME280) | 19 / 20 | Both header rows have them: P2 labels them 19/20, P1 labels the same nets SDA/SCL. The BME280 lands on P2 19/20; the P1 SDA/SCL pins stay unused (see Pin check) |
 | MUX EN (active low; also gates UV/LDR power) | 21 | External 100K pull-up (off), held in sleep — Power §4 |
@@ -327,7 +327,8 @@ P1/P2) and the DevKitC-1 user guide (J1/J3):
   P1's **VIN** is the pin the drawings and this file call VCC (the 5 V /
   solar input, printed protoboard column 5).
 - Free digital pins after strapping 8/9/15 and the DevKitC console 16/17:
-  1 and 18–23, all used. With the thermistor cut, **GPIO6 is the one spare**.
+  1 and 18–23, all used. With the thermistor cut, **GPIO6 is the one spare**
+  (taken for anemometer power 2026-12-06: no spare pins left).
 - **Why the 74HC4051 stays (Mark, 2026-11-25):** ADC is GPIO0–6 only, and
   0/4/5 are taken (battery, wind, rain), and GPIO1 is a digital output
   (vane power), leaving 3 ADC pins (2, 3, 6) for 5 analog signals. Vane (2)
@@ -504,8 +505,9 @@ Done 2026-11-16 (see Decisions). M1 can start.
   clear), LP-timer timestamps; lockouts 1 ms wind / 2 s rain
   (`main/pulse_pins.h`); monotonic totals the HP core differences in
   `pulses.c`. **Measured:** LP timer 157,616 ticks/s (≈6.3 µs/tick; the
-  estimate was ~136 kHz). Not yet tested with real pulses (spin the
-  anemometer, tip the bucket) or across sleep (needs M5).
+  estimate was ~136 kHz). **Wind tested 2026-12-06 (0.6.5):** a hand spin
+  between reports, with the HP core in light sleep, reported 1.66 kn /
+  gust 6.43 kn. Rain (tip the bucket) not yet tested on the LP core.
 - Bench test with a function generator or a second board toggling pins.
 
 ### M4a — Transport reachability test (do this first, before any M4 code)
@@ -849,7 +851,11 @@ delay turns out to matter.
   anemometer lead open: 0.4 mA (measured)** — board 0.3 + the rest of the
   sensor side ~0.1 (BME280 board LDO etc.). So there's no second drain; the
   earlier 1–2 mA totals were rough (partly read in V on auto-range).
-  **Sleep floor = 0.4 mA + anemometer 0.1–1.2 mA = 0.5–1.6 mA.** Earlier steps:
+  **Sleep floor = 0.4 mA + anemometer 0.1–1.2 mA = 0.5–1.6 mA.**
+  Anemometer moved to GPIO6 power (0.6.5): floor moves with cup position
+  again (Mark), and a spin between reports came through as wind 1.66 kn,
+  gust 6.43 kn (23:50 UTC report) — **wind counting on the LP core across
+  light sleep confirmed**, with real pulses (M3). Earlier steps:
   - Sensor board's 3V3 disconnected: floor ~0.3 mA (FireBeetle + chip in
     light sleep; close to the 257 µA estimate's chip + board part).
   - BME280 unplugged: still ~2 mA, so not the BME280.
@@ -1077,10 +1083,9 @@ delay turns out to matter.
 ## Still open
 - **Anemometer sleep current (2026-12-06, M7):** measured 0.1–1.2 mA
   depending on where the cups stop; the rest of the floor is 0.4 mA.
-  It's on the always-on 3V3 rail (brown wire, M7 rewiring table) with no
-  switch, so firmware can't turn it off today. Proposed: power it from
-  GPIO6 (the one spare, P1 header "6", LP IO) — needs firmware 0.6.5
-  driving it high first, or wind counting stops.
+  **Now on GPIO6 (0.6.5, 2026-12-06)**, always on; switching it off is
+  possible in firmware. Still to decide: whether to (night, low-battery
+  mode), or replace it with a reed-switch anemometer.
   Options: accept it (capacity isn't the constraint, Power §2); replace it
   with a reed-switch anemometer (no rest current, LP core counts it the
   same way); or switch it off at night or in low-battery mode (loses wind
