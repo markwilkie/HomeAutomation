@@ -590,6 +590,13 @@ Wind/rain counts from an undelivered report carry into the next one
 sensors defined in YAML in `Wyse5070DebSetup/homeassistant-config`, deployed
 with its `deploy.sh`; the station publishes **no** discovery config
 (replaces "Device publishes its own HA discovery config" above).
+  **Deployed 2026-12-06:** `packages/weather_station.yaml` (33 entities,
+  `sensor.weather_station_*`; rain total that skips the retained replay,
+  rain rate, daily/monthly/yearly rain meters, online sensor) and the Weather
+  dashboard (`dashboards/weather.yaml`, /dashboard-weather); device in the Roof
+  area. All entities confirmed live via the HA API. The old SmartThings
+  station (`sensor.roof_weather_device_*`) still feeds Home and the MiniSplit
+  outdoor temperature until M8.
 
 ### M4 Option B2 — UDP relay (fallback if only UDP works)
 - **Device:** each report cycle, send one JSON datagram (raw lwIP socket,
