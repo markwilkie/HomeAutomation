@@ -110,6 +110,23 @@ mode plus sensor quiescent current, not by bursts of 5V load.
      interval, then the BME280 board's LDO. Poll period matters little above
      ~30 s. TX power (20 dBm) only affects the short TX bursts. Confirm all of
      it with the M7 battery measurement.
+   **Re-estimate with the measured floor, 2026-12-06 (supersedes the
+   ~42 days above):** board + chip in light sleep **0.3 mA (measured)**;
+   extra 0.7–1.7 mA depending on cup position, **suspected to be the
+   anemometer (not confirmed)**, mid case 1.2 mA; polls 19 µA (calculated);
+   reports 86–150 mC each (**guess**: the 86 mC above, up to 150 mC for
+   the 1.6–1.9 s SED session, measured length, unmeasured current).
+   800 mAh usable, no charging, day 120 s / night 600 s (528 reports/day):
+   | Case | mAh/day | Days | Board | Anemometer | Reports |
+   |---|---|---|---|---|---|
+   | Low (0.7 mA, 86 mC) | 37 | 22 | 7 | 17 | 13 |
+   | Mid (1.2 mA, 118 mC) | 54 | 15 | 7 | 29 | 17 |
+   | High (1.7 mA, 150 mC) | 71 | 11 | 7 | 41 | 22 |
+   Levers (mid case, calculated): reporting every 300 s by day → 18 days;
+   600 s all day → 19; 3600 s → 22 (reports can save at most ~7 days).
+   With no anemometer draw: 32 days at today's intervals, 52 at 300 s by
+   day, 65 at 600 s. **The anemometer is the biggest single drain (~54 % of
+   the mid case); report interval is second (~32 %).**
    - Not covered: the charging side (winter sun, panel angle, PlusRoc and
      charger losses, and how often the 4 °C cutoff blocks charging). That
      decides whether the station ever runs down; no measured inputs yet.
