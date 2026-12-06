@@ -533,13 +533,13 @@ Picking the transport from the result:
   charge-cutoff state, firmware version, reset reason, Thread
   RSSI/LQI and parent RLOC16.
 - **Report interval:** `CYCLETIME` configurable via Kconfig and overridable
-  remotely (retained `weatherstation/cmd/interval` in B1, relay reply in
+  remotely (B1: retained `weatherstation/cmd/config`, see M4c; relay reply in
   B2). **Default 120 s** (Decision 8).
 - **Night interval (Decision 8):** 22:00–06:00 local, report every
   **600 s**. The device has no reliable clock (no SNTP: same name-lookup
   problem as MQTT), so **Home Assistant owns the schedule**: an automation
-  publishes the retained interval topic at 22:00 (600) and 06:00 (120), and
-  once at HA start for whichever period it is. B2: the relay applies the
+  publishes the retained config at the night start/end times (HA helpers,
+  default 22:00/06:00, M4c), and once at HA start for whichever period it is. B2: the relay applies the
   same schedule in its reply. Matter fallback: HA writes the interval
   attribute instead. The device just uses the latest interval it was given.
 - **Low-battery mode (Decision 10):** below a battery-voltage threshold
@@ -564,7 +564,7 @@ Picking the transport from the result:
   `esp_mqtt_client_destroy()` — don't free it yourself. Verify the exact
   callback signatures against the ESP-IDF version in use.
 - Per report cycle: connect → publish state (QoS 1) → read retained
-  `weatherstation/cmd/#` (interval, OTA) → disconnect → sleep. Don't hold
+  `weatherstation/cmd/config` (settings + OTA, M4c) → disconnect → sleep. Don't hold
   the TCP session across SED sleep. Measure how long the connect/publish
   cycle keeps the radio awake (it's several round trips over a sleepy
   link — temporarily raise the SED poll rate during the exchange if it's
@@ -597,6 +597,57 @@ with its `deploy.sh`; the station publishes **no** discovery config
   area. All entities confirmed live via the HA API. The old SmartThings
   station (`sensor.roof_weather_device_*`) still feeds Home and the MiniSplit
   outdoor temperature until M8.
+
+### M4c — Station settings and OTA trigger from HA (Mark, 2026-12-06)
+Replaces `weatherstation/cmd/interval` above: every setting that controls
+when the station reports or sleeps is set in Home Assistant, and the OTA
+trigger rides on the same message. Built together.
+
+**HA side** (`packages/weather_station.yaml`, config as code; the helper
+*values* are HA state, not code, covered by the nightly HA backup per
+`homeassistant-config/README.md`):
+- Helpers, shown on the Weather dashboard:
+  - `input_number`: day interval (default 120 s), night interval (600 s),
+    low-battery threshold (3.55 V), low-battery interval (3600 s), and the
+    SED poll period once M5 settles it (Still open).
+  - `input_datetime` (time only): night start (22:00), night end (06:00).
+  - OTA: the version to install (text), set when an image is published.
+- One automation computes the settings that apply *now* and publishes them
+  as one retained JSON message to `weatherstation/cmd/config`, e.g.
+  `{"interval":600,"low_batt_mv":3550,"low_batt_interval":3600,"ota":"0.3.2"}`.
+  Triggers: night start, night end, any helper change, HA start.
+
+**Station side:**
+- Each report's MQTT session subscribes to `weatherstation/cmd/config`
+  (QoS 1) after the publish, waits briefly for the retained message, then
+  disconnects. **Verify first:** that esp-mqtt reliably delivers the
+  retained message inside this short session, and what the subscribe adds
+  to the 794 ms cycle — measure both and record them here.
+- **Clamp every value** to safe limits (intervals 60–3600 s, threshold
+  3.3–3.9 V; bad or missing fields keep the previous value) so a typo in HA
+  can't drain the battery. Report the values in use (`interval` already is;
+  add the others) so the dashboard shows what the station actually applied.
+- Keep the last values received in RAM (NVS optional, decide when built);
+  Kconfig defaults only after a reboot with no broker.
+- Interval used = the **longest** of the remote interval and the station's
+  own low-battery interval. Low-battery detection stays on the station
+  (only it knows its voltage); HA only sets the thresholds.
+- OTA: when `ota` differs from the running version, read the manifest and
+  update (as today). **Backstop:** also check the manifest after every
+  Thread join and once a day (the 30 min poll goes away), so a broken
+  command path can't strand the station (Decisions: OTA trigger).
+- Changes take effect at the next report: up to the current interval
+  (10 min at night, 1 h in low-battery mode).
+
+**Waking the station from HA (not planned, noted 2026-12-06).** In light
+sleep as a Thread SED the station stays attached; its parent holds frames
+for it and delivers them at the next data poll. So a packet sent to the
+station's IPv6 address (e.g. UDP from wyse) would reach a small listener
+on the station within one poll period, and could trigger "report now" or
+"apply config now". Unverified: wyse → station traffic (M4a only tested
+station → wyse), and the cost of keeping a listener. Not possible if M5
+picks deep sleep (detached between wakes). Revisit if the next-report
+delay turns out to matter.
 
 ### M4 Option B2 — UDP relay (fallback if only UDP works)
 - **Device:** each report cycle, send one JSON datagram (raw lwIP socket,
