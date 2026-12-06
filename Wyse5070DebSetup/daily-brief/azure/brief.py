@@ -197,6 +197,9 @@ async def todo_due_tasks(session: ClientSession) -> str:
 TEXTS_OPEN_DAYS = 14  # how far back an unanswered text still counts as open (prompt.md: How long items stay)
 TEXTS_BUSY = 3  # messages since yesterday morning that make a thread "busy" (this many or more)
 TEXTS_BODY_CHARS = 280
+TEXTS_WAITING_DAYS = 10  # prompt.md: waiting on others stays 10 days from my latest ask
+TEXTS_WAITING_CHARS = 600  # my unanswered messages are shown in full up to this
+TEXTS_WAITING_MAX = 25  # threads in awaiting_reply, newest first
 TEXTS_BUDGET_CHARS = MAX_TOOL_OUTPUT_CHARS - 500
 _TEXTS_CONV_RE = re.compile(r"^- (.+?)(?: \((\d+) unread\))? \(ID: (\S+), last: (\S+)\)$", re.M)
 # get_conversation lines: "[2026-10-28T23:06:36Z] → Me: «text»" (→ = sent by
@@ -206,6 +209,27 @@ _TEXTS_MSG_RE = re.compile(r"^\[(\S+)\] (←|→) (.+?): «(.*?)»", re.M | re.S
 
 def _utc(stamp: str) -> datetime.datetime:
     return datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+
+
+def _awaiting_reply(name: str, conv_id: str, messages: list) -> dict:
+    """A thread where I sent the last message(s): all of my trailing
+    messages in full, and the message of theirs just before them."""
+    i = len(messages)
+    while i > 0 and messages[i - 1][1]:
+        i -= 1
+    mine = messages[i:][-3:]
+    before = messages[i - 1] if i > 0 else None
+    return {
+        "name": name,
+        "id": conv_id,
+        "group": name.endswith("[group]"),
+        "my_last_at": mine[-1][0].astimezone(TZ).strftime("%a %-m/%-d %-I:%M %p"),
+        "my_messages": [{"at": at.astimezone(TZ).strftime("%a %-m/%-d %-I:%M %p"),
+                         "text": body[:TEXTS_WAITING_CHARS]} for at, _, _, body in mine],
+        "their_message_before": before and {
+            "at": before[0].astimezone(TZ).strftime("%a %-m/%-d %-I:%M %p"),
+            "from": before[2], "text": before[3][:TEXTS_BODY_CHARS]},
+    }
 
 
 async def texts_digest(session: ClientSession) -> str:
@@ -226,7 +250,8 @@ async def texts_digest(session: ClientSession) -> str:
     )
     listing = await call_mcp(session, "list_conversations", {"limit": 100})
 
-    conversations = []
+    conversations, awaiting = [], []
+    waiting_since = now - datetime.timedelta(days=TEXTS_WAITING_DAYS)
     for name, unread, conv_id, last in _TEXTS_CONV_RE.findall(listing):
         if _utc(last) < open_since:
             break  # sorted newest first
@@ -238,11 +263,20 @@ async def texts_digest(session: ClientSession) -> str:
         if not messages:
             continue
         recent = [m for m in messages if m[0] >= yesterday_6am]
+        waiting = messages[-1][1] and messages[-1][0] >= waiting_since and len(awaiting) < TEXTS_WAITING_MAX
+        if waiting:
+            awaiting.append(_awaiting_reply(name, conv_id, messages))
         # Busy: everything since yesterday. Quiet with my last word: kept
         # (it may be an ask nobody answered -- Waiting on others; 2026-11-14
         # these were dropped and "Dinner Friday the 20th?" was missed), with
         # a little context. Otherwise the last few.
-        if len(recent) >= TEXTS_BUSY:
+        if waiting:
+            # my trailing messages are in awaiting_reply; show what led up to them
+            i = len(messages)
+            while i > 0 and messages[i - 1][1]:
+                i -= 1
+            shown = messages[max(0, i - 3):i]
+        elif len(recent) >= TEXTS_BUSY:
             shown = recent
         elif messages[-1][1] and not recent:
             shown = messages[-3:]
@@ -256,6 +290,7 @@ async def texts_digest(session: ClientSession) -> str:
                 "unread": int(unread or 0),
                 "last_at": messages[-1][0].astimezone(TZ).strftime("%a %-m/%-d %-I:%M %p"),
                 "last_from_me": messages[-1][1],
+                **({"my_last_messages": "in awaiting_reply"} if waiting else {}),
                 "messages_since_yesterday": len(recent),
                 "messages": [
                     {
@@ -268,19 +303,36 @@ async def texts_digest(session: ClientSession) -> str:
             }
         )
 
-    result = {"problem": problem, "open_window_days": TEXTS_OPEN_DAYS, "conversations": conversations}
+    result = {"problem": problem, "open_window_days": TEXTS_OPEN_DAYS,
+              "awaiting_reply": awaiting, "conversations": conversations}
 
     def size() -> int:
         return len(json.dumps(result, ensure_ascii=False, separators=(",", ":")))
 
     # Fit the tool-output cap by trimming, quiet threads before busy ones,
     # rather than having the tail (oldest activity) cut off mid-JSON.
+    # awaiting_reply is never trimmed: judging an unanswered ask or
+    # invitation needs my whole message, and when it was cut to 100 chars
+    # the model reopened thread after thread (2026-12-02: 25-38 text
+    # lookups a day, input up ~45%).
     for keep, chars in ((4, TEXTS_BODY_CHARS), (2, 160), (1, 100)):
         if size() <= TEXTS_BUDGET_CHARS:
             break
         for conv in conversations:
             limit = keep * 5 if conv["messages_since_yesterday"] >= TEXTS_BUSY else keep
             conv["messages"] = [{**m, "text": m["text"][:chars]} for m in conv["messages"][-limit:]]
+    # Still too big: leave out quiet threads, and say how many so a cut is
+    # visible instead of mid-JSON. First those already in awaiting_reply
+    # (only their lead-up is lost), then the oldest. awaiting_reply stays.
+    left_out = 0
+    while size() > TEXTS_BUDGET_CHARS:
+        quiet = [i for i, c in enumerate(conversations) if c["messages_since_yesterday"] < TEXTS_BUSY]
+        if not quiet:
+            break
+        covered = [i for i in quiet if "my_last_messages" in conversations[i]]
+        conversations.pop((covered or quiet)[-1])  # newest first, so the last is the oldest
+        left_out += 1
+        result["quiet_conversations_left_out"] = left_out
     return json.dumps(result, ensure_ascii=False, separators=(",", ":"))
 
 
@@ -388,14 +440,20 @@ graph_get = mail.graph_get
 # USPS Informed Delivery scans, checked once a day as a backstop so important
 # paper mail doesn't sit in the mailbox (user, 2026-11-14). The digest arrives
 # ~7:15am, after the brief, so each morning looks at the latest digest from
-# the last ~30 hours: yesterday's mail. A separate small call with low-detail
-# images, not a tool in the brief's loop (images there would be re-sent every
-# turn). Most days it finds nothing and the brief says nothing.
+# the last ~30 hours: yesterday's mail. A separate small call, not a tool in
+# the brief's loop (images there would be re-sent every turn). Most days it
+# finds nothing and the brief says nothing.
+# High-detail images (2026-12-04): at low detail it couldn't read return
+# addresses and dropped a stamped Christmas card from friends as junk (or called
+# it "account mail from Kettel Oil"); high costs ~150 more tokens a day.
 
 MAIL_BACKSTOP_PROMPT = """These are USPS scans of envelopes delivered to a household
 (Mark, Jennie, and their grown kids, e.g. Hannah). List only pieces someone should
 be sure to pick up and open soon:
-- personal mail: handwritten address, a card or letter from a person;
+- personal mail: handwritten address, a card or letter from a person. A real postage
+  stamp with a postmark and no bulk-mail permit ("PRSRT STD", "NONPROFIT ORG",
+  "PERMIT #") usually means a person mailed it, even with a printed label or a
+  printed return address (e.g. a family name: holiday cards, invitations, thank-yous);
 - government or courts: IRS, Social Security, DMV, jury duty, tax forms, ballots;
 - real account mail: a statement, notice, check, new card or legal letter from a
   bank, insurer, employer, doctor or utility (not an offer or ad from them).
@@ -403,6 +461,8 @@ Everything else is junk and must be left out: ads, offers, catalogs, "pre-approv
 or discount mailers, insurance or credit solicitations, donation requests.
 Most days nothing qualifies. Answer with JSON only:
 {"important": [{"to": "<addressee first name>", "what": "<few words, e.g. handwritten letter, postmarked Seattle>"}]}"""
+
+MAIL_BACKSTOP_DETAIL = "high"
 
 
 def mail_backstop() -> str:
@@ -413,7 +473,7 @@ def mail_backstop() -> str:
     scans = mail.usps_scans(digest["id"])
     if not scans:
         return ""
-    images = [{"type": "input_image", "detail": "low",
+    images = [{"type": "input_image", "detail": MAIL_BACKSTOP_DETAIL,
                "image_url": f"data:{a['contentType']};base64,{a['contentBytes']}"} for a in scans]
     client = OpenAI(base_url=os.environ["AZURE_OPENAI_BASE_URL"], api_key=os.environ["AZURE_OPENAI_API_KEY"])
     r = client.responses.create(
@@ -605,6 +665,19 @@ async def _prefetch(name: str, sessions: dict) -> str:
         return f" Sober count: {sober}." if sober else ""
     if name == "taste_notes" and "trilium" in sessions:
         return await events_taste(sessions["trilium"])
+    if name == "photos":
+        import photo_check  # shared/; reads the photo-sync status files on this host
+
+        lines = photo_check.brief_lines()
+        return (" Photo problems (put each in Needs you exactly as written): " + " | ".join(lines) + ".") if lines else ""
+    if name == "substack":
+        import substack_check  # shared/; saves a daily snapshot in state/substack.json
+
+        return substack_check.brief_text(SCRIPT_DIR.parent / "state")
+    if name == "weather_alerts":
+        import weather_alerts  # shared/; National Weather Service alerts for home
+
+        return weather_alerts.brief_text()
     return ""
 
 
@@ -641,7 +714,7 @@ async def generate_brief(prompt_text: str, request: str | None = None, prefetch:
                 {
                     "type": "function",
                     "name": "texts_digest",
-                    "description": f"My SMS + RCS texts: every conversation active in the last {TEXTS_OPEN_DAYS} days with its latest messages, who sent the last one, and how busy it's been since yesterday morning. One call covers everything; includes the fix steps if the texts connection is broken.",
+                    "description": f"My SMS + RCS texts: every conversation active in the last {TEXTS_OPEN_DAYS} days with its latest messages, who sent the last one, and how busy it's been since yesterday morning; plus awaiting_reply, every thread from the last {TEXTS_WAITING_DAYS} days where I sent the last message, with my messages in full. One call covers everything; includes the fix steps if the texts connection is broken.",
                     "parameters": {"type": "object", "properties": {}},
                     "strict": False,
                 }

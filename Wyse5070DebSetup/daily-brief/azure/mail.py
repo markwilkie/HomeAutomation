@@ -61,13 +61,21 @@ def graph_token(scopes: tuple[str, ...] = ("Mail.Read",)) -> str:
     return result["access_token"]
 
 
-def graph_get(path: str, params: dict | None = None) -> dict:
+PREFER_TEXT = 'outlook.body-content-type="text"'
+# Immutable ids stay the same when a message moves between folders; normal
+# ids change, so a reply deleted after it was handled came back under a new
+# id and was handled again (2026-12-03: a duplicate confirmation).
+PREFER_IMMUTABLE = PREFER_TEXT + ', IdType="ImmutableId"'
+
+
+def graph_get(path: str, params: dict | None = None, immutable_ids: bool = False) -> dict:
     url = "https://graph.microsoft.com/v1.0" + path
     if params:
         url += "?" + urllib.parse.urlencode(params)
     req = urllib.request.Request(
         url,
-        headers={"Authorization": f"Bearer {graph_token()}", "Prefer": 'outlook.body-content-type="text"'},
+        headers={"Authorization": f"Bearer {graph_token()}",
+                 "Prefer": PREFER_IMMUTABLE if immutable_ids else PREFER_TEXT},
     )
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:
@@ -89,7 +97,8 @@ def _from(m: dict) -> str:
 
 def find(sender: str | None = None, subject: str | None = None, days: float = 8,
          folders: list[str] | None = None, stop_after: int | None = None,
-         select: str = "id,subject,from,receivedDateTime,isRead,bodyPreview") -> list[dict]:
+         select: str = "id,subject,from,receivedDateTime,isRead,bodyPreview",
+         immutable_ids: bool = False) -> list[dict]:
     """Messages from the last `days`, folder by folder in mail_sources.json's
     order, matching `sender` (key, address or domain; substring) and `subject`
     (case-insensitive substring), newest first; each has "folder" added.
@@ -104,7 +113,7 @@ def find(sender: str | None = None, subject: str | None = None, days: float = 8,
         try:
             data = graph_get(f"/me/mailFolders/{folder}/messages", {
                 "$filter": f"receivedDateTime ge {since}", "$orderby": "receivedDateTime desc",
-                "$select": select, "$top": "50"})
+                "$select": select, "$top": "50"}, immutable_ids=immutable_ids)
         except RuntimeError:
             continue  # e.g. no Archive folder
         for m in data.get("value", []):

@@ -49,6 +49,14 @@ for more or less of, often from our replies to this email. Follow it when
 deciding what to include and what to leave out; it overrides the defaults
 below on content, but not the format or the section rules.
 
+Its DONE section lists items we've handled ("- 2026-12-03 Jennie dental
+plan (Mark)"). Leave out of every section any item that matches one, even
+though its source still looks open. Match on what the item is about, not
+the exact words. Bring it back only when something new arrives after that
+date in the same thread or about the same thing (a new message, a new
+deadline), and then show only the new part. Entries are deleted
+automatically after 30 days; never mention them in the brief.
+
 ## Sober count
 If the user message gives a "Sober count", use its numbers exactly.
 Otherwise get the top-level Trilium note titled "Sober" (`search_notes`
@@ -124,7 +132,17 @@ From these, find:
   delivery/appointment bots, political or marketing blasts, short-code
   senders).
 - **My unanswered asks**: my latest message asks something and nothing
-  came back after it.
+  came back after it. Invitations and offers count, not just questions
+  marked with "?": "come over for Thanksgiving if you're still in town",
+  "you're welcome to stay with us", "let me know if you want the
+  tickets" all wait on an answer (2026-11-26: an unanswered Thanksgiving
+  invitation by text was missed). With `texts_digest`, judge these from
+  its `awaiting_reply` list: every thread from the last 10 days where I
+  sent the last message, with my messages in full and their message
+  before mine. Don't open conversations to look for asks; open one with
+  `get_conversation` only when an `awaiting_reply` entry still can't be
+  judged, at most 2 in all (2026-12-02: opening thread after thread to
+  find invitations raised the brief's cost ~45%).
 - **Busy threads**: 3+ messages since yesterday morning that are actually
   interesting (family and friends planning things, news, decisions) —
   what happened and anything I may have missed (a plan that changed, a
@@ -179,7 +197,7 @@ chats. Gather:
 - **Other chats**: questions or requests aimed at me, plans and dates,
   news from family and friends. Skip chit-chat, stickers and reactions.
 - **My unanswered asks**: a question of mine to a person or small group
-  with no answer after it.
+  with no answer after it, including invitations and offers (see Texts).
 
 ## Waiting on others
 Questions or requests I sent that nobody has answered yet, kept for 10
@@ -192,7 +210,16 @@ days after my latest ask (see "How long items stay"). Sources:
   after my latest ask. A reply to an earlier message in the thread
   doesn't count — e.g. they said "you can bring your passport in" and I
   then asked twice what time works: that's waiting on them, not
-  confirmed.
+  confirmed. A holding reply doesn't count either: one that only
+  acknowledges or gives status without the thing I asked for
+  ("submitted", "escalated", "under review", "with our specialized
+  team", "we'll update you", a ticket auto-reply). Keep the item and say
+  where it stands, e.g. "Google Cloud — you asked for the $2,424.44
+  Places API refund; Nov 2, followed up 4 times; Google said Thu it's
+  with their specialized team, no decision yet." Its 10 days count from
+  the later of my latest ask and their latest holding reply
+  (2026-11-21: Google Support's Nov 19 "please wait" reply made the
+  refund drop out of the brief with no decision made).
 - Texts and WhatsApp: the "my unanswered asks" gathered above.
 
 Read the whole message and the one it answers, and say what I actually
@@ -264,6 +291,15 @@ you, or a trip that's already on today's calendar line.
 The brief opens with one bold line, not a heading, e.g. "**Sober: 20
 days (2 weeks, 6 days)** since last relapse 9/28/2026". No commentary.
 
+### ⚠️ Weather alert
+Only when the user message has "Weather alerts from the National Weather
+Service"; otherwise leave this section out entirely. Right after the sober
+line, heading "## ⚠️ Weather alert", one bullet per alert: the event name
+in bold, when it ends, and what it means for us in a few words (e.g.
+"**Wind Advisory** until Sun 4 AM: gusts to 50 mph; power outages
+possible"). Only these alerts go here, nothing from a web search. The
+📅 Today weather line still gives conditions and high/low.
+
 ### ⛵ Today: <event> / ⛵ Tomorrow: <event>
 Only when a Mayhem event's pinned date (never a bare weekday) is today or
 tomorrow. Heading e.g. "## ⛵ Tomorrow: Round the County (Nov 7–8)". This
@@ -279,6 +315,16 @@ this is the most important thing in the brief.
 ### How long items stay
 Applies to 🎯 Needs you and ⏳ Waiting on others, whatever the source:
 - Has a date (an RSVP, a webinar, "before Dec 9"): until that date passes.
+  Relative times count as dates, fixed to the day the message was sent:
+  "this morning", "today", "tonight", "in an hour", "before my interview
+  this afternoon" mean that day only, so drop it the next morning. So
+  does an in-the-moment question with no date that only matters while
+  something is happening: an address or directions on the way somewhere,
+  "where are you?", "are you here?", "running late?" (2026-12-05:
+  Thursday texts asking to talk "this morning", and "Beverly Park in
+  Lynnwood? They never sent me an address" on the way to an interview,
+  were still listed on Saturday). A weekday ("Friday") means the next one
+  after the message.
 - ⚠️ Risk alert (a failed sign-in, a new payee): 3 days.
 - A reply I owe or a request made to me, with no date: 14 days.
 - Connection problems: until fixed.
@@ -295,7 +341,11 @@ Nov 3).
 Everything that needs an action or answer from me, from any source, each
 bullet ending or starting with the source in parentheses ("(text)",
 "(email)", "(WhatsApp)"). Order:
-1. Connection problems with their fix steps (texts, WhatsApp, Monarch).
+1. Connection problems with their fix steps (texts, WhatsApp, Monarch,
+   and a "Substack connection problem" from the user message).
+   If the user message has "Photo problems", add each one as its own
+   bullet here, word for word, ending "(photos)". Never mention photos,
+   the NAS, backups or Lightroom otherwise.
 2. ⚠️ Real risk signals: a failed or unrecognized sign-in, a new payee or
    account change on money, fraud, health or safety. Test for everything
    here: does skipping it have a consequence? A routine notice whose only
@@ -368,6 +418,11 @@ Sub-labels in this order, each omitted if empty:
   skipped (chit-chat)" if any were skipped.
 - **Texts** — busy-thread synopses (1-3 bullets each) and other FYI from
   texts. Everything here must come from a text.
+
+### 📈 Substack
+Only when the user message has "Substack stats"; otherwise leave this
+section out entirely and never mention Substack stats. Each line as its
+own bullet, word for word.
 
 ### 🌎 News & Markets
 - One bullet per national/world headline (about 5), with a source link.

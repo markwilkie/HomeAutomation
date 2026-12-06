@@ -9,8 +9,9 @@ def fake_graph(folders: dict):
     """graph_get stand-in: folder name -> list of messages; missing folder -> RuntimeError."""
     calls = []
 
-    def get(path, params=None):
+    def get(path, params=None, immutable_ids=False):
         calls.append(path)
+        get.immutable.append(immutable_ids)
         if path.startswith("/me/mailFolders/"):
             folder = path.split("/")[3]
             if folder not in folders:
@@ -27,6 +28,7 @@ def fake_graph(folders: dict):
             return {"name": "scan", "contentType": "image/jpeg", "contentBytes": "QUJD"}
         raise AssertionError(path)
 
+    get.immutable = []
     return get, calls
 
 
@@ -66,6 +68,15 @@ def test_find_stops_after_enough(usps_mailbox):
     assert len(usps_mailbox) == 2  # inbox, deleteditems
 
 
+def test_find_asks_for_immutable_ids_only_when_told(monkeypatch):
+    get, _ = fake_graph({"inbox": []})
+    monkeypatch.setattr(mail, "graph_get", get)
+    mail.find(folders=["inbox"])
+    mail.find(folders=["inbox"], immutable_ids=True)
+    assert get.immutable == [False, True]
+    assert 'IdType="ImmutableId"' in mail.PREFER_IMMUTABLE and "body-content-type" in mail.PREFER_IMMUTABLE
+
+
 def test_latest_uses_the_senders_subject(usps_mailbox):
     assert mail.latest("usps")["id"] == "b"
     assert mail.latest("nobody@example.com") is None
@@ -86,3 +97,27 @@ def test_brief_email_tool_all_folders_uses_mail_find(usps_mailbox):
     out = json.loads(brief.outlook_email_search({"folderName": "all", "sender": "usps"}))
     assert [m["id"] for m in out["messages"]] == ["b", "c"]
     assert out["messages"][0]["folder"] == "deleteditems"
+
+
+def test_mail_backstop_reads_scans_at_high_detail_and_trusts_stamps(usps_mailbox, monkeypatch):
+    # 2026-12-04: at low detail a stamped Christmas card from friends (printed
+    # label, printed family return address) was dropped as junk.
+    import brief
+    sent = {}
+
+    class FakeResponses:
+        def create(self, **kw):
+            sent.update(kw)
+            return type("R", (), {"output_text": '{"important": [{"to": "Jennie", "what": "card"}]}', "usage": None})()
+
+    monkeypatch.setattr(brief, "OpenAI", lambda **kw: type("C", (), {"responses": FakeResponses()})())
+    monkeypatch.setenv("AZURE_OPENAI_BASE_URL", "x")
+    monkeypatch.setenv("AZURE_OPENAI_API_KEY", "x")
+    monkeypatch.setattr(brief, "log", lambda *a: None)
+    monkeypatch.setattr(mail, "latest", lambda *a, **k: {"id": "b", "subject": "Your Daily Digest for Sat, 11/14 is ready to view"})
+    line = brief.mail_backstop()
+    content = sent["input"][0]["content"]
+    assert content[0]["text"] == brief.MAIL_BACKSTOP_PROMPT
+    assert "postmark" in brief.MAIL_BACKSTOP_PROMPT and "PRSRT STD" in brief.MAIL_BACKSTOP_PROMPT
+    assert [c["detail"] for c in content[1:]] == ["high"]
+    assert line == " Mail to pick up (USPS scans, delivered Sat, 11/14): card for Jennie."

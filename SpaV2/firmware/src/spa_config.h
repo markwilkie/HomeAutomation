@@ -20,16 +20,17 @@
 #define CT_A_PER_V          30.0f
 #define CT_SAMPLES          1000            // 5 kHz x 200 ms = 12 cycles at 60 Hz
 #define CT_PERIOD_US        200
-// Measured 2026-11-15: pump low speed 2.6 A, high 8.0 A; noise floor ~0.31 A
-// (heater test 2026-11-14). Thresholds sit well between noise and low speed
-// (PLAN.md Phase 4). HA derives Low/High speed from the current (split at 5 A).
+// Clamp on the pump's white common wire (until 2026-11-22 it was on heater lead
+// P4, ~7.8 A). Measured 2026-11-22: low 3.0 A, high 9.4 A, noise ~0.15 A.
+// Thresholds sit well between noise and low speed. HA derives Low/High from
+// the current (split at 6 A).
 #define CT_ON_A             1.5f
 #define CT_OFF_A            1.0f
 
 // ---- pH/ORP gating (Phase 4) ----
-#define PUMP_SETTLE_S       (5 * 60)        // publish pH/ORP only after the pump has run this long
-#define CAL_LIVE_S          (10 * 60)       // a calibration press un-gates publishing for this long
-#define PROBE_PUBLISH_MS    10000
+#define PUMP_SETTLE_S       (5 * 60)        // readings count as live only after the pump has run this long
+#define CAL_LIVE_S          (10 * 60)       // a calibration press marks readings live for this long
+#define PROBE_PUBLISH_MS    10000           // pH/ORP sent every 10 s, pump on or off
 
 // ---- SmarterSpa LEDs (active-low, 470k/470k dividers, no pulls) ----
 // Wired order on the board (PLAN.md): GPIO19 yellow, 20 blue, 21 red, 22 white.
@@ -43,3 +44,10 @@
 #define LED_BLINK_MAX_MS    200             // a white pulse shorter than this is the standby blink
 #define LED_STANDBY_GAP_MS  15000           // no standby blink for this long while idle = fault
 #define LED_MENU_HOLD_MS    5000            // keep ignoring after white-solid (menu) ends
+#define LED_FLASH_HOLD_MS   2500            // a colour lit within this long counts as on (flashing = boost cycle)
+// Counted-flash readouts (yellow x100 + blue x10 + red x1, manual p. 14). Provisional until the
+// SmarterSpa's flash timing is measured: the serial log prints each sequence's timings for that.
+#define LED_READOUT_GAP_MS       1500       // no red/blue/yellow flash for this long ends a sequence
+#define LED_READOUT_FLASH_MAX_MS 1000       // a flash lit longer than this is not part of a readout
+#define LED_READOUT_MAX_MS       15000      // a sequence still going after this is a boost flash train
+#define LED_READOUT_MAX_FLASHES  27         // 9 + 9 + 9 is the largest 3-digit readout

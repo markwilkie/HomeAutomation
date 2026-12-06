@@ -38,6 +38,46 @@ input_number:
     max: 9.0
     step: 0.05
     icon: mdi:ph
+  # Added to the firmware's pH / ORP. Stopgaps until the probes are properly
+  # calibrated (then set both back to 0). 2026-11-17, after swapping the
+  # pH/ORP wires and a fresh fill: strip pH ~7.1 vs probe 7.72 -> -0.6; ORP
+  # shifted so the strip's usual sanitizer level reads mid "Good".
+  spa_ph_offset:
+    name: "Spa pH offset"
+    min: -6.0
+    max: 6.0
+    step: 0.05
+    mode: box
+    icon: mdi:plus-minus-variant
+  spa_orp_offset:
+    name: "Spa ORP offset"
+    min: -1000
+    max: 1000
+    step: 5
+    unit_of_measurement: mV
+    mode: box
+    icon: mdi:plus-minus-variant
+  # Electrode hours = Spa Monitor count - count at install + hours it already had.
+  # The firmware's count (endpoint 8) never resets: it's the monitor's lifetime
+  # generating time. "New electrode installed" (script below) zeroes this
+  # electrode's hours. 2026-11-25: the old electrode, still in use, read 39% of
+  # ~7,000 h on the SmarterSpa (Boost+Down) -> 2,730 h at monitor count 12.
+  spa_electrode_hours_at_install:
+    name: "Spa electrode hours before counting"
+    min: 0
+    max: 20000
+    step: 1
+    unit_of_measurement: h
+    mode: box
+    icon: mdi:timer-sand
+  spa_electrode_monitor_count_at_install:
+    name: "Spa Monitor hours at electrode install"
+    min: 0
+    max: 100000
+    step: 1
+    unit_of_measurement: h
+    mode: box
+    icon: mdi:counter
 
 # No `initial:` on purpose: it would reset tuned values on every restart. A
 # brand-new input_number starts at its `min`, so the "spa_seed_thresholds"
@@ -52,6 +92,41 @@ input_datetime:
     name: "Spa ORP last calibrated"
     has_date: true
     has_time: true
+  spa_electrode_installed:
+    name: "Spa electrode installed"
+    has_date: true
+    has_time: false
+
+# Dashboard "Log" buttons: a press is the record (logbook + the timeline sensor
+# "Spa chemistry log" below).
+input_button:
+  spa_log_ph_down:
+    name: "Spa: pH down added"
+    icon: mdi:arrow-down-bold-circle-outline
+  spa_log_salt:
+    name: "Spa: salt added"
+    icon: mdi:shaker-outline
+  spa_log_boost:
+    name: "Spa: boost pressed"
+    icon: mdi:rocket-launch-outline
+  spa_log_strip_test:
+    name: "Spa: strip test"
+    icon: mdi:test-tube
+  spa_log_mps:
+    name: "Spa: MPS shock added"
+    icon: mdi:flash-outline
+  spa_log_borates:
+    name: "Spa: borates added"
+    icon: mdi:shield-check-outline
+  spa_log_calcium:
+    name: "Spa: calcium added"
+    icon: mdi:bone
+  spa_log_phosphate_remover:
+    name: "Spa: phosphate remover added"
+    icon: mdi:filter-variant-remove
+  spa_log_soak:
+    name: "Spa: soak started"
+    icon: mdi:hot-tub
 
 template:
   - sensor:
@@ -68,26 +143,44 @@ template:
           {% if v < -100 %}{{ none }}
           {% else %}{{ (v * 9 / 5 + 32 if c else v) | round(1) }}{% endif %}
 
-      - name: "Spa pH"
-        unique_id: spa_ph
+      - name: "Spa pH probe body temperature"
+        unique_id: spa_ph_probe_body_temperature
+        device_class: temperature
+        state_class: measurement
+        unit_of_measurement: "°F"
+        # Second DS18B20 strapped to the pH probe body where it leaves the tee
+        # (firmware 0.1.2+, Matter endpoint 16). -273.15 C (-459.67 F) = no sensor.
+        # For the pH temperature-lag analysis and compensation; on the Spa dashboard (tile + 24 h graph).
+        state: >-
+          {% set v = states('sensor.under_deck_spa_monitor_temperature_16') | float(-999) %}
+          {% set c = state_attr('sensor.under_deck_spa_monitor_temperature_16', 'unit_of_measurement') == '°C' %}
+          {% if v < -100 %}{{ none }}
+          {% else %}{{ (v * 9 / 5 + 32 if c else v) | round(1) }}{% endif %}
+
+      - name: "Spa pH all"  # entity_id sensor.spa_ph_all; shown as "(all readings)" via registry.yaml
+        unique_id: spa_ph_all
         device_class: ph
         state_class: measurement
         icon: mdi:ph
-        # firmware sends pH x100 (0 = no reading yet); HA's /100 gives pH directly
+        # Every reading, pump on or off (firmware 0.1.1+ sends every 10 s), for analysis;
+        # not on the dashboard. Firmware sends pH x100 (0 = no reading yet); HA's /100 gives pH directly
         state: >-
           {% set v = states('sensor.spa_ph_raw') | float(-1) %}
-          {{ v | round(2) if 0 < v < 14 else none }}
+          {% set off = states('input_number.spa_ph_offset') | float(0) %}
+          {{ ([0, [14, v + off] | min] | max) | round(2) if 0 < v < 14 else none }}
 
-      - name: "Spa ORP"
-        unique_id: spa_orp
+      - name: "Spa ORP all"  # entity_id sensor.spa_orp_all
+        unique_id: spa_orp_all
         unit_of_measurement: mV
         device_class: voltage
         state_class: measurement
         icon: mdi:flash-triangle-outline
-        # firmware sends mV + 2000 (unsigned, 0 = no reading yet); HA's /100 -> x100 - 2000
+        # Every reading, pump on or off, for analysis; not on the dashboard.
+        # Firmware sends mV + 2000 (unsigned, 0 = no reading yet); HA's /100 -> x100 - 2000
         state: >-
           {% set v = states('sensor.spa_orp_raw') | float(0) %}
-          {{ (v * 100 - 2000) | round(0) if v > 0 else none }}
+          {% set off = states('input_number.spa_orp_offset') | float(0) %}
+          {{ (v * 100 - 2000 + off) | round(0) if v > 0 else none }}
 
       - name: "Spa chlorine"
         unique_id: spa_chlorine
@@ -116,13 +209,14 @@ template:
       - name: "Spa pump speed"
         unique_id: spa_pump_speed
         icon: mdi:pump
-        # Measured 2026-11-15: low 2.6 A, high 8.0 A; split midway at 5 A.
+        # Clamp on the pump's white common wire (moved off heater lead P4 on 2026-11-22):
+        # low 3.0 A, high 9.4 A, noise ~0.15 A. Split at 6 A.
         # Off follows the firmware's running flag (on > 1.5 A, off < 1.0 A).
         state: >-
           {% set a = states('sensor.spa_pump_current') %}
           {% if not is_number(a) %}{{ none }}
           {% elif is_state('binary_sensor.spa_pump_running', 'off') %}Off
-          {% elif a | float >= 5 %}High
+          {% elif a | float > 6 %}High
           {% else %}Low{% endif %}
 
       - name: "SmarterSpa state"
@@ -131,8 +225,8 @@ template:
         # firmware spa_state_t (src/spa_leds.h) x100; HA's /100 gives the code
         state: >-
           {% set v = states('sensor.spa_smarterspa_state_raw') %}
-          {% set names = {0: 'Unknown', 1: 'Standby', 2: 'Generating', 3: 'Generating (salt low)',
-                          4: 'Generating (salt high)', 5: 'Shut down (salt over max)', 6: 'Fault / no power'} %}
+          {% set names = {0: 'Unknown', 1: 'Standby', 2: 'Generating', 3: 'Salt low',
+                          4: 'Salt high', 5: 'Shut down (salt over max)', 6: 'Fault / no power'} %}
           {{ names.get(v | float | round(0) | int, 'Unknown') if is_number(v) else none }}
 
       - name: "Spa electrode hours"
@@ -140,10 +234,37 @@ template:
         unit_of_measurement: h
         state_class: total_increasing
         icon: mdi:timer-sand
-        # firmware sends whole hours; HA's /100 -> x100
+        # This electrode's generating hours (see input_number.spa_electrode_hours_at_install).
+        # Firmware sends the monitor's lifetime whole hours; HA's /100 -> x100.
         state: >-
           {% set v = states('sensor.spa_electrode_hours_raw') %}
-          {{ (v | float * 100) | round(0) | int if is_number(v) else none }}
+          {% if is_number(v) %}
+            {% set count = (v | float * 100) | round(0) | int %}
+            {% set at_install = states('input_number.spa_electrode_monitor_count_at_install') | int(0) %}
+            {% set before = states('input_number.spa_electrode_hours_at_install') | int(0) %}
+            {{ [count - at_install, 0] | max + before }}
+          {% else %}{{ none }}{% endif %}
+
+      - name: "Spa electrode life used"
+        unique_id: spa_electrode_life_used
+        unit_of_measurement: "%"
+        state_class: measurement
+        icon: mdi:battery-clock-outline
+        # Same scale as the SmarterSpa's Boost+Down readout: % of ~7,000 generating hours.
+        state: >-
+          {% set h = states('sensor.spa_electrode_hours') %}
+          {{ (h | float / 7000 * 100) | round(0) | int if is_number(h) else none }}
+
+      - name: "SmarterSpa readout"
+        unique_id: smarterspa_readout
+        icon: mdi:counter
+        # Last counted-flash readout, yellow x100 + blue x10 + red x1 (manual p. 14).
+        # Its meaning depends on the button pressed (DOWN in standby = chlorine sensor mV).
+        # Firmware sends the value raw (endpoint 15); HA's /100 -> x100. 0 = none since boot.
+        state: >-
+          {% set v = states('sensor.smarterspa_readout_raw') %}
+          {% set n = (v | float * 100) | round(0) | int if is_number(v) else 0 %}
+          {{ n if n > 0 else none }}
 
       - name: "Spa calibration status"
         unique_id: spa_calibration_status
@@ -178,6 +299,111 @@ template:
         device_class: problem
         state: "{{ (states('sensor.spa_smarterspa_state_raw') | float(0) | round(0) | int) == 6 }}"
 
+  # Main pH / ORP (gauges, chlorine label, alerts, graphs): follow the readings
+  # only while they're live (pump on 5+ min, or a recent calibration press) and
+  # hold the last live value otherwise. Trigger-based so the held value survives
+  # an HA restart. The "(all readings)" sensors above keep the complete record.
+  - triggers:
+      - trigger: state
+        entity_id:
+          - sensor.spa_ph_raw
+          - sensor.spa_orp_raw
+          - binary_sensor.spa_readings_live
+          - input_number.spa_ph_offset
+          - input_number.spa_orp_offset
+    conditions:
+      - condition: state
+        entity_id: binary_sensor.spa_readings_live
+        state: "on"
+    sensor:
+      - name: "Spa pH"
+        unique_id: spa_ph
+        device_class: ph
+        state_class: measurement
+        icon: mdi:ph
+        state: "{{ states('sensor.spa_ph_all') if is_number(states('sensor.spa_ph_all')) else none }}"
+      - name: "Spa ORP"
+        unique_id: spa_orp
+        unit_of_measurement: mV
+        device_class: voltage
+        state_class: measurement
+        icon: mdi:flash-triangle-outline
+        state: "{{ states('sensor.spa_orp_all') if is_number(states('sensor.spa_orp_all')) else none }}"
+
+  # Graph-friendly readings: one value per pump run, taken when the run ends
+  # (readings live -> off), i.e. after the longest settling. Between runs the
+  # value holds the last real measurement, so graphs show no pump-off flatline
+  # of stale data or the pipe cooling (the temperature probe is in the plumbing).
+  # Runs under 5 min (never live) record nothing. Each run also gets a point
+  # as soon as readings go live (settled), and every 30 min while live, so long
+  # runs (the chlorinator keeps the pump on for hours) aren't empty until the end.
+  - triggers:
+      - trigger: state
+        entity_id: binary_sensor.spa_readings_live
+        from: "on"
+        to: "off"
+        id: run_end
+      - trigger: state
+        entity_id: binary_sensor.spa_readings_live
+        from: "off"
+        to: "on"
+        id: run_live
+      - trigger: time_pattern
+        minutes: "/30"
+        id: during_run
+    conditions:
+      - condition: template
+        value_template: "{{ trigger.id == 'run_end' or is_state('binary_sensor.spa_readings_live', 'on') }}"
+    sensor:
+      - name: "Spa pH per run"
+        unique_id: spa_ph_per_run
+        device_class: ph
+        state_class: measurement
+        icon: mdi:ph
+        state: >-
+          {% set v = states('sensor.spa_ph_all') %}
+          {{ v if is_number(v) else this.state }}
+      - name: "Spa ORP per run"
+        unique_id: spa_orp_per_run
+        unit_of_measurement: mV
+        device_class: voltage
+        state_class: measurement
+        icon: mdi:flash-triangle-outline
+        state: >-
+          {% set v = states('sensor.spa_orp_all') %}
+          {{ v if is_number(v) else this.state }}
+      - name: "Spa water temperature per run"
+        unique_id: spa_water_temperature_per_run
+        device_class: temperature
+        state_class: measurement
+        unit_of_measurement: "°F"
+        state: >-
+          {% set v = states('sensor.spa_water_temperature') %}
+          {{ v if is_number(v) else this.state }}
+
+  # Timeline marker for the dashboard's Log buttons: the most recent action for
+  # 30 min after its press, otherwise nothing (now() re-renders this each minute).
+  - sensor:
+      - name: "Spa chemistry log"
+        unique_id: spa_chemistry_log
+        icon: mdi:flask-outline
+        state: >-
+          {% set items = [('pH down', 'input_button.spa_log_ph_down'),
+                          ('Salt', 'input_button.spa_log_salt'),
+                          ('Boost', 'input_button.spa_log_boost'),
+                          ('Strip test', 'input_button.spa_log_strip_test'),
+                          ('MPS shock', 'input_button.spa_log_mps'),
+                          ('Borates', 'input_button.spa_log_borates'),
+                          ('Calcium', 'input_button.spa_log_calcium'),
+                          ('Phosphate remover', 'input_button.spa_log_phosphate_remover'),
+                          ('Soak', 'input_button.spa_log_soak')] %}
+          {% set ns = namespace(name=none, t=now() - timedelta(minutes=30)) %}
+          {% for label, e in items %}
+            {% set t = as_datetime(states(e), none) %}
+            {% if t is not none and t > ns.t %}{% set ns.name = label %}{% set ns.t = t %}{% endif %}
+          {% endfor %}
+          {{ ns.name }}
+
 sensor:
   - platform: history_stats
     name: "SmarterSpa generating 24h"   # name sets the id: sensor.smarterspa_generating_24h
@@ -196,6 +422,30 @@ sensor:
     start: "{{ now() - timedelta(hours=24) }}"
     end: "{{ now() }}"
 
+script:
+  spa_new_electrode:
+    alias: "Spa: new electrode installed"
+    icon: mdi:autorenew
+    description: >-
+      Start this electrode's hours at 0. Also reset the SmarterSpa's own counter:
+      press all three buttons on its control box at once.
+    sequence:
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.spa_electrode_monitor_count_at_install
+        data:
+          value: "{{ (states('sensor.spa_electrode_hours_raw') | float(0) * 100) | round(0) | int }}"
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.spa_electrode_hours_at_install
+        data:
+          value: 0
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.spa_electrode_installed
+        data:
+          date: "{{ now().date() }}"
+
 automation:
   - id: spa_seed_thresholds
     alias: "Spa: seed threshold helpers on first install"
@@ -209,6 +459,8 @@ automation:
             - { entity: input_number.spa_orp_high_mv, min: 400, value: 800 }
             - { entity: input_number.spa_ph_low, min: 6.0, value: 7.2 }
             - { entity: input_number.spa_ph_high, min: 6.5, value: 7.8 }
+            - { entity: input_number.spa_ph_offset, min: -6.0, value: 0 }
+            - { entity: input_number.spa_orp_offset, min: -1000, value: 0 }
           sequence:
             - if:
                 - condition: template

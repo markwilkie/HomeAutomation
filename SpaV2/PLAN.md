@@ -60,10 +60,11 @@ This unit has **no green LED**: where the manual says green, it means the **yell
 | Solid RED | Generating, salt low |
 | Solid YELLOW | Generating, salt high |
 | Solid RED + YELLOW | Shut down — salt over max |
+| RED / BLUE / YELLOW **flashing** | Same as solid, in a cycle started with **Boost** (manual p. 10: "the above lights may flash instead of being solid"). Firmware counts a colour lit within the last 2.5 s as on (`LED_FLASH_HOLD_MS`). **Confirmed on this unit 2026-11-25:** an automatic cycle (sensor < zero point) shows solid blue; a Boost cycle blinks blue. Both read as Generating in HA |
 | No lights (no standby blink) | No power / GFCI / supply fault |
 | WHITE solid | User in power-change or zero-point edit mode (ignore) |
 | YELLOW+BLUE flash | Boost confirmation (ignore) |
-| Counted flashes (Y×100 + B×10 + R) | Numeric readout after button press (ignore, or decode in Phase 8) |
+| Counted flashes (Y×100 + B×10 + R) | Numeric readout after a button press (manual p. 14). Decoded by the firmware (`readout_poll()` in `spa_leds.c`) and published on endpoint 15; meaning depends on the button (DOWN in standby = chlorine voltage, mV). Every sequence's timings are logged on serial for tuning |
 
 **Observed power-up (2026-11-14, `test_leds`):** WHITE+BLUE flash **together** ×5 (158 ms on / 477 ms period;
 the manual says WHITE ×2), then WHITE → RED → BLUE → YELLOW at 528 ms each, then standby WHITE blinks
@@ -71,7 +72,31 @@ every 10 s. Ignore the whole sequence in the decoder.
 
 Other facts: cycle starts when sensor < zero point; cycle length by power level
 (L3 default = 2 h); electrode life ~7,000–10,000 production hours; DOWN during a
-cycle shows electrode current (>160 too much salt, <125 + low output = add salt).
+cycle shows electrode current (>160 too much salt, <125 + low output = add salt; the
+2020+ manual says >240 too much, <150 may add salt).
+
+Measured on this unit (2026-11-25, old electrode): DOWN in standby read 110 at ~1.3 ppm
+chlorine and 30 at near zero, so the sensor tracks chlorine but sits above the factory
+zero point (15) even when chlorine is gone. **Zero point set to 35.** To set it: hold UP
+until WHITE is solid, release, let it flash the current value, then tap UP/DOWN slowly
+(~1/s) while WHITE is still solid; hands off ~3 s and it flashes the new value (SpaV2's
+readout entity shows it). Boost+Down = % electrode life used (39% on 11-25); all three
+buttons = reset it after an electrode swap.
+
+How it decides on/off (manual in Trilium, pp. 11–13, 17): the sensor detects whether any
+chlorine is left, not how much. When it reads below the zero point a cycle starts and
+runs a **fixed time set by the power level** (L1 30 min, L2 1 h, L3 2 h, L4 3 h … L10
+9 h, one hour per level above 2); it never stops early because chlorine is high. After
+a cycle it waits **at least 3 h** before an automatic cycle can start again. Boost starts
+one cycle of the same length regardless of the zero point; Boost during a cycle cancels
+it. The manual's fix for consistently low chlorine is a higher power level (the zero point
+only changes how early it starts). Size chart: < 200 gal L1–3, 200–300 L4, 300–400 L5,
+400–500 L6, > 500 L7. **This tub is 250 gal, so L4 (3 h)**; it was on the factory L3
+(11-25 cycle 9:55–11:54 am, exactly 2 h, then standby with ORP falling to ~447 mV).
+Change (p. 12): press UP and DOWN together → WHITE solid (power-change mode); each UP =
++1 (GREEN flashes; solid at 10), each DOWN = −1 (RED flashes; solid at 1); hands off 3 s and
+WHITE flashes the new level. To only view it: press UP or DOWN once and count WHITE flashes.
+Tune by strip at the end of a cycle, ±1 level per day.
 
 ---
 
@@ -93,6 +118,8 @@ Implemented in `SpaV2/firmware/src/matter_device.cpp`. **Endpoint order is fixed
 | 8 | Electrode hours | Humidity Sensor (repurposed) | whole hours | `sensor.spa_electrode_hours` |
 | 9 | Calibration status | Humidity Sensor (repurposed) | `cal_status_t` ×100 | `sensor.spa_calibration_status` |
 | 10–14 | Calibrate pH 7 / pH 4 / pH 10 / ORP / Clear | On/Off Plug-in Unit | momentary | `switch.spa_calibrate_*` (dashboard buttons) |
+| 15 | SmarterSpa readout | Humidity Sensor (repurposed) | counted-flash value (0–999) | HA side pending: needs a re-interview after the firmware update |
+| 16 | pH probe body temp | Temperature Sensor | °C ×100 (−273.15 = no sensor) | second DS18B20 strapped to the pH probe body where it leaves the tee (firmware 0.1.3; 0.1.2 failed, see data log). Matter entity `sensor.under_deck_spa_monitor_temperature_16` (hidden, raw) → `sensor.spa_ph_probe_body_temperature` (°F, empty with no sensor) |
 
 The SmarterSpa booleans are derived in HA from the one state code (fewer endpoints; one source of truth).
 Booleans use **Occupancy Sensor**, not Contact/BooleanState: in this esp-matter version BooleanState's
@@ -129,7 +156,7 @@ Rules MiniSplit learned the hard way:
 | ORP (Gravity via isolator, PWM, 3.3 V) | GPIO5 | digital input, high-pulse timing (MCPWM capture); direct, no divider/filter |
 | Pump CT clamp, SCT-013-030 (30 A → 1 V RMS, burden built in) | GPIO6 | ADC1_CH6; CT **red** lead (extended by a **purple** wire) → GPIO6; CT **white** lead (extended by a **blue** wire) → 1.65 V bias midpoint (10k/10k + 10 µF), never GND; one conductor only; RMS over 200 ms |
 | Spare analog | GPIO2, GPIO3 (C6 ADC is GPIO0–6 only; GPIO4/5 are used as digital) | ADC1_CH2/3 |
-| DS18B20 data | GPIO7 | 1-Wire via RMT (`espressif/ds18b20`); 4.7 kΩ pull-up to 3.3 V |
+| DS18B20 data | GPIO7 | 1-Wire via RMT (`espressif/ds18b20`); 4.7 kΩ pull-up to 3.3 V. Up to two sensors in parallel: the water probe (address saved in NVS `ds18b20/water` the first time it's alone on the bus) and an optional pH-probe-body sensor (any other address) |
 | SmarterSpa Yellow LED, manual's "green" (ribbon 7, **yellow** wire) | GPIO19 | 470k/470k divider, active-low, no pulls |
 | SmarterSpa Blue LED (ribbon 6, **blue** wire) | GPIO20 | 470k/470k divider, active-low, no pulls |
 | SmarterSpa Red LED (ribbon 5, **red** wire) | GPIO21 | 470k/470k divider, active-low, no pulls |
@@ -222,10 +249,10 @@ and ORP calibration stores one offset against a reference solution.
 - RMS of 1000 samples at 5 kHz (200 ms, 12 cycles), hysteresis `CT_ON_A` / `CT_OFF_A` in `firmware/src/spa_config.h`.
   Heater test 2026-11-14: noise floor **0.30–0.34 A** (10 mV RMS); fan ~0.4 A; heater low 7.4 A, high 11.0 A.
   The old 0.5 / 0.3 A thresholds sat in the noise (stuck ON after the load stopped).
-  **Pump measured 2026-11-15: low speed 2.6 A, high speed 8.0 A.** Thresholds **on > 1.5 A, off < 1.0 A**:
-  ~4× the noise floor, with margin below low speed. HA's *Spa pump speed* template reads Off / Low / High from
-  the current (Low/High split at 5 A, midway).
-- Publish pH/ORP only after pump has run ≥5 min; hold last good value otherwise (`binary_sensor.spa_readings_live`).
+  ~~Pump measured 2026-11-15: low 2.6 A, high 8.0 A~~ -- that clamp was on heater lead P4, not the pump.
+  **Clamp on the pump's white common since 2026-11-22: low 3.0 A, high 9.4 A, noise ~0.15 A.** Thresholds
+  **on > 1.5 A, off < 1.0 A**. HA's *Spa pump speed* template reads Off / Low / High (Low/High split at 6 A).
+- Readings count as live after the pump has run ≥5 min (`binary_sensor.spa_readings_live`). Since firmware 0.1.1, pH/ORP are published every 10 s whether or not the pump runs; HA's main `sensor.spa_ph` / `sensor.spa_orp` follow them only while live and hold otherwise, and the hidden `sensor.spa_ph_all` / `sensor.spa_orp_all` keep every reading for analysis (pump-off stagnant water, the first 5 min of each run).
 - **Exit:** pH/ORP update only during pump runs.
 
 ### Phase 5 — SmarterSpa decoder
@@ -261,3 +288,45 @@ and ORP calibration stores one offset against a reference solution.
 ### Phase 8 (optional) — Active control
 - Drive buttons via high-side switches (P-FET/PNP from 5 V, or opto across contacts): DOWN during a cycle → decode flash count → electrode current (real salt proxy).
 - BOOST from HA.
+
+## 4. Data log (read before judging pH/ORP trends)
+
+All times PST. Values before each change aren't comparable with values after it.
+
+| When | Change | Effect on history |
+|---|---|---|
+| 2026-11-16 ~8:45 pm | Drained and refilled with fresh (unchlorinated) water; salt added that night | Water chemistry reset |
+| 2026-11-16 8:52 pm | HA pH offset +3.9 set to 0 | `sensor.spa_ph` stops being raw + 3.9 |
+| 2026-11-17 ~7:55 am | **pH and ORP isolator wires swapped at GPIO4/GPIO5** (they had been reversed since install). Readings resumed 7:55:56 | Before: "pH" was really the ORP probe and "ORP" the pH probe. Firmware ORP cal (offset −357 mV) was taken on the pH probe and is still stored |
+| 2026-11-17 8:04:30 am | HA offsets set to match a strip: pH −0.6 (strip ~7.1 vs 7.72), ORP +265 mV (usual strip sanitizer level → mid "Good", 725). ORP "low" threshold reset 895 → 650 | pH/ORP/chlorine history before 8:04:31 am was deleted from HA (2026-11-17); HA trends start here |
+| 2026-11-19 ~8:40–11 pm | **Leak; pump stopped; partial refill with cold water.** Last normal pump run 7:56–8:37 pm at ~101 °F; by the next pump run (11:13 pm) the water was ~88–90 °F | Temperature drop is the cold top-up, not a heater fault. Salt, pH and sanitizer diluted |
+| 2026-11-19 11:13 pm – 11-20 1:28 am | Pump short-cycled (on 20 s–5 min every ~15 min, ~7.9 A), then stopped; panel showed FLO (low flow) | No pH/ORP readings after 11:52 pm (gated on pump) |
+| 2026-11-20 ~3:35 pm | **pH/ORP pulse-timing fix flashed** (committed as 3a3390e; the board reports `0.1.0+0e09b37-dirty`). The old firmware timed the wrong half of the PWM pulse, so readings were mirrored (real ≈ 2831 − old board mV) | **pH/ORP history before this is invalid** |
+| 2026-11-20 3:39 pm | pH buffer calibration (7 / 4); HA pH offset back to 0 by 11-22 | pH trusted from here |
+| 2026-11-22 ~2:30 pm | **Pump CT moved** off heater lead P4 (its "pump" current was the heater, ~7.8 A) onto the pump's white common: low 3.0 A, high 9.4 A, noise ~0.15 A. HA Low/High split 9 A → 6 A | Pump running/current history before this is the heater, not the pump |
+| 2026-11-22 ~2:30–3:05 pm | ORP chain tested: BNC shorted = 1468 board mV; pH probe on the ORP board read −80 mV vs −83 expected; old ORP probe +~500 mV in bleach. **ORP calibrated in 225 mV** at 3:03:55 pm with the old probe; HA ORP offset 265 → 0 at 2:58 pm. Swapping probes, a probe in air reads strongly negative (−615 mV) | ORP trusted from here. The earlier ~0 mV ORP was not the board, isolator or firmware |
+| 2026-11-22 3:10 – 6:50 pm | SmarterSpa boost (generated 3 h 40 min) | Strip TBr 0–1 → 2–3; ORP climbed slowly overnight (~220 → 720 mV), partly probe settling |
+| 2026-11-22 ~4:45 pm | pH down added: pH 8.0 → 6.56 (first reading after mixing), then rose ~0.4/day by aeration (7.43 on 11-23 5 pm, 7.9 on 11-25) | Alkalinity ~120 → ~80–100 |
+| 2026-11-25 9:50–9:55 am | **SmarterSpa zero point 15 → 35.** At near-zero chlorine (strip TBr 0–1, ORP ~693 mV, pH 7.9) DOWN in standby read **30**, above the factory 15, so the unit never started a cycle on its own. It started generating at 9:55 am. During the cycle DOWN read **136 (1.36 A, salt OK/low end)**; Boost+Down read **39% electrode life used**. The new SS-Electrode (arrived 11-24) was not installed, kept as a spare | The old electrode is fine; the zero point was the fault. Retune ±few counts from strips over the next days |
+| 2026-11-25 ~9:30–10:50 am | **Soak** (one person, during the zero-point work) | ORP 691 → 568 in the first 78 min, 445 by 1 pm despite the 2 h cycle (9:55–11:54 am); bather load with chlorine starting near zero |
+| 2026-11-25 1:55 pm | **SmarterSpa power level 3 → 4** (3 h cycles; manual chart says L4 for 200–300 gal, tub is 250 gal), then Boost 1:55–4:55 pm (exactly 3 h, confirms L4). Zero point rechecked: 35 | ORP 445 → 583 by the end of the boost; probe response OK |
+| 2026-11-25 8:29 pm | pH down (logged in HA) | pH 7.93 → ~7.0 (overshot again), back to 7.31 by 11-26 4:30 am. Use about half that dose next time |
+| 2026-11-26 2:47–5:46 am | First automatic 3 h cycle (no button press) | Zero point 35 works; ORP 759 at 1 am, 710 at 4:30 am |
+| 2026-11-26 ~7:15 am | **Strip test** (logged in HA 7:25 am): FC ~3 ppm, pH ~7.2–7.5, TA ~80–120, TH ~150–250, phosphate ~300–500 ppb. Then **boric acid**, **calcium hardness increaser** and **phosphate remover** added | SpaV2 at the time: pH 7.31, ORP 710 (last run). Expect haze from the phosphate remover; rinse the filter ~11-28/29 |
+| 2026-11-26 ~7:20–8:35 am | **Soak, two people** (jets on 7:20 am, out ~8:35 am). Chlorinator stayed in Standby throughout | ORP 675 → 612, pH 7.70 → 7.52 (additions still mixing), water ~101 → 100.4 °F. Much smaller ORP drop than 11-25 because FC started at ~3 ppm |
+| 2026-11-26 10:51 am – 1:50 pm, 4:51–7:51 pm, 11:58 pm – 11-27 2:58 am | Three 3 h cycles after the two-person soak (first presumably Boost, the others automatic; the 4:51 pm one started the moment the 3 h rest ended) | ORP stayed ~550 all afternoon (soak demand + modest output, current 136), then climbed 558 → 638 → 653 → 676 by 11-27 8:30 am. pH held 7.6–7.7 for 30 h after the borates (previously +0.4/day) |
+| 2026-11-27 ~2:15 pm | **Strip test** (logged in HA 2:17 pm): TBr ~4–5 (≈ 2 ppm FC), pH ~7.5–7.8, TA ~80–120, CH ~150–250. SpaV2 live: pH 7.76, ORP 614 | 614 was the old probe at the start of a run (previous run ended 690; 750 by 3:26 pm after a high-flow run), so pair ~2 ppm with ORP ~690–750, not 614. Compare 11-26: ~3 ppm, pH 7.31, ORP 710 |
+| 2026-11-27 ~2:20–3:00 pm | **Soak, two people** (Soak button not tapped). Chlorinator in Standby throughout (an automatic 3 h cycle ran 10:37 am – 1:36 pm) | pH 7.76 → 7.68, water 100.4 °F. ORP read 615 → 607, but 615 (2:15 pm) was taken **before** the soak, at the start of the run, while the old probe was still settling (the previous run ended at 690). Pump on high with air 3:02–3:10 pm; ORP jumped 609 → 708 at 3:10 and reached 750 by 3:26 pm. So the water was ~700+ throughout and the soak's effect is not measurable; the 606/607 points are the slow probe, not the water |
+| 2026-11-27 ~3:30 pm | **Strip test** after the soak + 8 min high-speed air run (logged in HA): TBr ~2 (≈ 1 ppm FC, down from ~2 ppm at 2:15 pm), pH ~7.3–7.5 (probe 7.75), TA ~80–120, CH ~150–250. Chlorinator last ran 10:37 am – 1:36 pm | **Strip and ORP disagree:** FC fell while ORP rose 690 → 753. Likely the air run (dissolved oxygen / bubbles at the probe) inflating ORP; see whether later end-of-run values fall back |
+| 2026-11-27 ~3:34 pm | **Calcium hardness increaser added** (logged in HA, Calcium button) | CH strip ~150–250 before (target 250–450); recheck on the next strip |
+| 2026-11-27 8:05 pm – 11-28 7:15 am | **pH start-of-run jump is the probe, not the water.** Every run starts high and drifts down 30–45 min (8:05 pm 7.81→7.75; 9:32 pm 7.78→7.74; 11:00 pm 7.77→7.75; 2:36 am 7.85→7.78; 6:24 am 7.87→7.78) | Jump size tracks idle time: +0.03 after ~35 min off, +0.09–0.10 after ~3 h off, when the plumbing water cooled to 84–88 °F (DS18B20 recovers in ~2 min, the pH glass takes 30–45). No chlorinator or air during these runs. Use end-of-run pH: 7.69 → 7.75 → 7.74 → 7.75 → 7.78 → 7.78, a slow rise of ~0.1/day |
+| 2026-11-29 8:44 am | **Firmware 0.1.1 flashed**: pH/ORP now sent every 10 s pump on or off (`sensor.spa_ph_all` / `sensor.spa_orp_all`). First full cycle: pump off 8:11 → pH climbed 7.82 → 7.88 by 8:53 then flat at 7.88–7.89 to 9:27 while the pipe cooled to 86 °F; pump on 9:27 (temp 88 → 100 °F in ~70 s), live 9:32 at 7.84, still sliding at 7.79–7.80 at 9:58 | Start-of-run pH jump is a reading artifact (fresh tub water within a minute, pH takes 30+ min). Temperature vs flow not yet separated. **Graph goal (owner):** graphs show real data incl. soak/addition movement and filter out points that aren't real. A settled-only rule (graph points only after readings live 30 min) was drafted 2026-11-29 and held back until there's enough full data to pick the settle time |
+| 2026-11-29 ~10:30 am | **pH drift analysis, 31 runs 11-25 → 11-29** (DS18B20 is in its own tee right beside the pH/ORP tees, probe tips in the main pipe; outdoor temp from NWS Boeing Field + Paine Field, the HA outdoor sensor is offline) | Water at the probes is fresh within ~70 s of pump start, so the drift is inside the probe. pH falls 0.1–0.16 from pump start and keeps sliding ~1.5–2 h (11-28: 7.87 at 6:24 → 7.79 at the 7:21 stop → 10 min off → 7.71 flat from 8:15), so end-of-run values of 45–60 min runs are still ~0.05–0.08 high. Pump off: rises ~0.1 in ~40 min, then flat. Fast rise / slow fall and the 2 h tail fit a flow/reference-junction effect better than probe temperature. Jump vs outdoor temp: ~0.04 at 55–59 °F, 0.04–0.06 at 42–46 °F, too narrow a range to call. Chlorinator cycles run on their own schedule (often with the pump off); no pH step at 9:48 Standby |
+| 2026-11-30 ~9 am | **pH vs pipe temperature, 15 pump-off periods 11-29 8:45 am → 11-30 7:53 am** (full 10 s data, firmware 0.1.1) | Pump off: the reading climbs in step with the pipe cooling, ~+0.10 for 102 → 86 °F (~0.011 pH/°C), every period, and flattens when the temperature flattens. Pump on: water back to 100 °F in ~2 min, but pH drops only ~0.03 in that time and the rest over 60+ min (no run was long enough to see where it settles). So the reading follows the probe's temperature with a lag of an hour or more, not the water. This corrects the 11-29 "flow/junction" reading: the asymmetry is just the temperature changing slowly when the pump stops and fast when it starts. ATC (Nernst slope) can't explain it: at pH ~7.8 it is ~0.003 pH/°C and in the opposite direction. Either the cooled pipe water's real pH rises (carbonate/borate water is ~−0.01 pH/°C) and the probe lags it, or the electrode's reference shifts with temperature; both mean pump-off and early-run readings aren't the tub's pH. The probe-body DS18B20 (0.1.2) will show whether the body's warming matches the hour-long tail |
+| 2026-12-01 8:01 pm – 9:05 pm | **0.1.2 flashed and failed; 0.1.3 fixed it.** 0.1.2's new endpoint 16 made 17 endpoints with `CONFIG_ESP_MATTER_MAX_DYNAMIC_ENDPOINT_COUNT=16`; boot log: "Matter failed to start; sensors still run". The spa was out of HA ~8:02 – 9:05 pm. The 0.1.1 image had been overwritten, so no quick rollback (a 0.1.1 rebuild was 2,008 steps). 0.1.3 = cap 20; flashed 9:02 pm, back in HA 9:05 pm, endpoint 16 added. Since then `flash.ps1` archives every image (`-Rollback`, tools/ESP_BUILDS.md). Water DS18B20 saved as the water probe (933C01B607CC7F28) | No pH/ORP data 8:02 – 9:05 pm. Probe-body sensor not fitted yet (reads empty) |
+| 2026-12-01 ~9:10 pm | **SmarterSpa power level 4 → 3** (2 h cycles; zero point unchanged at 35). Cycles had been starting almost as soon as each 3 h rest ended, with ORP 700–790 mV | Chlorinator in Standby; ORP 781, pH 7.86. Watch whether ORP holds with ~1/3 less output |
+| 2026-12-01 9:10 pm | **SmarterSpa readouts** (decoded by SpaV2, `sensor.smarterspa_readout`): 1 at 9:09:28 (likely the power-change DOWN), 43 at 9:10:06, **48 at 9:11:37 (owner pressed DOWN in standby)**; **zero point read back as 35 at 9:18:22 pm** (hold UP) | ORP 781 at the time (label Good). 43 is near the low end (11-25, old electrode: 110 at ~1.3 ppm, 30 at ~0), so the wand and ORP disagree; strip test to decide. Second DS18B20 not fitted yet |
+| 2026-12-01 ~9:15 pm | **Strip test** (photo): TBr ~10 (purple, between 5 and 20 → ≈ 4+ ppm FC), pH ~7.8–8.4, TA ~120–180, CH not readable in the light | SpaV2: pH 7.86–7.96, ORP 781. **The wand's 43 is wrong for this much chlorine** (11-25: 30 at ~0 ppm): its sensor reads near the zero point even at ~4 ppm, so it keeps starting cycles. Chlorine is high, not low; L3 was the right move. Tune power level by strip ±1/day (L2 next if still high) rather than lowering the zero point, which could stop it starting when chlorine really runs out |
+| 2026-12-05 10:13 am | **Soak** (Soak button tapped 10:13 am; pump ran 9:25–11:55 am, longer than the usual run). Chlorinator in Standby (no generating cycle since 12-01 9:07 pm) | Settled ORP ~765 → 758 by the end of that run and 737–740 in the 1:55–2:30 pm run: about −25 mV, and it lasted into the next run. Small, like 11-26, because FC was high (~4 ppm on 12-01). No pH change visible beyond the usual start-of-run drift |
+| 2026-12-05 3:15–3:49 pm | **SpaV2 offline 34 min** (cause not known), then more short drops at 5:07, 5:24 and 5:35 pm | Back at 3:49 with water 96.8 °F (was 100.4 at 3:10, pump on), pH 8.32 and ORP 476. ORP then climbed 476 → 700 by 4:42 → 724 by 7:11 pm and pH fell 8.32 → 7.81 by 4:58 pm with the chlorinator in Standby, so that was the probes recovering, not the water |
+| 2026-11-29 → 12-05 | **pH trend** (median of the last 10 min of runs over 50 min) | 7.80 (11-30) → 7.83 (12-01) → 7.88 (12-02) → 7.91 (12-03) → 7.93 (12-04) → 7.95 (12-05 2:40 am): about +0.03/day, against +0.4/day before the borates. Probably still CO2 outgassing (strip TA 120–180 on 12-01); the chlorinator did not run 12-02 → 12-05, so it is not the cause this week |

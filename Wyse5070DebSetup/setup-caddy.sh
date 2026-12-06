@@ -10,7 +10,8 @@
 # deploy/setup-mcp-gateway-shopper.sh, port 8604), and the Restaurant Finder
 # MCP server (restaurant-finder repo, deploy/setup-mcp-gateway-restaurants.sh,
 # port 8605), WhatsApp (setup-mcp-gateway-whatsapp.sh, port 8606), and texts
-# (setup-openmessage.sh's read-only texts-mcp, port 8607).
+# (setup-openmessage.sh's read-only texts-mcp, port 8607), and Kindle highlights
+# (kindle-highlights repo, deploy/setup-kindle-highlights.sh, port 8608).
 #
 # Runs via Docker (network_mode: host, matching this repo's convention for
 # most services) rather than an OS package install -- this host's operator
@@ -94,6 +95,11 @@ ${DOMAIN} {
 
 	handle_path /restaurants/{\$MCP_AUTH_TOKEN}/* {
 		reverse_proxy 127.0.0.1:8605
+	}
+
+	# Kindle highlights (read-only MCP server; allows this public Host itself).
+	handle_path /kindle/{\$MCP_AUTH_TOKEN}/* {
+		reverse_proxy 127.0.0.1:8608
 	}
 
 	# MCP only: the same port also serves WhatsApp's /pair (device linking)
@@ -182,5 +188,6 @@ echo "    https://${DOMAIN}/shopper/${TOKEN}/mcp"
 echo "    https://${DOMAIN}/restaurants/${TOKEN}/mcp"
 echo "    https://${DOMAIN}/whatsapp/${TOKEN}/mcp"
 echo "    https://${DOMAIN}/texts/${TOKEN}/mcp"
+echo "    https://${DOMAIN}/kindle/${TOKEN}/mcp"
 echo ""
 echo "    Requires ports 80 + 443 forwarded from pfSense to 192.168.15.30."

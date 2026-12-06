@@ -26,6 +26,7 @@ typedef void (*cal_button_cb_t)(cal_button_t button);
 esp_err_t matter_device_start(cal_button_cb_t cb);
 
 void matter_publish_water_temp(bool valid, float celsius);
+void matter_publish_probe_body_temp(bool valid, float celsius);
 void matter_publish_ph(float ph);
 void matter_publish_orp(float orp_mv);
 void matter_publish_readings_live(bool live);
@@ -33,6 +34,7 @@ void matter_publish_pump(bool running, float amps);
 void matter_publish_spa_state(int code);
 void matter_publish_electrode_hours(uint32_t hours);
 void matter_publish_cal_status(int code);
+void matter_publish_spa_readout(int value);
 void matter_reset_button(cal_button_t button);
 
 #ifdef __cplusplus

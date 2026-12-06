@@ -21,7 +21,9 @@
 //   8  Electrode hours        Humidity (repurposed) hours (HA shows hours/100)
 //   9  Calibration status     Humidity (repurposed) cal_status_t x100
 //   10-14 Calibrate pH 7 / pH 4 / pH 10 / ORP / Clear   On/Off Plug-in Unit
-// (endpoint 0 is the root node, so these are Matter endpoints 1-14.)
+//   15 SmarterSpa readout     Humidity (repurposed) counted-flash value (HA shows value/100)
+//   16 pH probe body temp     Temperature Sensor   C x100 (second DS18B20, optional)
+// (endpoint 0 is the root node, so these are Matter endpoints 1-16.)
 
 #include "matter_device.h"
 
@@ -45,7 +47,7 @@ static const char *TAG = "matter";
 
 enum {
     EP_TEMP, EP_PH, EP_ORP, EP_LIVE, EP_PUMP, EP_PUMP_A, EP_SPA_STATE, EP_HOURS, EP_CAL_STATUS,
-    EP_BTN0, EP_COUNT = EP_BTN0 + BTN_COUNT,
+    EP_BTN0, EP_READOUT = EP_BTN0 + BTN_COUNT, EP_PROBE_TEMP, EP_COUNT,
 };
 static uint16_t s_ep[EP_COUNT];
 static bool s_started;
@@ -91,6 +93,14 @@ static esp_err_t attribute_cb(attribute::callback_type_t type, uint16_t endpoint
 // allows. Not null, for the reason in add_humidity(); HA's template hides it.
 #define TEMP_NO_READING (-27315)
 
+static uint16_t add_temperature(node_t *node)
+{
+    endpoint::temperature_sensor::config_t cfg;
+    cfg.temperature_measurement.measured_value = nullable<int16_t>(TEMP_NO_READING);
+    endpoint_t *ep = endpoint::temperature_sensor::create(node, &cfg, ENDPOINT_FLAG_NONE, nullptr);
+    return ep ? endpoint::get_id(ep) : 0;
+}
+
 static uint16_t add_humidity(node_t *node)
 {
     endpoint::humidity_sensor::config_t cfg;
@@ -131,10 +141,7 @@ esp_err_t matter_device_start(cal_button_cb_t cb)
     node_t *node = node::create(&node_cfg, attribute_cb, nullptr);
     if (!node) return ESP_FAIL;
 
-    endpoint::temperature_sensor::config_t tcfg;
-    tcfg.temperature_measurement.measured_value = nullable<int16_t>(TEMP_NO_READING);
-    endpoint_t *tep = endpoint::temperature_sensor::create(node, &tcfg, ENDPOINT_FLAG_NONE, nullptr);
-    s_ep[EP_TEMP] = tep ? endpoint::get_id(tep) : 0;
+    s_ep[EP_TEMP] = add_temperature(node);
     s_ep[EP_PH] = add_humidity(node);
     s_ep[EP_ORP] = add_humidity(node);
     s_ep[EP_LIVE] = add_occupancy(node);
@@ -144,6 +151,8 @@ esp_err_t matter_device_start(cal_button_cb_t cb)
     s_ep[EP_HOURS] = add_humidity(node);
     s_ep[EP_CAL_STATUS] = add_humidity(node);
     for (int b = 0; b < BTN_COUNT; b++) s_ep[EP_BTN0 + b] = add_button(node);
+    s_ep[EP_READOUT] = add_humidity(node);      // after the buttons, so endpoints 1-14 keep their ids
+    s_ep[EP_PROBE_TEMP] = add_temperature(node); // last, so endpoints 1-15 keep their ids
 
     for (int i = 0; i < EP_COUNT; i++) {
         if (!s_ep[i]) {
@@ -177,12 +186,15 @@ esp_err_t matter_device_start(cal_button_cb_t cb)
     return ESP_OK;
 }
 
-void matter_publish_water_temp(bool valid, float celsius)
+static void update_temperature(int ep, bool valid, float celsius)
 {
     nullable<int16_t> v((int16_t)(valid ? celsius * 100.0f : TEMP_NO_READING));
-    update(EP_TEMP, TemperatureMeasurement::Id, TemperatureMeasurement::Attributes::MeasuredValue::Id,
+    update(ep, TemperatureMeasurement::Id, TemperatureMeasurement::Attributes::MeasuredValue::Id,
            esp_matter_nullable_int16(v));
 }
+
+void matter_publish_water_temp(bool valid, float celsius)      { update_temperature(EP_TEMP, valid, celsius); }
+void matter_publish_probe_body_temp(bool valid, float celsius) { update_temperature(EP_PROBE_TEMP, valid, celsius); }
 
 void matter_publish_ph(float ph)              { update_humidity(EP_PH, (int32_t)(ph * 100.0f + 0.5f)); }
 void matter_publish_orp(float orp_mv)         { update_humidity(EP_ORP, (int32_t)(orp_mv + 2000.0f + 0.5f)); }
@@ -190,6 +202,7 @@ void matter_publish_readings_live(bool live)  { update_occupancy(EP_LIVE, live);
 void matter_publish_spa_state(int code)       { update_humidity(EP_SPA_STATE, code * 100); }
 void matter_publish_electrode_hours(uint32_t h) { update_humidity(EP_HOURS, (int32_t)h); }
 void matter_publish_cal_status(int code)      { update_humidity(EP_CAL_STATUS, code * 100); }
+void matter_publish_spa_readout(int value)    { update_humidity(EP_READOUT, value); }
 
 void matter_publish_pump(bool running, float amps)
 {

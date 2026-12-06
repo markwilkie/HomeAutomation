@@ -7,8 +7,17 @@ or "Weekend & Ahead" email may hold commands, one per line:
 
     skip <thing>    (also: no, less)    add to the skip / leave-out list
     more <thing>    (also: add, like)   add to the likes / include list
+    done <thing>    (also: handled, drop, remove)  brief only: an item I've
+                    dealt with; it leaves the brief, and the entry itself
+                    is deleted after DONE_DAYS (user, 2026-12-03: so the
+                    list never grows into a year of old entries)
     undo                                remove your last change
     show                                reply with the current list
+
+For done commands the confirmation also lists the bullets of the brief
+replied to that each one hides, from one small low-effort model call that
+compares the done items with that brief (user, 2026-12-02; the commands
+themselves are still read by code, never a model).
 
 Replies to the events email edit the Trilium note "Events Taste Profile";
 replies to the brief edit "Daily Brief Preferences". Only these commands
@@ -20,19 +29,33 @@ Internal) counts, so a spoofed From can't edit anything. Trilium keeps the
 previous version of a note as a revision.
 
 State (processed ids, change history for undo): ../state/replies.json.
+Ids are Graph immutable ids, which survive a move between folders: normal
+ids change, so a reply deleted after it was handled came back under a new
+id and was handled twice (2026-12-03). Replies received before the switch
+("immutable_since" in the state) count as handled.
 Never blocks the email that follows: the run scripts ignore its exit code.
 
-Usage: replies.py [--dry-run]   # show what it would do, change nothing
+Besides the start of each run, it runs on its own every 10 minutes from 7
+to 9am (run_replies.sh, cron) so a confirmation comes back while the
+brief is still open (user, 2026-12-03). A lock file keeps two runs from
+handling the same reply at once.
+
+Usage: replies.py [--dry-run] [--quiet]
+  --dry-run  show what it would do, change nothing
+  --quiet    log nothing when there's nothing new (the 10-minute checks)
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import datetime
+import fcntl
 import json
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from contextlib import AsyncExitStack
@@ -44,26 +67,34 @@ import brief  # MCP URLs, log()
 import mail  # the one way to find mail (mail_sources.json)
 
 STATE = brief.SCRIPT_DIR.parent / "state" / "replies.json"
+LOCK = STATE.with_suffix(".lock")
+LOCK_WAIT_S = 120
 ALLOWED_SENDERS = {"mark@wilkiefamily.net", "jennie@wilkiefamily.net"}
 LOOKBACK_DAYS = 8
+DONE_DAYS = 30  # longer than any item stays in the brief (14 days asks, 10 waiting)
+DONE_HEADING = "DONE"
 MAX_COMMANDS = 10
 MAX_THING_CHARS = 80
 NOTES = {"events": "Events Taste Profile", "brief": "Daily Brief Preferences"}
 # Section headings each command writes under, per note (first match wins).
 SECTIONS = {
     "events": {"skip": ["SKIP"], "more": ["LIKE"]},
-    "brief": {"skip": ["LEAVE OUT"], "more": ["INCLUDE"]},
+    "brief": {"skip": ["LEAVE OUT"], "more": ["INCLUDE"], "done": [DONE_HEADING]},
 }
 FEEDBACK_HEADING = "NOTES / FEEDBACK"
-VERBS = {"skip": "skip", "no": "skip", "less": "skip", "more": "more", "add": "more", "like": "more"}
+VERBS = {"skip": "skip", "no": "skip", "less": "skip", "more": "more", "add": "more", "like": "more",
+         "done": "done", "handled": "done", "drop": "done", "remove": "done"}
 # Ends every reply we send. A reply to Mark lands in his own Inbox as
 # "RE: Daily Brief", so without this it would be read as a command next run.
 MARKER = "(Automated reply from the brief.)"
-HELP = """To adjust {what}, reply with one command per line:
-  skip <thing>   (or: no, less)  e.g. "skip ice skating"
-  more <thing>   (or: add, like) e.g. "more breweries"
-  undo           remove your last change
-  show           see the current list
+HELP = """To adjust {what}, reply with commands, one per line or separated by commas:
+
+- **skip** *thing* — leave it out from now on, e.g. “skip ice skating” (also: no, less)
+- **more** *thing* — include more of it, e.g. “more breweries” (also: add, like)
+- **done** *thing* — you’ve handled it; it leaves the brief and comes off the list after 30 days (daily brief only)
+- **undo** — reverse your last change
+- **show** — see the current list
+
 Bigger changes are made directly, not by reply."""
 
 
@@ -81,7 +112,7 @@ def graph(method: str, path: str, body: dict | None = None) -> dict:
         headers={
             "Authorization": f"Bearer {graph_token()}",
             "Content-Type": "application/json",
-            "Prefer": 'outlook.body-content-type="text"',
+            "Prefer": mail.PREFER_IMMUTABLE,
         },
     )
     try:
@@ -93,7 +124,18 @@ def graph(method: str, path: str, body: dict | None = None) -> dict:
 
 
 def reply(message_id: str, text: str) -> None:
-    graph("POST", f"/me/messages/{message_id}/reply", {"comment": f"{text}\n\n{MARKER}"})
+    """`text` is Markdown. Sent as HTML: Outlook treats the comment as HTML,
+    so plain text lost every line break (2026-12-02: one unreadable run-on
+    paragraph)."""
+    graph("POST", f"/me/messages/{message_id}/reply", {"comment": to_html(text)})
+
+
+def to_html(text: str) -> str:
+    import markdown  # deployed venv (send_mail.py uses it too)
+
+    body = markdown.markdown(text, extensions=["extra", "sane_lists"])
+    return (f'<div style="font-family:Segoe UI,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.5">'
+            f'{body}<p style="font-size:12px;color:#888">{MARKER}</p></div>')
 
 
 def kind_of(subject: str) -> str | None:
@@ -107,12 +149,46 @@ def kind_of(subject: str) -> str | None:
     return None
 
 
-def new_replies(done: set[str]) -> list[dict]:
+def new_replies(done: set[str], since: str = "") -> list[dict]:
     """Replies in every folder (mail.find), so one read and deleted before the
-    run still counts."""
-    hits = mail.find(days=LOOKBACK_DAYS, select="id,subject,from,receivedDateTime")
-    return sorted((m for m in hits if m["id"] not in done and kind_of(m.get("subject"))),
+    run still counts. `since`: ISO time; anything received at or before it
+    was handled before ids were immutable."""
+    hits = mail.find(days=LOOKBACK_DAYS, select="id,subject,from,receivedDateTime", immutable_ids=True)
+    return sorted((m for m in hits if m["id"] not in done and kind_of(m.get("subject"))
+                   and m["receivedDateTime"] > since),
                   key=lambda m: m["receivedDateTime"])
+
+
+def load_state(now: datetime.datetime) -> dict:
+    """The state, switched to immutable ids on first use: the old ids can't be
+    matched any more, so they're dropped and everything received until now
+    counts as handled."""
+    state = json.loads(STATE.read_text()) if STATE.exists() else {"done": [], "history": []}
+    if state.get("id_type") != "immutable":
+        state.update(id_type="immutable", done=[],
+                     immutable_since=now.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+    return state
+
+
+@contextlib.contextmanager
+def locked():
+    """True once this run holds the lock (waits up to LOCK_WAIT_S), else False."""
+    LOCK.parent.mkdir(parents=True, exist_ok=True)
+    with open(LOCK, "w") as f:
+        deadline = time.monotonic() + LOCK_WAIT_S
+        while True:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() > deadline:
+                    yield False
+                    return
+                time.sleep(2)
+        try:
+            yield True
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
 
 
 def read_reply(message_id: str) -> tuple[bool, str, str]:
@@ -130,15 +206,25 @@ def read_reply(message_id: str) -> tuple[bool, str, str]:
 _SIGNATURE = re.compile(r"^(sent from|get outlook|-- ?$|__+$|from:|on .+ wrote:)", re.I)
 
 
+_COMMAND_SPLIT = re.compile(
+    r"\s*[,;]\s*(?:and\s+)?(?=(?:please\s+)?(?:" + "|".join(sorted(VERBS) + ["undo", "show"]) + r")\b)", re.I)
+
+
 def parse(text: str) -> tuple[list[tuple[str, str]], list[str]]:
     """([(command, thing)], lines not understood). Stops at a signature or quote."""
     commands, unknown = [], []
+    segments = []
     for raw in text.splitlines():
         line = raw.strip().strip("•*-").strip()
         if not line:
             continue
         if _SIGNATURE.match(line) or line.startswith(">"):
             break
+        # Several commands on one line, split at a comma or semicolon that is
+        # followed by a command word: "done jennie dental plan, done geico".
+        # A comma inside a thing stays ("skip wine, beer and cider bars").
+        segments += [s.strip() for s in _COMMAND_SPLIT.split(line) if s.strip()]
+    for line in segments:
         words = re.sub(r"^please[, ]+", "", line, flags=re.I).rstrip(".!").split(None, 1)
         verb = words[0].lower().rstrip(":,") if words else ""
         if verb in ("undo", "show") and len(words) == 1:
@@ -186,6 +272,111 @@ async def trilium_note(session: ClientSession, title: str) -> tuple[str, str, st
     return match["noteId"], note.get("content", ""), note["blobId"]
 
 
+_DONE_ENTRY = re.compile(r"^- (\d{4}-\d{2}-\d{2}) ")
+
+
+def _done_section(lines: list[str]) -> tuple[int, int] | None:
+    """(heading index, end) of the DONE section, or None."""
+    start = next((i for i, l in enumerate(lines) if l.strip().upper().startswith(DONE_HEADING)), None)
+    if start is None:
+        return None
+    end = start + 1
+    while end < len(lines) and lines[end].strip().startswith("-"):
+        end += 1
+    return start, end
+
+
+def done_things(note: str) -> list[str]:
+    """The things in DONE, lowercased, without date or who."""
+    lines = note.split("\n")
+    sec = _done_section(lines)
+    if not sec:
+        return []
+    return [_DONE_ENTRY.sub("", l.strip()).rsplit(" (", 1)[0].strip().lower()
+            for l in lines[sec[0] + 1:sec[1]] if _DONE_ENTRY.match(l.strip())]
+
+
+def prune_done(note: str, today: datetime.date) -> tuple[str, int]:
+    """Delete DONE entries older than DONE_DAYS. (new note, entries removed)"""
+    lines = note.split("\n")
+    sec = _done_section(lines)
+    if not sec:
+        return note, 0
+    cutoff = (today - datetime.timedelta(days=DONE_DAYS)).isoformat()
+    keep, removed = [], 0
+    for l in lines[sec[0] + 1:sec[1]]:
+        m = _DONE_ENTRY.match(l.strip())
+        if m and m.group(1) < cutoff:
+            removed += 1
+        else:
+            keep.append(l)
+    if not removed:
+        return note, 0
+    return "\n".join(lines[:sec[0] + 1] + (keep or ["-"]) + lines[sec[1]:]), removed
+
+
+DONE_MATCH_PROMPT = """Below is a personal daily brief email, then items the reader marked done.
+The next brief will leave out every item that matches a done item by what it is
+about (not exact words). For each done item, list the brief's bullets it would
+hide, quoted exactly but cut to about 120 characters. If none match, give an
+empty list and suggest a few words that would match the bullet they most likely
+meant, or "" if nothing in the brief is close. Answer JSON only:
+{"items": [{"done": "<done item as given>", "hides": ["<bullet>"], "suggest": "<words or empty>"}]}"""
+
+
+def brief_replied_to(message_id: str) -> str:
+    """The reply's full text: my commands plus the quoted brief under them."""
+    m = graph("GET", f"/me/messages/{message_id}?$select=body")
+    return ((m.get("body") or {}).get("content") or "")[:30000]
+
+
+def match_done(things: list[str], brief_text: str) -> list[dict]:
+    from openai import OpenAI  # deployed venv; tests stub this function
+
+    client = OpenAI(base_url=brief.os.environ["AZURE_OPENAI_BASE_URL"], api_key=brief.os.environ["AZURE_OPENAI_API_KEY"])
+    r = client.responses.create(
+        model=brief.MODEL, reasoning={"effort": "low"}, max_output_tokens=2000, instructions=DONE_MATCH_PROMPT,
+        input=f"BRIEF:\n\n{brief_text}\n\nDONE ITEMS:\n" + "\n".join(f"- {t}" for t in things))
+    text = (r.output_text or "").strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+    brief.log(f"replies: done preview usage={r.usage and (r.usage.input_tokens, r.usage.output_tokens)}")
+    return json.loads(text).get("items") or []
+
+
+def done_section(things: list[str], brief_text: str) -> str:
+    """The Markdown confirmation for done items: one line, then one bullet
+    each with what it hides in the brief replied to. Without the model's
+    answer (no brief text, or the call failed) it just lists them."""
+    if not things:
+        return ""
+    when = "They leave the brief from tomorrow and come off the list after 30 days."
+    items = None
+    if brief_text.strip():
+        try:
+            items = {(i.get("done") or "").strip().lower(): i for i in match_done(things, brief_text)}
+        except Exception as exc:  # the confirmation still goes out without it
+            brief.log(f"replies: done preview failed: {type(exc).__name__}: {exc}")
+    if items is None:
+        return f"Marked done. {when}\n\n" + "\n".join(f"- **{t}**" for t in things)
+    rows, matched = [], 0
+    for thing in things:
+        item = items.get(thing.strip().lower()) or {}
+        hides = [h for h in item.get("hides") or [] if h]
+        if hides:
+            matched += 1
+            rows.append(f"- **{thing}** hides " + " and ".join(f"\u201c{h}\u201d" for h in hides))
+        else:
+            suggest = (item.get("suggest") or "").strip()
+            rows.append(f"- **{thing}** matches nothing in that brief"
+                        + (f". To hide what you probably meant, reply \u201cdone {suggest}\u201d" if suggest else ""))
+    n = len(things)
+    if matched == n:
+        lead = ("Marked done. It matched a bullet in the brief you replied to." if n == 1 else
+                f"Marked done. {'Both' if n == 2 else 'All ' + str(n)} matched a bullet in the brief you replied to.")
+    else:
+        lead = f"Marked done. {matched} of {n} matched a bullet in the brief you replied to."
+    return f"{lead} {when}\n\n" + "\n".join(rows)
+
+
 def apply(which: str, who: str, note: str, commands: list[tuple[str, str]], history: list[dict]):
     """Returns (new note, lines for the reply, added lines for history, show requested)."""
     today = datetime.datetime.now(brief.TZ).date().isoformat()
@@ -201,6 +392,17 @@ def apply(which: str, who: str, note: str, commands: list[tuple[str, str]], hist
             note = remove_lines(note, last["lines"])
             last["undone"] = True
             said.append("Undone: " + "; ".join(last["summary"]))
+        elif cmd == "done":
+            if which != "brief":
+                said.append(f"“done” only works on the daily brief, so nothing changed for: {thing}. Use “skip” here.")
+                continue
+            if thing.lower() in done_things(note):
+                said.append(f"Already marked done: {thing}")
+                continue
+            entry = f"- {today} {thing} ({who})"
+            note = insert_under(note, SECTIONS[which]["done"], entry)
+            added.append({"rule": entry, "feedback": None, "done": thing, "said": f"Marked done: {thing}"})
+            said.append(added[-1]["said"])
         else:
             rule = f"- {thing}"
             if rule.lower() in (l.strip().lower() for l in note.split("\n")):
@@ -215,17 +417,35 @@ def apply(which: str, who: str, note: str, commands: list[tuple[str, str]], hist
     return note, said, added, show
 
 
-async def main(dry_run: bool) -> None:
-    state = json.loads(STATE.read_text()) if STATE.exists() else {"done": [], "history": []}
+async def main(dry_run: bool, quiet: bool = False) -> None:
+    with locked() as got_it:
+        if not got_it:
+            brief.log(f"replies: another run held the lock for {LOCK_WAIT_S}s; skipped")
+            return
+        await _main(dry_run, quiet)
+
+
+def save_state(state: dict) -> None:
+    STATE.parent.mkdir(parents=True, exist_ok=True)
+    STATE.write_text(json.dumps(state, indent=1))
+
+
+async def _main(dry_run: bool, quiet: bool) -> None:
+    switching = STATE.exists() and json.loads(STATE.read_text()).get("id_type") != "immutable"
+    state = load_state(datetime.datetime.now(datetime.timezone.utc))
+    if switching:
+        brief.log(f"replies: switched to immutable ids; replies before {state['immutable_since']} count as handled")
+        if not dry_run:
+            save_state(state)
     done = set(state["done"])
-    replies = new_replies(done)
-    if not replies:
+    replies = new_replies(done, state.get("immutable_since", ""))
+    if not replies and not quiet:
         brief.log("replies: none new")
-        return
     async with AsyncExitStack() as stack:
         read, write = await stack.enter_async_context(streamable_http_client(brief.MCP_SERVERS["trilium"]))
         session = await stack.enter_async_context(ClientSession(read, write))
         await session.initialize()
+        await expire_done(session, dry_run)
         for m in replies:
             which = kind_of(m["subject"])
             what = "the events email" if which == "events" else "the daily brief"
@@ -251,14 +471,22 @@ async def main(dry_run: bool) -> None:
                                 "noteId": note_id, "content": new_note, "expectedHash": blob, "mode": "overwrite"})
                         if added:
                             state["history"].append({"who": who, "note": which, "at": m["receivedDateTime"],
-                                                     "lines": [x for a in added for x in (a["rule"], a["feedback"])],
+                                                     "lines": [x for a in added for x in (a["rule"], a["feedback"]) if x],
                                                      "summary": [a["said"] for a in added]})
                             state["history"] = state["history"][-50:]
-                        body = "\n".join(said)
+                        done_things_added = [a["done"] for a in added if a.get("done")]
+                        parts = []
+                        if done_things_added:
+                            parts.append(done_section(done_things_added, brief_replied_to(m["id"])))
+                        other = [s for s in said if not s.startswith("Marked done: ")]
+                        if other:
+                            parts.append("\n".join(f"- {s}" for s in other))
                         if show:
-                            body += ("\n\n" if body else "") + f"Current list (Trilium note \"{NOTES[which]}\"):\n\n{new_note.strip()}"
+                            parts.append(f"Current list (Trilium note \u201c{NOTES[which]}\u201d):\n\n```\n{new_note.strip()}\n```")
                         if unknown:
-                            body += "\n\nNot understood, so ignored: " + " / ".join(unknown[:5]) + "\n\n" + HELP.format(what=what)
+                            parts.append("Not understood, so ignored: " + " / ".join(f"\u201c{u}\u201d" for u in unknown[:5])
+                                         + "\n\n" + HELP.format(what=what))
+                        body = "\n\n".join(parts)
                         reply(m["id"], body.strip())
             except Exception as exc:  # one bad reply mustn't stop the rest, or the email after
                 brief.log(f"replies: error on {m['subject']!r}: {type(exc).__name__}: {exc}")
@@ -266,12 +494,28 @@ async def main(dry_run: bool) -> None:
             if not dry_run:
                 done.add(m["id"])
                 state["done"] = sorted(done)
-                STATE.parent.mkdir(parents=True, exist_ok=True)
-                STATE.write_text(json.dumps(state, indent=1))
+                save_state(state)
+
+
+async def expire_done(session: ClientSession, dry_run: bool) -> None:
+    """Every run, replies or not: drop DONE entries past DONE_DAYS."""
+    try:
+        note_id, note, blob = await trilium_note(session, NOTES["brief"])
+        new_note, removed = prune_done(note, datetime.datetime.now(brief.TZ).date())
+        if removed:
+            brief.log(f"replies: {removed} done entr{'y' if removed == 1 else 'ies'} past {DONE_DAYS} days removed"
+                      + (" (dry run, not saved)" if dry_run else ""))
+            if not dry_run:
+                await brief.call_mcp(session, "update_note", {
+                    "noteId": note_id, "content": new_note, "expectedHash": blob, "mode": "overwrite"})
+    except Exception as exc:  # never blocks the replies or the email
+        brief.log(f"replies: couldn't expire done entries: {type(exc).__name__}: {exc}")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--dry-run", action="store_true")
-    asyncio.run(main(parser.parse_args().dry_run))
+    parser.add_argument("--quiet", action="store_true")
+    args = parser.parse_args()
+    asyncio.run(main(args.dry_run, args.quiet))
     sys.exit(0)

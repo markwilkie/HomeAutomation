@@ -99,6 +99,7 @@ static void console_task(void *arg)
         else if (!strcmp(line, "ORPCAL,CLEAR")) r.cmd = CAL_CMD_ORP_CLEAR;
         else if (!strncmp(line, "ORPCAL,", 7)) { r.cmd = CAL_CMD_ORP; r.ref_mv = strtof(line + 7, NULL); }
         else if (!strcmp(line, "STATUS")) { probes_log_calibration(); continue; }
+        else if (!strcmp(line, "EDGES,0") || !strcmp(line, "EDGES,1")) { probes_dump_edges(line[6] - '0'); continue; }
         else { printf("Unknown command: %s\n", line); continue; }
         xQueueSend(s_cal_q, &r, 0);
     }
@@ -108,10 +109,12 @@ static void console_task(void *arg)
 
 static void app_task(void *arg)
 {
-    float last_temp = NAN;
+    float last_temp = NAN, last_body = NAN;
+    bool last_body_ok = false;
+    int64_t last_body_pub = 0;
     bool last_temp_ok = false, last_live = false, last_pump = false, first = true;
     int last_spa = -1;
-    uint32_t last_hours = UINT32_MAX;
+    uint32_t last_hours = UINT32_MAX, last_readout_seq = 0;
     int64_t last_probe_pub = 0, last_temp_pub = 0, last_amps_pub = 0, last_log = 0;
 
     for (;;) {
@@ -128,7 +131,10 @@ static void app_task(void *arg)
             last_amps_pub = now;
         }
 
-        // pH / ORP, gated on the pump having run long enough (or a recent cal press).
+        // pH / ORP are published every PROBE_PUBLISH_MS whether or not the pump runs, so
+        // HA keeps a complete record for analysis. "Live" (pump settled or a recent cal
+        // press) is published separately; HA's main pH/ORP sensors only follow the raw
+        // values while it's on.
         bool live = (pump.running && pump.running_s >= PUMP_SETTLE_S) || now < s_cal_live_until_us;
         probe_reading_t pr = probes_read();
         live = live && pr.valid;
@@ -136,7 +142,7 @@ static void app_task(void *arg)
             matter_publish_readings_live(live);
             last_live = live;
         }
-        if (live && now - last_probe_pub >= PROBE_PUBLISH_MS * 1000LL) {
+        if (pr.valid && now - last_probe_pub >= PROBE_PUBLISH_MS * 1000LL) {
             matter_publish_ph(pr.ph);
             matter_publish_orp(pr.orp_mv);
             last_probe_pub = now;
@@ -152,12 +158,27 @@ static void app_task(void *arg)
             last_temp_ok = tok;
             last_temp_pub = now;
         }
+        float bt;
+        bool bok = probe_body_temp_get(&bt);
+        if (first || bok != last_body_ok || (bok && fabsf(bt - last_body) >= 0.1f) ||
+            now - last_body_pub > 30000000LL) {
+            matter_publish_probe_body_temp(bok, bt);
+            last_body = bt;
+            last_body_ok = bok;
+            last_body_pub = now;
+        }
 
         // SmarterSpa
         int spa = spa_leds_state();
         if (spa != last_spa) { matter_publish_spa_state(spa); last_spa = spa; }
         uint32_t hours = spa_leds_generating_hours();
         if (hours != last_hours) { matter_publish_electrode_hours(hours); last_hours = hours; }
+        uint32_t rseq;
+        int rval;
+        if (spa_leds_last_readout(&rseq, &rval) && rseq != last_readout_seq) {
+            matter_publish_spa_readout(rval);
+            last_readout_seq = rseq;
+        }
 
         if (first) matter_publish_cal_status(CAL_STATUS_NONE);
         first = false;
@@ -167,7 +188,7 @@ static void app_task(void *arg)
             ESP_LOGI(TAG, "pH %.2f (%.0f mV) ORP %+.0f mV (%.0f mV raw) %s | temp %s%.2f C | "
                      "pump %s %.2f A (bias %.0f mV, on %us) | spa %s, %lu electrode h",
                      pr.ph, pr.ph_raw_mv, pr.orp_mv, pr.orp_raw_mv,
-                     !pr.valid ? "[NO PWM]" : live ? "[live]" : "[held: pump gate]",
+                     !pr.valid ? "[NO PWM]" : live ? "[live]" : "[not live: pump gate]",
                      tok ? "" : "[none] ", tok ? t : 0.0f,
                      pump.running ? "ON" : "off", pump.amps, pump.bias_mv, pump.running_s,
                      spa_state_name((spa_state_t)spa), (unsigned long)hours);

@@ -37,7 +37,14 @@ done
 
 result="$(status)"
 echo "${result}"
-if echo "${result}" | grep -q '"errors":0'; then
+# "errors":0 alone isn't success: 2026-12-02 this said "gap filled" after
+# fetching nothing, because the phone was sending texts without IDs.
+if echo "${result}" | grep -q '"errors":0' && echo "${result}" | grep -q '"messages_found":0[,}]'; then
+  echo "==> Finished but found 0 texts since ${SINCE}. If texts are missing from that"
+  echo "    time, this did NOT fix it: check the texts problem in the brief, or the logs:"
+  echo "    docker logs --since 2h openmessage"
+  exit 2
+elif echo "${result}" | grep -q '"errors":0'; then
   echo "==> Done: gap filled."
 else
   echo "==> Finished with errors (usually the phone was asleep). Wake the phone and run this again."

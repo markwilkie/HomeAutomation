@@ -1,3 +1,6 @@
+import datetime
+import json
+
 import replies
 
 EVENTS_NOTE = """Events Taste Profile.
@@ -83,3 +86,126 @@ def test_kind_of_routes_by_subject():
     assert replies.kind_of("Re: Weekend & Ahead: Thu Nov 19") == "events"
     assert replies.kind_of("Daily Brief (OpenAI)") is None  # not a reply
     assert replies.kind_of("Re: dinner") is None
+
+
+def test_parse_done_and_synonyms():
+    cmds, unknown = replies.parse("done Jennie dental plan\nhandled: Tom call\ndrop Ces RSVP\nremove Google refund")
+    assert cmds == [("done", "Jennie dental plan"), ("done", "Tom call"), ("done", "Ces RSVP"),
+                    ("done", "Google refund")] and unknown == []
+
+
+def test_done_adds_a_dated_entry_without_feedback_and_undoes():
+    history = []
+    note, said, added, _ = replies.apply("brief", "Mark", BRIEF_NOTE, [("done", "Jennie dental plan")], history)
+    today = replies.datetime.datetime.now(replies.brief.TZ).date().isoformat()
+    lines = note.split("\n")
+    assert lines[lines.index("DONE") + 1] == f"- {today} Jennie dental plan (Mark)"
+    assert not any("Mark: " in l for l in lines)  # no feedback line: nothing to pile up
+    assert said[0].startswith("Marked done: Jennie dental plan")
+    _, said, _, _ = replies.apply("brief", "Jennie", note, [("done", "jennie dental plan")], history)
+    assert said == ["Already marked done: jennie dental plan"]
+    history.append({"who": "Mark", "note": "brief", "summary": [a["said"] for a in added],
+                    "lines": [x for a in added for x in (a["rule"], a["feedback"]) if x]})
+    undone, said, _, _ = replies.apply("brief", "Mark", note, [("undo", "")], history)
+    assert "Jennie dental plan" not in undone and said[0].startswith("Undone:")
+
+
+def test_done_is_brief_only():
+    note, said, added, _ = replies.apply("events", "Mark", EVENTS_NOTE, [("done", "jazz night")], [])
+    assert note == EVENTS_NOTE and not added and "only works on the daily brief" in said[0]
+
+
+def test_prune_done_drops_entries_past_30_days_only():
+    note = BRIEF_NOTE + "\nDONE\n- 2026-10-01 old thing (Mark)\n- 2026-11-03 edge thing (Jennie)\n- 2026-11-20 recent thing (Mark)\n"
+    today = replies.datetime.date(2026, 12, 3)
+    new, removed = replies.prune_done(note, today)
+    assert removed == 1
+    assert "old thing" not in new and "edge thing" in new and "recent thing" in new  # exactly 30 days stays
+    assert "LEAVE OUT / LESS OF" in new and new.count("\n-\n") == note.count("\n-\n")  # rest untouched
+    emptied, removed = replies.prune_done(new, replies.datetime.date(2027, 3, 1))
+    assert removed == 2 and emptied.split("\n")[emptied.split("\n").index("DONE") + 1] == "-"
+    assert replies.prune_done(BRIEF_NOTE, today) == (BRIEF_NOTE, 0)
+
+
+def test_parse_several_commands_on_one_line():
+    cmds, unknown = replies.parse("done jennie dental plan, done geico")
+    assert cmds == [("done", "jennie dental plan"), ("done", "geico")] and unknown == []
+    cmds, _ = replies.parse("skip wine, beer and cider bars; more jazz, and show")
+    assert cmds == [("skip", "wine, beer and cider bars"), ("more", "jazz"), ("show", "")]
+
+
+def test_done_section_reads_like_a_short_list(monkeypatch):
+    monkeypatch.setattr(replies, "match_done", lambda things, text: [
+        {"done": "Jennie dental", "hides": ["Jennie \u2014 discuss removing her from your dental plan"], "suggest": ""},
+        {"done": "geico easy estimate", "hides": ["GEICO \u2014 complete Easy Estimate inspection"], "suggest": ""}])
+    out = replies.done_section(["Jennie dental", "geico easy estimate"], "brief text")
+    lead, rows = out.split("\n\n")
+    assert lead.startswith("Marked done. Both matched a bullet in the brief you replied to.")
+    assert rows.split("\n") == [
+        "- **Jennie dental** hides \u201cJennie \u2014 discuss removing her from your dental plan\u201d",
+        "- **geico easy estimate** hides \u201cGEICO \u2014 complete Easy Estimate inspection\u201d"]
+    html = replies.to_html(out)
+    assert html.count("<li>") == 2 and "<strong>Jennie dental</strong>" in html and replies.MARKER in html
+
+
+def test_done_section_misses_and_model_failure(monkeypatch):
+    monkeypatch.setattr(replies, "match_done", lambda things, text: [
+        {"done": "geico", "hides": [], "suggest": "GEICO Easy Estimate"}])
+    out = replies.done_section(["geico", "tyrone"], "brief text")
+    assert out.startswith("Marked done. 0 of 2 matched")
+    assert "- **geico** matches nothing in that brief. To hide what you probably meant, reply \u201cdone GEICO Easy Estimate\u201d" in out
+    assert "- **tyrone** matches nothing in that brief" in out
+
+    def boom(things, text):
+        raise RuntimeError("model down")
+    monkeypatch.setattr(replies, "match_done", boom)
+    assert replies.done_section(["Jennie dental"], "brief text") == (
+        "Marked done. They leave the brief from tomorrow and come off the list after 30 days.\n\n- **Jennie dental**")
+    assert replies.done_section([], "brief text") == ""
+
+
+def test_help_renders_as_a_list():
+    html = replies.to_html(replies.HELP.format(what="the daily brief"))
+    assert html.count("<li>") == 5 and "<strong>done</strong>" in html
+
+
+def test_done_records_the_thing_for_the_preview():
+    _, _, added, _ = replies.apply("brief", "Mark", BRIEF_NOTE, [("done", "Jennie dental"), ("skip", "ads")], [])
+    assert [a.get("done") for a in added] == ["Jennie dental", None]
+
+
+def test_switch_to_immutable_ids_drops_old_ids_and_sets_cutoff(tmp_path, monkeypatch):
+    monkeypatch.setattr(replies, "STATE", tmp_path / "replies.json")
+    replies.STATE.write_text(json.dumps({"done": ["old-folder-id"], "history": [{"who": "Mark"}]}))
+    now = datetime.datetime(2026, 12, 3, 20, 0, tzinfo=datetime.timezone.utc)
+    state = replies.load_state(now)
+    assert state["id_type"] == "immutable" and state["done"] == []
+    assert state["immutable_since"] == "2026-12-03T20:00:00Z"
+    assert state["history"] == [{"who": "Mark"}]  # undo still works
+    replies.STATE.write_text(json.dumps({**state, "done": ["imm-1"]}))
+    assert replies.load_state(now + datetime.timedelta(days=1))["done"] == ["imm-1"]  # only once
+
+
+def test_new_replies_uses_immutable_ids_and_skips_before_cutoff(monkeypatch):
+    seen = {}
+
+    def find(**kw):
+        seen.update(kw)
+        return [{"id": "a", "subject": "RE: Daily Brief (OpenAI)", "receivedDateTime": "2026-12-02T16:28:57Z"},
+                {"id": "b", "subject": "RE: Daily Brief (OpenAI)", "receivedDateTime": "2026-12-04T14:00:00Z"},
+                {"id": "c", "subject": "RE: Daily Brief (OpenAI)", "receivedDateTime": "2026-12-04T15:00:00Z"},
+                {"id": "d", "subject": "Lunch?", "receivedDateTime": "2026-12-04T15:00:00Z"}]
+    monkeypatch.setattr(replies.mail, "find", find)
+    got = replies.new_replies({"c"}, "2026-12-03T20:00:00Z")
+    assert [m["id"] for m in got] == ["b"] and seen["immutable_ids"] is True
+
+
+def test_lock_lets_only_one_run_at_a_time(tmp_path, monkeypatch):
+    monkeypatch.setattr(replies, "LOCK", tmp_path / "replies.lock")
+    monkeypatch.setattr(replies, "LOCK_WAIT_S", 0)
+    with replies.locked() as first:
+        assert first
+        with replies.locked() as second:
+            assert not second
+    with replies.locked() as again:
+        assert again
