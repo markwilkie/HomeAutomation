@@ -412,7 +412,12 @@ Done 2026-11-16 (see Decisions). M1 can start.
     timestamps are already real µs. Keep `WindRain.h`'s `GUSTFACTOR .225`
     (one pulse → rev/s) as the starting value, then check gusts against the
     old station side by side in M8 and retune.
-  - Rain (GPIO5): count rising edges.
+  - Rain (GPIO5): count rising edges. **Lockout 2 s from the last counted
+    edge** (measured 2026-12-05: two reed closures per tip, 50–100 ms apart;
+    at 10 in/h a 0.0204 in bucket tips only every ~7 s). One count = one tip.
+    Old code: `RAINFACTOR 0.0102` per pulse with `0.0204` commented out —
+    consistent with it counting both closures. With the lockout, use 0.0204
+    in per count (confirm against the old station in M8).
   - **Debounce in ms, not µs.** The example's debounce is ~0.6 µs; reed
     switches bounce for milliseconds. Ignore edges within N ms of the last
     counted edge (start ~5 ms rain, ~1–2 ms wind; tune on hardware). At
@@ -660,6 +665,11 @@ before concluding a failure is a routing problem.
     hand-made contact). The gauge's reed switch is bad: Mark is replacing it
     (2026-12-05). Retest with a real tip after, and check raw vs counted
     per tip to set the M3 debounce.
+    Retest with the new reed (same evening): every tip closes it **twice**,
+    the second closure 50–100 ms after the first (logged gaps 99, 53, 50, 68,
+    67 ms). With a 50 ms lockout some tips counted double (5 tips → 8). With
+    a **2 s lockout from the last counted edge**: 5 tips → 5 counts, raw 10.
+    Mark: firmware fix, lockout can be huge since tips are very slow.
 
 ### M8 — Deploy and retire the old station
 - Run side-by-side with the old station for a few days if possible; compare
@@ -727,7 +737,5 @@ before concluding a failure is a routing problem.
     shared requirements). Was open item F.
 
 ## Still open
-
-- Rain gauge reed switch bad; Mark replacing it (2026-12-05). Retest after.
 
 New questions go here — ask Mark, don't guess.

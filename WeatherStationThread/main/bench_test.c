@@ -58,11 +58,14 @@ static void out(const char *fmt, ...)
 // Raw = every edge the GPIO sees. Counted = edges after a lockout, so a gap
 // between the two shows contact bounce (the station firmware will debounce).
 #define WIND_LOCKOUT_US   1000      // anemometer: >500 pulses/s is far beyond any real wind
-#define RAIN_LOCKOUT_US  50000      // rain rocker: one tip can't follow another within 50 ms
+// Rain: the magnet sometimes closes the reed twice in one tip (2026-12-05: 5
+// tips -> 8 clean edges). Tips are very slow (Mark): at 10 in/h a 0.0204 in
+// bucket tips about every 7 s, so a 2 s lockout can't eat a real tip.
+#define RAIN_LOCKOUT_US 2000000
 
 typedef struct {
     volatile uint32_t raw, counted;
-    volatile int64_t last_us;
+    volatile int64_t last_us;           // last counted edge: the lockout runs from here
     int64_t lockout_us;
 } counter_t;
 
@@ -70,16 +73,31 @@ static counter_t s_wind = { .lockout_us = WIND_LOCKOUT_US };
 static counter_t s_rain = { .lockout_us = RAIN_LOCKOUT_US };
 static volatile int64_t s_rain_flash_until;
 
+// Every rain edge, for sizing the lockout: ms since the previous edge, and
+// whether it counted. Printed by the main loop.
+#define RAIN_LOG 16
+static volatile struct { uint32_t gap_ms; bool counted; } s_rain_log[RAIN_LOG];
+static volatile uint32_t s_rain_log_head;
+static volatile int64_t s_rain_prev_edge_us;
+
 static void IRAM_ATTR edge_isr(void *arg)
 {
     counter_t *c = arg;
     int64_t now = esp_timer_get_time();
     c->raw++;
-    if (now - c->last_us >= c->lockout_us) {
+    bool counted = now - c->last_us >= c->lockout_us;
+    if (counted) {
         c->counted++;
-        if (c == &s_rain) s_rain_flash_until = now + 300000;
+        c->last_us = now;
     }
-    c->last_us = now;
+    if (c == &s_rain) {
+        if (counted) s_rain_flash_until = now + 300000;
+        uint32_t i = s_rain_log_head % RAIN_LOG;
+        s_rain_log[i].gap_ms = s_rain_prev_edge_us ? (uint32_t)((now - s_rain_prev_edge_us) / 1000) : 0;
+        s_rain_log[i].counted = counted;
+        s_rain_log_head++;
+        s_rain_prev_edge_us = now;
+    }
 }
 
 // ---------------------------------------------------------------- outputs
@@ -413,6 +431,14 @@ void bench_test_run(void)
         // heartbeat every 2 s. Either way a rain tip lights it for 300 ms.
         bool led = autocharge ? s_charge : (now / 1000) % 2000 < 50;
         status_led_set(led || now < s_rain_flash_until);
+
+        static uint32_t rain_log_shown;
+        while (rain_log_shown != s_rain_log_head) {
+            if (s_rain_log_head - rain_log_shown > RAIN_LOG) rain_log_shown = s_rain_log_head - RAIN_LOG;
+            uint32_t i = rain_log_shown++ % RAIN_LOG;
+            out("rain edge: %s, %" PRIu32 " ms after the previous edge\n",
+                s_rain_log[i].counted ? "COUNTED" : "ignored (lockout)", s_rain_log[i].gap_ms);
+        }
 
         if (!paused && now >= next_line) {
             status_line();
