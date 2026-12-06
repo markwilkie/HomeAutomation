@@ -812,7 +812,9 @@ delay turns out to matter.
   connector the board reset about every 30 s and read "battery 5.0 V";
   at 4.0 V it stayed up. Earlier, pulling USB with the battery connected
   through the µCurrent also reset it (cause not pinned down).
-  **Where the 2 mA goes (measured, same setup, by elimination):**
+  **Where the 2 mA goes (same setup, by elimination). Suspect: the
+  anemometer, NOT confirmed** — its own current hasn't been measured
+  (µCurrent in its brown 3V3 lead would confirm it):
   - Sensor board's 3V3 disconnected: floor ~0.3 mA (FireBeetle + chip in
     light sleep; close to the 257 µA estimate's chip + board part).
   - BME280 unplugged: still ~2 mA, so not the BME280.
@@ -1038,8 +1040,11 @@ delay turns out to matter.
   from HA via M4c. Power estimate: ~19 µA at 30 s (Power §2).
 
 ## Still open
-- **Anemometer sleep current (2026-12-06, M7):** it draws ~1–2 mA
-  depending on where the cups stop, most of the station's sleep floor.
+- **Anemometer sleep current (2026-12-06, M7):** suspected (not
+  confirmed) of drawing ~1–2 mA depending on where the cups stop, most of
+  the station's sleep floor. Confirm first with the µCurrent in its 3V3
+  lead. It's on the always-on 3V3 rail (brown wire, M7 rewiring table) with
+  no switch, so firmware can't turn it off today.
   Options: accept it (capacity isn't the constraint, Power §2); replace it
   with a reed-switch anemometer (no rest current, LP core counts it the
   same way); or switch it off at night or in low-battery mode (loses wind
