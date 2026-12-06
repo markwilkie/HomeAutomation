@@ -13,4 +13,12 @@ config WS_BOARD_FIREBEETLE
     bool "DFRobot FireBeetle 2 ESP32-C6 (deploy)"
 endchoice
 
+config WS_BENCH_TEST
+    bool "Wiring bench test instead of the station firmware"
+    default n
+    help
+        Set by build.ps1 -Bench (sdkconfig.defaults.bench). Prints every
+        sensor input once a second and takes one-key commands over the
+        console to drive the outputs. See main/bench_test.c.
+
 endmenu

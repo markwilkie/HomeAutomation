@@ -11,6 +11,9 @@
 #include "esp_timer.h"
 #include "board.h"
 #include "status_led.h"
+#if CONFIG_WS_BENCH_TEST
+#include "bench_test.h"
+#endif
 
 static const char *TAG = "ws";
 
@@ -41,6 +44,9 @@ void app_main(void)
              reset_reason_str(esp_reset_reason()));
 
     status_led_init();
+#if CONFIG_WS_BENCH_TEST
+    bench_test_run();
+#endif
     for (uint32_t n = 0;; n++) {
         status_led_set(true);
         vTaskDelay(pdMS_TO_TICKS(100));

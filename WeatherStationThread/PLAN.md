@@ -608,6 +608,33 @@ before concluding a failure is a routing problem.
   | MiniBoost EN | 12 | — | Remove with the MiniBoost |
   | Charge switch gate | — | 7 | New (power §5) |
 
+- **Bench test (2026-12-05).** `.uild.ps1 -Board firebeetle -Bench`, then
+  `.lash.ps1 -Board firebeetle` (first flash reads the factory image back for
+  `-Rollback`). `main/bench_test.c` prints one line a second (input levels,
+  wind/rain counts raw and after a lockout, vane/mux/battery mV, BME280) and
+  takes keys: `v` GPIO1 vane+moisture power, `e` mux enable, `0`-`3` mux
+  channel, `c` charge switch, `t` auto charge toggle, `s` I2C scan, `r` reset
+  counts, `p` pause. With no USB host at boot it toggles the charge switch
+  every 10 s by itself, LED = switch state. Order:
+  1. Unpowered: 3V3 and VCC must not beep to GND. PlusRoc and battery off.
+  2. FireBeetle on USB in its sockets. Idle line: vpwr=0, wind in=1 (1M
+     pull-up), rain in=0, moist=0, mux off, chg on. Both 3V3 rails ~3.3 V.
+  3. `s`: device at 0x77; BME280 values near room.
+  4. Spin the anemometer: wind count rises, stops with the cups.
+  5. Rain, board side: tap a jumper from 3V3 to GPIO5's strip, one count per
+     tap. Gauge side (no FireBeetle): meter beep across Red/White, one beep
+     per tip. Then beep White to GPIO5's strip once.
+  6. `v` on, turn the vane through each direction: record the mV table
+     (start of the C6 calibration, M2). `v` off: near 0 mV.
+  7. Moisture: wet it with `v` off. moist=1 means always-on power (Mark
+     suspects this, 2026-12-05); moist=1 only after `v` means switched.
+  8. `e` on, `0`-`3`, cover / light each sensor: each channel moves alone;
+     `e` off drops all to ~0.
+  9. Charge switch last: meter VCC (j5) on USB alone first (unknown whether
+     USB 5 V reaches VCC). PlusRoc no-load ≤ 6.0 V. On: charge LED, record
+     FET Vds. Off: charge LED out, board runs on. Battery mV vs meter.
+  Record results here.
+
 ### M8 — Deploy and retire the old station
 - Run side-by-side with the old station for a few days if possible; compare
   temp, wind and rain.
@@ -675,4 +702,6 @@ before concluding a failure is a routing problem.
 
 ## Still open
 
-None. New questions go here — ask Mark, don't guess.
+- Moisture sensor power: Mark suspects it is on always-on 3V3 in the harness,
+  not a separate wire for GPIO1 (2026-12-05). Bench test step 7 settles it.
+  If always on: leave it (d13 empty) or rewire at the sensor end — Mark's call.

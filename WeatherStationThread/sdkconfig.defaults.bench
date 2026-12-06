@@ -1,0 +1,2 @@
+# Layered on top by build.ps1 -Bench: wiring bench test (main/bench_test.c).
+CONFIG_WS_BENCH_TEST=y
