@@ -7,6 +7,14 @@
 # Usage:
 #   ./setup-mosquitto.sh            # normal (re)deploy, won't touch existing passwd
 #   ./setup-mosquitto.sh --reset    # wipes the MQTT password and creates it fresh
+#   ./setup-mosquitto.sh --users-only   # only add missing device users (below)
+#                                       # and reload; no restart, no sudo
+#
+# Device users: each name in DEVICE_USERS gets its own login, so a password
+# baked into device firmware can be changed without touching the main user
+# (Home Assistant, Zigbee2MQTT). Passwords are generated once and kept in
+# ${APPDATA_ROOT}/config/users.env (mode 600, owner 1883; read it with
+# `docker exec mosquitto cat /mosquitto/config/users.env`), never in the repo.
 #
 # Why the ownership dance matters:
 #   The eclipse-mosquitto image's entrypoint ALWAYS drops from root down to its
@@ -30,11 +38,47 @@ MQTT_PORT="1883"
 MQTT_WS_PORT="9001"
 MOSQUITTO_UID="1883"
 MOSQUITTO_GID="1883"
+DEVICE_USERS="weatherstation"   # WeatherStationThread (Thread weather station)
 # -----------------------------------------------------------------------------
+
+# Add any missing DEVICE_USERS inside the running container (as uid 1883, so
+# no sudo), generating each password once into users.env, then SIGHUP
+# mosquitto to reload the password file without dropping clients.
+add_device_users() {
+  local added=false u rc
+  for u in ${DEVICE_USERS}; do
+    rc=0
+    docker exec -u "${MOSQUITTO_UID}" -e U="${u}" "${CONTAINER_NAME}" sh -euc '
+        ENV=/mosquitto/config/users.env
+        touch "$ENV"; chmod 600 "$ENV"
+        KEY=$(echo "$U" | tr a-z A-Z)_MQTT_PASSWORD
+        PW=$(sed -n "s/^$KEY=//p" "$ENV")
+        if [ -z "$PW" ]; then
+          PW=$(tr -dc A-Za-z0-9 </dev/urandom | head -c 24)
+          echo "$KEY=$PW" >> "$ENV"
+        fi
+        grep -q "^$U:" /mosquitto/config/passwd && exit 3
+        cp -p /mosquitto/config/passwd "/mosquitto/config/passwd.bak-$(date +%Y%m%d-%H%M%S)"
+        mosquitto_passwd -b /mosquitto/config/passwd "$U" "$PW"' || rc=$?
+    case "${rc}" in
+      0) echo "==> Added MQTT device user '${u}' (password in config/users.env)"; added=true ;;
+      3) echo "==> MQTT device user '${u}' already exists" ;;
+      *) echo "!! Adding MQTT device user '${u}' failed (exit ${rc})"; exit 1 ;;
+    esac
+  done
+  if [ "${added}" == true ]; then
+    docker kill -s HUP "${CONTAINER_NAME}" > /dev/null
+    echo "==> Sent SIGHUP: mosquitto reloaded its password file"
+  fi
+}
 
 RESET=false
 if [ "${1:-}" == "--reset" ]; then
   RESET=true
+fi
+if [ "${1:-}" == "--users-only" ]; then
+  add_device_users
+  exit 0
 fi
 
 echo "==> Creating directory structure under ${APPDATA_ROOT}"
@@ -127,6 +171,7 @@ docker compose up -d --force-recreate
 
 echo "==> Waiting a few seconds for the broker to settle..."
 sleep 4
+add_device_users
 
 echo ""
 echo "==> Container status:"
