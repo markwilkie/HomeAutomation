@@ -462,6 +462,19 @@ the TCP/MQTT test, `nc -u -l -6 <port>` for UDP. Mosquitto must be listening
 on IPv6 for target 1 — check its listener config in `setup-mosquitto.sh`
 before concluding a failure is a routing problem.
 
+**Built 2026-12-05** (`.uild.ps1 -Board firebeetle -Reach`, `main/reach_test.c`;
+not run yet — the board was unplugged). Targets, all read from wyse that day:
+wyse's mesh-local EID `fd1f:fc7c:a447:8dcd:2cbb:d195:a14c:25ef`, its OMR
+address `fde9:1db9:683f:1:f4f1:dd5b:9a71:81aa` (wyse is the border router, so
+it sits on the mesh's routable prefix — no NAT64 needed), and NAT64
+`fde9:1db9:683f:2::c0a8:f1e`. mosquitto (docker-proxy) and the dashboard
+server (8085) both listen on `[::]`. Each target gets MQTT CONNECT on 1883
+(no credentials: a "not authorized" CONNACK still proves the path), UDP to
+47001 (needs a responder on wyse during the test) and HTTP GET on 8085 (the
+OTA download path). Dataset in gitignored `sdkconfig.defaults.secrets`.
+Image with OpenThread: 0x98580 = 624 KB, 32 % of a 1.875 MB slot — two-slot
+OTA fits.
+
 **Record the result in this file**, then pick the transport:
 - **TCP to 1883 works (either address) →** M4 Option B1: direct MQTT with a
   custom esp-mqtt transport. Preferred.

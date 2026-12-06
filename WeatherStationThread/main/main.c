@@ -14,6 +14,9 @@
 #if CONFIG_WS_BENCH_TEST
 #include "bench_test.h"
 #endif
+#if CONFIG_WS_REACH_TEST
+#include "reach_test.h"
+#endif
 
 static const char *TAG = "ws";
 
@@ -46,6 +49,9 @@ void app_main(void)
     status_led_init();
 #if CONFIG_WS_BENCH_TEST
     bench_test_run();
+#endif
+#if CONFIG_WS_REACH_TEST
+    reach_test_run();
 #endif
     for (uint32_t n = 0;; n++) {
         status_led_set(true);

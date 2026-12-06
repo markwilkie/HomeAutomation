@@ -13,3 +13,24 @@ CONFIG_PARTITION_TABLE_FILENAME="partitions.csv"
 # OTA rollback from day one (PLAN.md): a new image is marked valid only after
 # it has joined Thread and delivered one report.
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# OpenThread: Minimal Thread Device on the C6's own radio, no CLI (from ESP-IDF
+# 5.4.1 examples/openthread/ot_sleepy_device). Sleepy mode and PM come in M5.
+CONFIG_OPENTHREAD_ENABLED=y
+CONFIG_OPENTHREAD_MTD=y
+CONFIG_OPENTHREAD_RADIO_NATIVE=y
+CONFIG_OPENTHREAD_BORDER_ROUTER=n
+CONFIG_OPENTHREAD_CLI=n
+CONFIG_OPENTHREAD_DNS64_CLIENT=n
+CONFIG_IEEE802154_ENABLED=y
+CONFIG_MBEDTLS_CMAC_C=y
+CONFIG_MBEDTLS_SSL_PROTO_DTLS=y
+CONFIG_MBEDTLS_KEY_EXCHANGE_ECJPAKE=y
+CONFIG_MBEDTLS_ECJPAKE_C=y
+# lwIP: IPv6 only. The custom source-address hook (implemented by the openthread
+# component) makes sockets to off-mesh addresses use the routable OMR address.
+CONFIG_LWIP_IPV4=n
+CONFIG_LWIP_ND6=n
+CONFIG_LWIP_IPV6_NUM_ADDRESSES=8
+CONFIG_LWIP_TCPIP_TASK_STACK_SIZE=4096
+CONFIG_LWIP_HOOK_IP6_SELECT_SRC_ADDR_CUSTOM=y

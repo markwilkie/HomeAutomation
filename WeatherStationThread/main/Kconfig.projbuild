@@ -21,4 +21,29 @@ config WS_BENCH_TEST
         sensor input once a second and takes one-key commands over the
         console to drive the outputs. See main/bench_test.c.
 
+config WS_REACH_TEST
+    bool "M4a transport reachability test instead of the station firmware"
+    default n
+    help
+        Set by build.ps1 -Reach (sdkconfig.defaults.reach). See main/reach_test.c.
+
+config WS_THREAD_DATASET
+    string "Thread active operational dataset (hex TLVs)"
+    default ""
+    help
+        From `ot-ctl dataset active -x` in the otbr container on wyse. Secret:
+        set it in sdkconfig.defaults.secrets (gitignored), never in a tracked file.
+
+config WS_REACH_ADDRS
+    string "Reachability test: wyse IPv6 addresses to try, comma separated"
+    default ""
+
+config WS_REACH_UDP_PORT
+    int "Reachability test: UDP port"
+    default 47001
+
+config WS_REACH_HTTP_PORT
+    int "Reachability test: HTTP port (dashboard server)"
+    default 8085
+
 endmenu
