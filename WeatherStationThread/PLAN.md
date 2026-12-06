@@ -401,6 +401,24 @@ Done 2026-11-16 (see Decisions). M1 can start.
 - **Image-size check:** record the app binary size in this file. Matters for
   OTA slot sizing.
 
+- **Status 2026-12-05 (station firmware 0.2.0, built, not flashed yet):**
+  `main/sensors.c` reads everything with the old station's conversions
+  (UV index, LDR lux, vane table converted to mV, dew point, NOAA heat index);
+  `main/bme280.c` is the bench-tested driver. Mux channel order from the old
+  code: 3 = LDR, 0 = UV1, 2 = UV2, 1 = UV3. Vane and moisture get GPIO1 power
+  only during the read. Image 0x0AB910 = 702 KB (36 % of a slot).
+  The report (`main/station.c`) is printed to the console as `REPORT {json}`
+  until M4 exists. Fields: temperature, humidity, pressure, dew_point,
+  heat_index, wind_speed/wind_gust (kn), wind_direction(+_label), vane_mv
+  (for roof calibration), rain (in this interval), rain_tips, moisture, ldr,
+  uv, uv1-3, battery, charging_enabled, low_battery_mode, interval,
+  firmware_version, reset_reason, uptime, rloc16, parent_rssi.
+  Also done: cold-charge cutoff (4/7 °C, `main/charge.c`), low-battery mode
+  (3.55 V → 3600 s), GPIO pulse counting with the 2 s rain lockout
+  (`main/pulses.c`, awake only until M3). The station also runs the M4a
+  probes once after joining (`CONFIG_WS_REACH_AT_BOOT`), so flashing it
+  answers M4a too.
+
 ### M3 — LP-core pulse counting (DevKitC)
 - LP core program in C, based on `gpio_intr_pulse_counter`:
   - Wind (GPIO4): count falling edges; record the **shortest interval**
@@ -568,6 +586,21 @@ OTA fits.
 ### M6 — OTA (DevKitC)
 - Implement per the OTA section (image served by an existing web server on wyse). Test: update, bad image rollback,
   power loss mid-download.
+
+- **Status 2026-12-05:** OTA engine written (`main/ota.c`): HTTP GET over a
+  raw IPv6 socket to `CONFIG_WS_OTA_HOST` (an IPv6 literal, never a name),
+  streams into `esp_ota_write`, checks size and SHA-256 from the manifest,
+  `esp_ota_end` validates the image, then reboots into it. Trigger: the
+  station polls `http://[wyse]:8085/firmware/weatherstation/manifest.json`
+  right after joining and every 15 reports (~30 min) and updates when the
+  version differs. A new image is confirmed once it has joined Thread and
+  read the manifest (stand-in for "delivered one report" until M4); if it
+  can't within 10 min it reboots and the bootloader rolls back. Serving:
+  the dashboard's nginx already serves `/mnt/data/appdata/dashboard/html`,
+  so a `firmware/weatherstation/` folder there needs no config change
+  (`setup-dashboard.sh` only copies index.html, so redeploys keep it).
+  `publish-ota.ps1` copies the image + manifest there — **not run**, see
+  Still open. Not tested on hardware yet.
 
 ### M7 — Port to FireBeetle
 - Build with `sdkconfig.defaults.firebeetle`. Verify battery ADC on GPIO0
@@ -764,5 +797,19 @@ OTA fits.
     shared requirements). Was open item F.
 
 ## Still open
+
+- **OTA trigger (2026-12-05):** the plan said a retained MQTT topic (B1) or
+  the relay's reply (B2). Built instead: the station polls a manifest on the
+  dashboard's nginx, which works whatever M4a picks. Keep that, or move the
+  trigger to MQTT once B1 exists?
+- **Publishing images:** `publish-ota.ps1` scp's the .bin + manifest to wyse.
+  The standing rule is "deploy to wyse via GitHub only, never copy files";
+  firmware images are build output, not repo files. OK to copy them, or
+  should images go another way (e.g. a git-tracked firmware folder pulled on
+  wyse)?
+- **Wind units:** old `WindRain.h` says WINDFACTOR 3.91 = mph ("1.75 m/s per
+  revolution, 3.9mph"), but the old readme says wind_speed is in knots. The
+  new firmware reports knots from 1.75 m/s per rev/s (3.40 kn). Confirm
+  knots.
 
 New questions go here — ask Mark, don't guess.
