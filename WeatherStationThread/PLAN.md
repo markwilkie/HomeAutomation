@@ -799,6 +799,19 @@ delay turns out to matter.
   `WS_BATTERY_CAL_PERMILLE` 1000. That's within one 10 mV step, so no
   calibration needed (an assumption: the meter and the reports weren't
   taken at the same moment, and the reading is one point near full).
+  **Sleep floor, measured 2026-12-06 (0.6.4):** **2 mA** between reports
+  (µCurrent Gold 1mV/mA range + DMM, and the bench supply's own meter
+  agree). Setup: bench supply 4.0 V into the battery connector (P4), USB
+  unplugged, sensor board attached. ~10x the ~0.2 mA the Power estimate
+  assumed (light sleep 180 µA, datasheet): ~48 mAh/day from the floor
+  alone, ~2 weeks on 800 mAh with no sun (calculated). Cause not known yet;
+  candidates: chip not light-sleeping (a held PM lock or periodic wake),
+  the BME280 board's regulator, the FireBeetle's regulator or charger.
+  Report-time current not measured (too short for the DMM).
+  Setup problems on the way, for next time: with **5 V** into the battery
+  connector the board reset about every 30 s and read "battery 5.0 V";
+  at 4.0 V it stayed up. Earlier, pulling USB with the battery connected
+  through the µCurrent also reset it (cause not pinned down).
 - Wire the power path: panel → PlusRoc (5 V) → charge switch → VCC (P1
   pin 1); LiPo on battery connector (P4); sensors on 3V3.
 - **Measure average current on battery** with a meter in series. This is the
