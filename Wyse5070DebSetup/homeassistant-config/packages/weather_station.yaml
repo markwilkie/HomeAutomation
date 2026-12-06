@@ -66,7 +66,8 @@ mqtt:
   - name: Wind speed
     unique_id: weather_station_wind_speed
     state_topic: weatherstation/state
-    value_template: "{{ value_json.wind_speed }}"
+    # Missing while the anemometer is switched off (setting below): unknown, not 0.
+    value_template: "{{ value_json.wind_speed if value_json.wind_speed is defined else none }}"
     device_class: wind_speed
     state_class: measurement
     unit_of_measurement: kn
@@ -75,7 +76,7 @@ mqtt:
   - name: Wind gust
     unique_id: weather_station_wind_gust
     state_topic: weatherstation/state
-    value_template: "{{ value_json.wind_gust }}"
+    value_template: "{{ value_json.wind_gust if value_json.wind_gust is defined else none }}"
     device_class: wind_speed
     state_class: measurement
     unit_of_measurement: kn
@@ -265,6 +266,14 @@ mqtt:
     value_template: "{{ 'ON' if value_json.low_battery_mode else 'OFF' }}"
     device_class: battery
     device: *dev
+  # Applied anemometer power (firmware 0.6.6+; older firmware: unknown).
+  - name: Anemometer powered
+    unique_id: weather_station_anemometer_powered
+    state_topic: weatherstation/state
+    value_template: "{{ ('ON' if value_json.anemometer else 'OFF') if value_json.anemometer is defined else none }}"
+    device_class: power
+    entity_category: diagnostic
+    device: *dev
 
 template:
 # Rain total: adds each report's rain. The state topic is retained, so HA gets
@@ -397,6 +406,15 @@ input_datetime:
     has_date: false
     has_time: true
 
+# Anemometer power (GPIO6, firmware 0.6.6+): it draws 0.1-1.2 mA in sleep
+# depending on where the cups stop (PLAN.md M7). Off = no wind speed or gust
+# (wind direction still works). A new input_boolean starts off, so after the
+# first deploy it was turned on once by hand (history/ note, 2026-12-06).
+input_boolean:
+  weather_station_anemometer:
+    name: Weather station anemometer
+    icon: mdi:weather-windy
+
 input_text:
   # Version for the station to install: publish the image and manifest
   # first (WeatherStationThread/publish-ota.ps1 sets this when it's done).
@@ -411,7 +429,7 @@ automation:
   alias: Weather station publish settings
   description: >-
     Publishes the settings that apply now (day or night interval, low-battery
-    threshold and interval, poll period, OTA version) as retained JSON on
+    threshold and interval, poll period, anemometer power, OTA version) as retained JSON on
     weatherstation/cmd/config. The station reads it at its next report.
   mode: queued
   triggers:
@@ -426,6 +444,7 @@ automation:
     - input_number.weather_station_low_batt_interval
     - input_number.weather_station_poll_period
     - input_text.weather_station_ota_version
+    - input_boolean.weather_station_anemometer
   actions:
   - action: mqtt.publish
     data:
@@ -439,5 +458,6 @@ automation:
           'low_batt_mv': (states('input_number.weather_station_low_batt_threshold') | float(3.55) * 1000) | round | int,
           'low_batt_interval': states('input_number.weather_station_low_batt_interval') | float(3600) | int,
           'poll_period': states('input_number.weather_station_poll_period') | float(30) | int,
+          'anemometer': not is_state('input_boolean.weather_station_anemometer', 'off'),
           'ota': states('input_text.weather_station_ota_version') if states('input_text.weather_station_ota_version') not in ['unknown', 'unavailable'] else ''
         } | to_json }}
