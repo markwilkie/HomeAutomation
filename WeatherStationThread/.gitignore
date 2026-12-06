@@ -3,3 +3,6 @@ managed_components/
 sdkconfig
 sdkconfig.old
 sdkconfig.defaults.secrets
+
+# OTA rollback test hook (main/mqtt_report.c): never commit
+main/ota_test_break.h

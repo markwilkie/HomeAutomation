@@ -199,8 +199,20 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     }
 }
 
+// OTA rollback test (PLAN.md M6): main/CMakeLists.txt defines OTA_TEST_BREAK
+// when the untracked file main/ota_test_break.h exists; such a build never
+// delivers a report, so a new image built with it stays unconfirmed and the
+// bootloader rolls back after 10 minutes. The file is gitignored, so it
+// can't reach a normal build by accident. (A compiler flag, not
+// __has_include: ccache doesn't notice a header appearing.)
+
 bool mqtt_report_send(const char *json)
 {
+#ifdef OTA_TEST_BREAK
+    ESP_LOGW(TAG, "OTA ROLLBACK TEST BUILD: not sending reports");
+    (void)json;
+    return false;
+#endif
     if (!CONFIG_WS_MQTT_PASSWORD[0]) {
         ESP_LOGE(TAG, "no CONFIG_WS_MQTT_PASSWORD (sdkconfig.defaults.secrets): not sending");
         return false;

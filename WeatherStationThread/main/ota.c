@@ -146,6 +146,14 @@ static bool version_newer(const char *a, const char *b)
     return false;
 }
 
+// True if `ver` is the image the bootloader marked invalid (rolled back from).
+static bool rolled_back_from(const char *ver)
+{
+    const esp_partition_t *bad = esp_ota_get_last_invalid_partition();
+    esp_app_desc_t d;
+    return bad && esp_ota_get_partition_description(bad, &d) == ESP_OK && strcmp(d.version, ver) == 0;
+}
+
 ota_result_t ota_check(const char *requested)
 {
     int len;
@@ -168,6 +176,13 @@ ota_result_t ota_check(const char *requested)
         res = OTA_NO_SERVER;
     } else if (strcmp(ver->valuestring, running) == 0) {
         ESP_LOGI(TAG, "up to date (%s)", running);
+    } else if (rolled_back_from(ver->valuestring)) {
+        // The bootloader already rolled back from this version (it never
+        // delivered a report). Installing it again would loop: download,
+        // fail, roll back, every time HA's request or a backstop check
+        // comes round. Publish a fixed build under a new version instead.
+        ESP_LOGW(TAG, "manifest offers %s, which was rolled back earlier: not reinstalling", ver->valuestring);
+        res = OTA_FAILED;
     } else if (!version_newer(ver->valuestring, running) &&
                !(requested && strcmp(requested, ver->valuestring) == 0)) {
         // Only upgrade on our own; a downgrade has to be asked for by HA.
