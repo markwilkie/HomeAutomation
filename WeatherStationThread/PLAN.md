@@ -493,7 +493,25 @@ OTA download path). Dataset in gitignored `sdkconfig.defaults.secrets`.
 Image with OpenThread: 0x98580 = 624 KB, 32 % of a 1.875 MB slot — two-slot
 OTA fits.
 
-**Record the result in this file**, then pick the transport:
+**Result, measured 2026-12-06** (station 0.2.0 on the FireBeetle, on USB on
+the bench, parent RLOC 0xe400, parent RSSI −43; probes run once after
+joining):
+
+| Target | MQTT 1883 | UDP 47001 | HTTP 8085 |
+|---|---|---|---|
+| 1. mesh-local EID `fd1f:…:25ef` | ok (CONNACK 5, not authorized) | FAIL* | ok (200) |
+| 2. OMR `fde9:1db9:683f:1:…:81aa` | ok (CONNACK 5, not authorized) | ok | ok (200) |
+| 3. NAT64 `fde9:1db9:683f:2::c0a8:f1e` | FAIL (connect timeout 15 s) | ok | FAIL (timeout) |
+
+\* The echo responder on wyse started a few seconds after this probe; target
+2's UDP proves the path, so this FAIL isn't a real result.
+The name-lookup step is skipped (raw sockets, IPv6 literals), and **TCP to
+mosquitto works directly from the mesh**. TCP through NAT64 hairpin doesn't,
+and doesn't need to. **→ Option B1 (direct MQTT to the OMR address).** The
+OTA check that followed fetched the manifest over Thread and got HTTP 404,
+as expected (nothing published yet).
+
+Picking the transport from the result:
 - **TCP to 1883 works (either address) →** M4 Option B1: direct MQTT with a
   custom esp-mqtt transport. Preferred.
 - **TCP fails but UDP works →** M4 Option B2: UDP relay on wyse.
