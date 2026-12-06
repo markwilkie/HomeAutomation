@@ -635,7 +635,7 @@ trigger rides on the same message. Built together.
 - Helpers, shown on the Weather dashboard:
   - `input_number`: day interval (default 120 s), night interval (600 s),
     low-battery threshold (3.55 V), low-battery interval (3600 s), and the
-    SED poll period once M5 settles it (Still open).
+    SED poll period (default 30 s, Decisions).
   - `input_datetime` (time only): night start (22:00), night end (06:00).
   - OTA: the version to install (text), set when an image is published.
 - One automation computes the settings that apply *now* and publishes them
@@ -665,7 +665,23 @@ trigger rides on the same message. Built together.
 - Changes take effect at the next report: up to the current interval
   (10 min at night, 1 h in low-battery mode).
 
-**Waking the station from HA (not planned, noted 2026-12-06).** In light
+**Built 2026-12-06 (0.4.0/0.4.1):** `main/settings.c` (clamps: intervals
+60–3600 s, threshold 3300–3900 mV, poll 5–300 s; RAM only), subscription
+in `main/mqtt_report.c` (waits ≤ 1.5 s after the SUBACK), OTA trigger in
+`station.c` (`ota_maybe_check`: HA request once per version, backstop after
+every Thread join and every `CONFIG_WS_OTA_BACKSTOP_H` = 24 h). HA:
+helpers, `binary_sensor.weather_station_night_schedule`, automation
+`weather_station_publish_settings`, "applied" sensors and a Settings
+section on the Weather dashboard; initial helper values set once
+(`history/weather-station-settings-2026-12-06.md`). `publish-ota.ps1` sets
+the OTA helper after publishing.
+**OTA rule fixed in 0.4.1:** install only a manifest version that is
+*newer* than the running one, or exactly the version HA requested (so a
+downgrade has to be asked for). 0.4.0 updated on any *different* version
+and, flashed over USB, downgraded itself to the 0.3.1 still in the
+manifest on its first Thread join (observed 2026-12-06).
+
+ In light
 sleep as a Thread SED the station stays attached; its parent holds frames
 for it and delivers them at the next data poll. So a packet sent to the
 station's IPv6 address (e.g. UDP from wyse) would reach a small listener
@@ -940,13 +956,10 @@ delay turns out to matter.
   goes away. Measured before deciding: one manifest check ≈ 0.8 s, about one
   report cycle. Unverified until built: esp-mqtt delivering retained
   messages within the short per-report session, and the subscribe's cost.
+- **SED poll period: 30 s default (Mark, 2026-12-06),** Kconfig, and settable
+  from HA via M4c. Power estimate: ~19 µA at 30 s (Power §2).
 
 ## Still open
 
-- **SED poll period (2026-12-06):** how often the sleeping station wakes to
-  poll its Thread parent between reports. Not set anywhere in this plan yet;
-  it sets idle current and how fast a message to the station gets through.
-  Power estimate (Power §2, 2026-12-06): 19 µA at 30 s, 5 µA at 120 s, so
-  above ~30 s it matters little for power; decide after M5 measurements.
 
 New questions go here — ask Mark, don't guess.

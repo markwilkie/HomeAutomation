@@ -6,7 +6,8 @@
 // manifest on the same server, CONFIG_WS_OTA_MANIFEST_PATH:
 //   {"version":"0.2.0","path":"/firmware/weatherstation/weatherstation-0.2.0.bin",
 //    "size":654321,"sha256":"<64 hex>"}
-// and updates when "version" differs from the running one.
+// and updates when "version" is newer than the running one or is the
+// version HA requested (PLAN.md M4c).
 #pragma once
 #include <stdbool.h>
 
@@ -20,5 +21,7 @@ typedef enum {
 bool ota_pending_verify(void);
 // Confirm the running image so the bootloader keeps it (cancels rollback).
 void ota_mark_valid(void);
-// Fetch the manifest and update if it offers a different version.
-ota_result_t ota_check(void);
+// Fetch the manifest and update if it offers a newer version, or exactly
+// `requested` (HA's OTA version, may be NULL/""), which allows a deliberate
+// downgrade. Reboots on success.
+ota_result_t ota_check(const char *requested);

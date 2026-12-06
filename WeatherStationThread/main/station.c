@@ -9,6 +9,7 @@
 #include <inttypes.h>
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "cJSON.h"
@@ -21,6 +22,7 @@
 #include "charge.h"
 #include "mqtt_report.h"
 #include "ota.h"
+#include "settings.h"
 #include "reach_test.h"
 #include "pulses.h"
 #include "sensors.h"
@@ -58,6 +60,39 @@ static const char *reset_reason(void)
     }
 }
 
+// Report interval: the longest of HA's (day or night) and the low-battery one.
+static int report_interval(const ws_settings_t *st, bool low_batt)
+{
+    return low_batt && st->low_batt_interval_s > st->interval_s ? st->low_batt_interval_s : st->interval_s;
+}
+
+// OTA trigger (PLAN.md M4c): HA asks for a version through the settings
+// message; backstop after every Thread join and every CONFIG_WS_OTA_BACKSTOP_H
+// hours, so a broken MQTT command path can't strand the station. An HA
+// request is checked once per version (a version that can't be installed,
+// or that the manifest doesn't offer, waits for the next backstop check
+// instead of retrying every report and draining the battery).
+static void ota_maybe_check(bool attached)
+{
+    static bool was_attached;
+    static int64_t last_check_us;
+    static char tried[sizeof ((ws_settings_t *)0)->ota_version];
+    const ws_settings_t *st = settings_get();
+    const char *running = esp_app_get_description()->version;
+    int64_t now = esp_timer_get_time();
+    const char *why = NULL;
+    if (attached && !was_attached) why = "joined Thread";
+    else if (attached && now - last_check_us >= CONFIG_WS_OTA_BACKSTOP_H * 3600LL * 1000000) why = "daily backstop";
+    else if (attached && st->ota_version[0] && strcmp(st->ota_version, running) != 0 &&
+             strcmp(st->ota_version, tried) != 0) why = "requested by HA";
+    was_attached = attached;
+    if (!why) return;
+    ESP_LOGI(TAG, "OTA check (%s)", why);
+    last_check_us = now;
+    strcpy(tried, st->ota_version);
+    ota_check(st->ota_version);               // reboots on a successful update
+}
+
 static double r2(double v) { return isfinite(v) ? round(v * 100) / 100 : 0; }
 
 static bool report_send(const char *json, bool attached)
@@ -76,9 +111,8 @@ void station_run(void)
     thread_net_start();
 
     bool low_batt = false;
-    uint32_t cycle = 0;
     int64_t boot_us = esp_timer_get_time();
-    for (;; cycle++) {
+    for (;;) {
         status_led_set(true);
         sensor_data_t s;
         sensors_read(&s);
@@ -102,13 +136,14 @@ void station_run(void)
         // Old WindRainHandler: a gust far above the mean (or with no wind) is a glitch.
         if (gust > wind * GUST_LIMIT || (wind < LOW_WIND_KN && gust > wind * GUST_LIMIT)) gust = wind;
 
-        // Low-battery mode (Decision 10): stretch the interval below 3.55 V,
-        // back to normal 0.1 V higher.
+        // Low-battery mode (Decision 10): stretch the interval below the
+        // threshold (HA setting, default 3.55 V), back to normal 0.1 V higher.
+        const ws_settings_t *st = settings_get();
         if (s.battery_v > 0) {
-            if (!low_batt && s.battery_v < CONFIG_WS_LOW_BATT_MV / 1000.0f) low_batt = true;
-            else if (low_batt && s.battery_v > (CONFIG_WS_LOW_BATT_MV + 100) / 1000.0f) low_batt = false;
+            if (!low_batt && s.battery_v < st->low_batt_mv / 1000.0f) low_batt = true;
+            else if (low_batt && s.battery_v > (st->low_batt_mv + 100) / 1000.0f) low_batt = false;
         }
-        int interval = low_batt ? CONFIG_WS_LOW_BATT_INTERVAL_S : CONFIG_WS_REPORT_INTERVAL_S;
+        int interval = report_interval(st, low_batt);
 
         uint16_t rloc = 0; int8_t rssi = 0;
         bool attached = thread_net_info(&rloc, &rssi);
@@ -138,6 +173,10 @@ void station_run(void)
         cJSON_AddBoolToObject(j, "charging_enabled", charge_enabled());
         cJSON_AddBoolToObject(j, "low_battery_mode", low_batt);
         cJSON_AddNumberToObject(j, "interval", interval);
+        cJSON_AddNumberToObject(j, "low_batt_mv", st->low_batt_mv);
+        cJSON_AddNumberToObject(j, "low_batt_interval", st->low_batt_interval_s);
+        cJSON_AddNumberToObject(j, "poll_period", st->poll_period_s);
+        cJSON_AddStringToObject(j, "ota_requested", st->ota_version);
         cJSON_AddStringToObject(j, "firmware_version", esp_app_get_description()->version);
         cJSON_AddStringToObject(j, "reset_reason", reset_reason());
         cJSON_AddNumberToObject(j, "uptime", (double)((esp_timer_get_time() - boot_us) / 1000000));
@@ -158,18 +197,15 @@ void station_run(void)
         static bool probed;
         if (attached && !probed) { probed = true; vTaskDelay(pdMS_TO_TICKS(5000)); reach_probe_all(); }
 #endif
-        // OTA: check right after the first attach and then every
-        // CONFIG_WS_OTA_CHECK_CYCLES reports. A new image is confirmed once it
-        // has delivered a report over MQTT. If it can't within 10 minutes,
-        // reboot: the bootloader then rolls back to the previous image.
+        // A new image is confirmed once it has delivered a report over MQTT.
+        // If it can't within 10 minutes, reboot: the bootloader then rolls
+        // back to the previous image.
         if (delivered && ota_pending_verify()) ota_mark_valid();
-        static uint32_t ota_last_cycle;
-        static bool ota_checked;
-        if (attached && (!ota_checked || cycle - ota_last_cycle >= CONFIG_WS_OTA_CHECK_CYCLES)) {
-            ota_checked = true;
-            ota_last_cycle = cycle;
-            ota_check();                              // reboots on a successful update
-        }
+        ota_maybe_check(attached);
+
+        // The report session may have brought new settings from HA: wait
+        // with those.
+        interval = report_interval(settings_get(), low_batt);
         if (ota_pending_verify() && esp_timer_get_time() - boot_us > 10LL * 60 * 1000000) {
             ESP_LOGE(TAG, "new image never reached the network: rebooting to roll back");
             esp_restart();

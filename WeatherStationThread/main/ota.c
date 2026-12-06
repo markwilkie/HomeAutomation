@@ -132,7 +132,21 @@ static bool download(const char *path, int size, const uint8_t want[32])
     return true;
 }
 
-ota_result_t ota_check(void)
+// a > b for dotted numeric versions ("0.10.0" > "0.9.3"); non-numeric parts compare as 0.
+static bool version_newer(const char *a, const char *b)
+{
+    while (*a || *b) {
+        long x = strtol(a, (char **)&a, 10), y = strtol(b, (char **)&b, 10);
+        if (x != y) return x > y;
+        while (*a && *a != '.') a++;
+        while (*b && *b != '.') b++;
+        if (*a == '.') a++;
+        if (*b == '.') b++;
+    }
+    return false;
+}
+
+ota_result_t ota_check(const char *requested)
 {
     int len;
     int fd = http_get(CONFIG_WS_OTA_MANIFEST_PATH, &len);
@@ -154,6 +168,13 @@ ota_result_t ota_check(void)
         res = OTA_NO_SERVER;
     } else if (strcmp(ver->valuestring, running) == 0) {
         ESP_LOGI(TAG, "up to date (%s)", running);
+    } else if (!version_newer(ver->valuestring, running) &&
+               !(requested && strcmp(requested, ver->valuestring) == 0)) {
+        // Only upgrade on our own; a downgrade has to be asked for by HA.
+        // (Without this, a newer build flashed over USB downgrades itself to
+        // whatever the manifest still offers.)
+        ESP_LOGI(TAG, "manifest offers %s, older than running %s and not requested: ignoring",
+                 ver->valuestring, running);
     } else {
         ESP_LOGI(TAG, "update offered: %s -> %s", running, ver->valuestring);
         if (download(path->valuestring, size->valueint, want)) {

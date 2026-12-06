@@ -84,9 +84,15 @@ config WS_OTA_PORT
 config WS_OTA_MANIFEST_PATH
     string "OTA manifest path"
     default "/firmware/weatherstation/manifest.json"
-config WS_OTA_CHECK_CYCLES
-    int "Check for OTA updates every N reports"
-    default 15
+config WS_OTA_BACKSTOP_H
+    int "OTA backstop: also check the manifest every N hours (and after every Thread join)"
+    default 24
+    help
+        HA triggers updates through the settings message (PLAN.md M4c); this
+        check runs anyway, so a broken MQTT command path can't strand the station.
+config WS_SED_POLL_PERIOD_S
+    int "Thread SED poll period between reports, seconds (default; HA can change it)"
+    default 30
 endmenu
 
 menu "MQTT (M4 Option B1)"
@@ -112,6 +118,9 @@ config WS_MQTT_PASSWORD
 config WS_MQTT_TOPIC
     string "State topic (one JSON object per report, retained)"
     default "weatherstation/state"
+config WS_MQTT_CMD_TOPIC
+    string "Settings topic from HA (retained JSON, PLAN.md M4c)"
+    default "weatherstation/cmd/config"
 endmenu
 
 endmenu

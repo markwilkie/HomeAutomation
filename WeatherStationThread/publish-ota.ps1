@@ -31,4 +31,18 @@ ssh $Host_ "mkdir -p '$Dir'"
 scp $bin.FullName "${Host_}:$Dir/$name"
 scp $tmp "${Host_}:$Dir/manifest.json.new"
 ssh $Host_ "mv '$Dir/manifest.json.new' '$Dir/manifest.json' && ls -l '$Dir'"
-Write-Host "Published $name ($($bin.Length) bytes, sha256 $sha). Stations pick it up at their next OTA check."
+# Trigger (PLAN.md M4c): set HA's "Weather station OTA version" helper; HA's
+# automation puts it in the retained settings message and the station
+# updates at its next report. The HA token stays on wyse (read there, as
+# homeassistant-config/deploy.sh does).
+$set = 'T=$(sed -n "s/^HA_TOKEN=//p" /mnt/data/appdata/homeassistant/.env); ' +
+       'curl -sf -o /dev/null -w "HA helper set (HTTP %{http_code})\n" -X POST -H "Authorization: Bearer $T" ' +
+       '-H "Content-Type: application/json" -d ''{"entity_id":"input_text.weather_station_ota_version","value":"' + $ver + '"}'' ' +
+       'http://localhost:8123/api/services/input_text/set_value'
+# Sent base64-encoded: Windows PowerShell 5.1 mangles quotes in native
+# arguments and prefixes piped stdin with a BOM (which once made bash echo
+# the token line). Base64 has neither problem.
+$b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($set))
+ssh $Host_ "echo $b64 | base64 -d | bash"
+if ($LASTEXITCODE -ne 0) { Write-Warning "Couldn't set the HA helper; the station still finds the image at its next backstop check (after a Thread join, or daily)." }
+Write-Host "Published $name ($($bin.Length) bytes, sha256 $sha). The station installs it at its next report."

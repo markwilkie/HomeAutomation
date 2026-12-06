@@ -5,11 +5,13 @@
 // AF_INET6 socket straight to the IPv6 literal in CONFIG_WS_MQTT_HOST -- the
 // path M4a proved on 2026-12-06. No name lookup anywhere.
 //
-// Each report: connect -> publish (QoS 1, retained) -> PUBACK -> disconnect.
+// Each report: connect -> publish (QoS 1, retained) -> PUBACK -> subscribe to
+// the retained settings topic (M4c) -> apply it -> disconnect.
 // The TCP session isn't held between reports (it would not survive SED sleep
 // once M5 adds sleep).
 #include <errno.h>
 #include <fcntl.h>
+#include <stdlib.h>
 #include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
@@ -21,6 +23,7 @@
 #include "mqtt_client.h"
 #include "sdkconfig.h"
 #include "mqtt_report.h"
+#include "settings.h"
 
 static const char *TAG = "mqtt";
 
@@ -143,8 +146,20 @@ static esp_transport_handle_t v6_transport_new(void)
 #define BIT_CONNECTED  BIT0
 #define BIT_PUBLISHED  BIT1
 #define BIT_FAILED     BIT2
+#define BIT_SUBSCRIBED BIT3
+#define BIT_CMD        BIT4
 
-typedef struct { EventGroupHandle_t bits; int msg_id; } report_ctx_t;
+// How long to wait for the retained settings message after the SUBACK. The
+// broker sends retained messages right after the SUBACK; if HA has never
+// published one there is nothing to wait for, so keep this short.
+#define CMD_WAIT_MS    1500
+
+typedef struct {
+    EventGroupHandle_t bits;
+    int msg_id, sub_id;
+    char cmd[512];
+    int cmd_len;
+} report_ctx_t;
 
 static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
@@ -156,6 +171,19 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         break;
     case MQTT_EVENT_PUBLISHED:
         if (e->msg_id == r->msg_id) xEventGroupSetBits(r->bits, BIT_PUBLISHED);
+        break;
+    case MQTT_EVENT_SUBSCRIBED:
+        if (e->msg_id == r->sub_id) xEventGroupSetBits(r->bits, BIT_SUBSCRIBED);
+        break;
+    case MQTT_EVENT_DATA:
+        // The settings message is small; take it whole (a fragment of a
+        // larger one is ignored).
+        if (e->current_data_offset == 0 && e->total_data_len == e->data_len &&
+            e->data_len < (int)sizeof r->cmd) {
+            memcpy(r->cmd, e->data, e->data_len);
+            r->cmd_len = e->data_len;
+            xEventGroupSetBits(r->bits, BIT_CMD);
+        }
         break;
     case MQTT_EVENT_ERROR:
         if (e->error_handle->error_type == MQTT_ERROR_TYPE_CONNECTION_REFUSED)
@@ -179,7 +207,10 @@ bool mqtt_report_send(const char *json)
     }
     esp_transport_handle_t t = v6_transport_new();
     if (!t) return false;
-    report_ctx_t r = { .bits = xEventGroupCreate(), .msg_id = -1 };
+    // On the heap: the 512 B settings buffer shouldn't sit on the caller's stack.
+    report_ctx_t *r = calloc(1, sizeof *r);
+    if (!r || !(r->bits = xEventGroupCreate())) { free(r); esp_transport_destroy(t); return false; }
+    r->msg_id = r->sub_id = -1;
     const esp_mqtt_client_config_t cfg = {
         .broker.address = {
             .hostname = CONFIG_WS_MQTT_HOST,
@@ -199,25 +230,45 @@ bool mqtt_report_send(const char *json)
         },
     };
     esp_mqtt_client_handle_t client = esp_mqtt_client_init(&cfg);
-    if (!client) { esp_transport_destroy(t); vEventGroupDelete(r.bits); return false; }
-    esp_mqtt_client_register_event(client, ESP_EVENT_ANY_ID, on_event, &r);
+    if (!client) { esp_transport_destroy(t); vEventGroupDelete(r->bits); free(r); return false; }
+    esp_mqtt_client_register_event(client, ESP_EVENT_ANY_ID, on_event, r);
 
     int64_t t0 = esp_timer_get_time();
     bool ok = false;
     esp_mqtt_client_start(client);
-    EventBits_t b = xEventGroupWaitBits(r.bits, BIT_CONNECTED | BIT_FAILED, pdFALSE, pdFALSE, pdMS_TO_TICKS(30000));
+    EventBits_t b = xEventGroupWaitBits(r->bits, BIT_CONNECTED | BIT_FAILED, pdFALSE, pdFALSE, pdMS_TO_TICKS(30000));
     if (b & BIT_CONNECTED) {
-        xEventGroupClearBits(r.bits, BIT_FAILED);
-        r.msg_id = esp_mqtt_client_publish(client, CONFIG_WS_MQTT_TOPIC, json, 0, 1, 1);
-        if (r.msg_id >= 0) {
-            b = xEventGroupWaitBits(r.bits, BIT_PUBLISHED | BIT_FAILED, pdFALSE, pdFALSE, pdMS_TO_TICKS(20000));
+        xEventGroupClearBits(r->bits, BIT_FAILED);
+        r->msg_id = esp_mqtt_client_publish(client, CONFIG_WS_MQTT_TOPIC, json, 0, 1, 1);
+        if (r->msg_id >= 0) {
+            b = xEventGroupWaitBits(r->bits, BIT_PUBLISHED | BIT_FAILED, pdFALSE, pdFALSE, pdMS_TO_TICKS(20000));
             ok = b & BIT_PUBLISHED;
+        }
+        // Settings from HA (M4c): subscribe, take the retained message.
+        if (ok) {
+            int64_t ts = esp_timer_get_time();
+            r->sub_id = esp_mqtt_client_subscribe(client, CONFIG_WS_MQTT_CMD_TOPIC, 1);
+            EventBits_t sb = r->sub_id >= 0
+                ? xEventGroupWaitBits(r->bits, BIT_SUBSCRIBED | BIT_FAILED, pdFALSE, pdFALSE, pdMS_TO_TICKS(10000)) : 0;
+            if (sb & BIT_SUBSCRIBED) {
+                sb = xEventGroupWaitBits(r->bits, BIT_CMD | BIT_FAILED, pdFALSE, pdFALSE, pdMS_TO_TICKS(CMD_WAIT_MS));
+                int ms = (int)((esp_timer_get_time() - ts) / 1000);
+                if (sb & BIT_CMD) {
+                    ESP_LOGI(TAG, "settings received (%d ms after subscribing)", ms);
+                    settings_apply_json(r->cmd, r->cmd_len);
+                } else {
+                    ESP_LOGW(TAG, "no retained settings on %s within %d ms", CONFIG_WS_MQTT_CMD_TOPIC, ms);
+                }
+            } else {
+                ESP_LOGW(TAG, "subscribe to %s failed", CONFIG_WS_MQTT_CMD_TOPIC);
+            }
         }
         esp_mqtt_client_disconnect(client);
     }
     esp_mqtt_client_stop(client);
     esp_mqtt_client_destroy(client);
-    vEventGroupDelete(r.bits);
+    vEventGroupDelete(r->bits);
+    free(r);
     int ms = (int)((esp_timer_get_time() - t0) / 1000);
     if (ok) ESP_LOGI(TAG, "report published to %s (%d ms)", CONFIG_WS_MQTT_TOPIC, ms);
     else ESP_LOGW(TAG, "report NOT delivered (%s, %d ms)", (b & BIT_CONNECTED) ? "no PUBACK" : "no connection", ms);
