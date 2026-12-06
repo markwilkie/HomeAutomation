@@ -345,7 +345,7 @@ All times PST. Values before each change aren't comparable with values after it.
 - **Hot tub practice (TFP forum consensus, not measured):** TA around 50 (40–60) plus 30–50 ppm borates slows the rise.
 
 ### Model fitted to this tub (fitted, not a guess)
-Wojtowicz's rate law in a full carbonate and borate model at 102 °F (Plummer–Busenberg constants, ionic strength 0.04, outdoor-air CO2 420 ppm). It was fitted separately to three stretches; scripts `co2model.py` / `resid.py` were in the 12-06 session scratchpad and are not in the repo.
+Wojtowicz's rate law in a full carbonate and borate model at 102 °F (Plummer–Busenberg constants, ionic strength 0.04, outdoor-air CO2 420 ppm). It was fitted separately to three stretches; scripts and the run-end data are in `SpaV2/analysis/ph_co2_model/` (see its README).
 
 | Stretch | Borates? | pH | Rate constant k at TA 100, (ppm·day)⁻¹ |
 |---|---|---|---|
