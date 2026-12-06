@@ -644,6 +644,8 @@ before concluding a failure is a routing problem.
   - BME280: no answer. SDA=0 SCL=0 with internal pull-ups off, so the
     Adafruit board's own pull-ups aren't there: board unpowered or not
     connected.
+    Fixed by Mark the same evening: found at 0x77 (chip id 0x60), SDA=SCL=1
+    before the driver; 16.5 C, 1020.8 hPa, 93 %RH.
   - Vane: 560-940 mV drifting, no change with GPIO1 on/off: GPIO2 floating
     (Yellow not reaching it, or the vane not connected).
   - Moisture: moist=1 throughout, GPIO1 on or off. Old readme: the sensor
