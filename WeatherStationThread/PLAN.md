@@ -670,6 +670,14 @@ before concluding a failure is a routing problem.
     67 ms). With a 50 ms lockout some tips counted double (5 tips → 8). With
     a **2 s lockout from the last counted edge**: 5 tips → 5 counts, raw 10.
     Mark: firmware fix, lockout can be huge since tips are very slow.
+  - Charge switch works (2026-12-05, PlusRoc on a supply + battery + USB).
+    First try: FET gate not connected to GPIO7 (h28 read 0.5 V either way);
+    Mark fixed it. Then toggling GPIO7 every 10 s: VCC 5 V with the FET on,
+    4.1 V with it off. Off, VCC sits just under the battery (4.2 V) — some
+    path on the FireBeetle back-feeds VCC weakly from the battery — so the
+    CN3165 can't charge: the cutoff works. USB does not reach VCC (VCC would
+    have stayed ~5 V off). Still to measure: FET Vds while actually charging
+    (battery was full, so ~no current) — M5.
 
 ### M8 — Deploy and retire the old station
 - Run side-by-side with the old station for a few days if possible; compare
