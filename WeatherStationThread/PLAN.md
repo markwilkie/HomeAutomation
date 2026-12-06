@@ -849,6 +849,8 @@ with its `deploy.sh`; the station publishes **no** discovery config
   downloaded into ota_1 in **243 s (≈3.4 KB/s)**, SHA-256 OK, rebooted into
   ota_1, first report delivered 1.75 s after boot, image confirmed. Not yet
   tested: rollback of a bad image (one that never delivers a report).
+- **Wind units: knots (Mark, 2026-12-06).** Firmware reports knots from
+  1.75 m/s per rev/s (3.40 kn); the old `WindRain.h` WINDFACTOR 3.91 was mph.
 
 ## Still open
 
@@ -856,9 +858,5 @@ with its `deploy.sh`; the station publishes **no** discovery config
   the relay's reply (B2). Built instead: the station polls a manifest on the
   dashboard's nginx, which works whatever M4a picks. Keep that, or move the
   trigger to MQTT once B1 exists?
-- **Wind units:** old `WindRain.h` says WINDFACTOR 3.91 = mph ("1.75 m/s per
-  revolution, 3.9mph"), but the old readme says wind_speed is in knots. The
-  new firmware reports knots from 1.75 m/s per rev/s (3.40 kn). Confirm
-  knots.
 
 New questions go here — ask Mark, don't guess.
