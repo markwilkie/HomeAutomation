@@ -577,7 +577,7 @@ before concluding a failure is a routing problem.
   j11) lie flat over Kapton tape on that rail (as built, Mark 2026-11-28):
   resistor coatings aren't rated insulation and the bare leads pass close
   to the rail. The harness comes in from underneath and lands straight in the
-  FireBeetle strips (six of them under the FireBeetle, soldered with it
+  FireBeetle strips (five of them under the FireBeetle, soldered with it
   unplugged), so only the charge gate (GPIO7) needs a jumper under the
   FireBeetle; the PlusRoc yellow goes straight into the VCC strip (j5).
 - **Rewire list** (old FireBeetle ESP32 DFR0478 → FireBeetle 2 C6). Colors
@@ -597,7 +597,7 @@ before concluding a failure is a routing problem.
   | Vane Yellow (signal) | 36 | 2 | |
   | Vane Blue (3.3 V, confirmed Mark 2026-11-27) | 3V3 | 1 (`PIN_VANE_PWR`) | Add an external pull-down (100K) |
   | Moisture White | 13 | 18 | 1M pull-down stays |
-  | Moisture power | 3V3 | 1 (`PIN_VANE_PWR`) | Mark, 2026-11-28: switch it with the vane so the traces carry voltage only while sampling (DC on wet traces corrodes them; ~3 µA through the 1M when wet, so power isn't the reason) |
+  | Moisture power | 3V3 | 1 (`PIN_VANE_PWR`) | No wire of its own: spliced to the vane Blue in the harness, so it already switches with the vane (bench test, Mark 2026-12-05; this is the old readme's "+ splice"). Nothing lands in d13 |
   | Sensor box Black (MUX EN) | 27 | 21 | Add 100K pull-up to 3V3 (none in the old wiring) |
   | Sensor box White (SEL0) / Yellow (SEL1) | 2 / 5 | 22 / 23 | White is on header label D9 = GPIO2 = old `MUX_SEL_0` (Mark, 2026-11-27); so Yellow is D8 = GPIO5 = SEL1 |
   | Sensor box Blue (MUX out) | 34 | 3 | |
@@ -652,6 +652,9 @@ before concluding a failure is a routing problem.
     has only Black (signal, 1M pull-down) and White, its top end on a
     "splice" in the vane cable — so its power shares another wire. Not yet
     proven which; check after the vane is fixed.
+    Later that evening Mark fixed the vane wiring; vane and moisture both
+    work. The moisture sensor is spliced to the vane Blue (GPIO1), so it is
+    switched as planned; Mark: leave it that way.
 
 ### M8 — Deploy and retire the old station
 - Run side-by-side with the old station for a few days if possible; compare
@@ -720,6 +723,4 @@ before concluding a failure is a routing problem.
 
 ## Still open
 
-- Moisture sensor power: Mark suspects it is on always-on 3V3 in the harness,
-  not a separate wire for GPIO1 (2026-12-05). Bench test step 7 settles it.
-  If always on: leave it (d13 empty) or rewire at the sensor end — Mark's call.
+None. New questions go here — ask Mark, don't guess.
