@@ -2,11 +2,10 @@
 // run the cold-charge cutoff, build the report, hand it to the transport,
 // and check for OTA updates.
 //
-// Status 2026-12-05: everything except the transport. PLAN.md M4a (the
-// reachability test) decides direct MQTT (B1) or a UDP relay (B2), and the
-// project rules forbid transport code before it runs -- so report_send()
-// prints the JSON to the console for now. Sleep (M5) and LP-core counting
-// (M3) come later; the loop just waits between reports.
+// Transport: direct MQTT (PLAN.md M4 Option B1, picked by the M4a result
+// 2026-12-06), main/mqtt_report.c. The JSON is also printed to the console.
+// Sleep (M5) and LP-core counting (M3) come later; the loop just waits
+// between reports.
 #include <inttypes.h>
 #include <math.h>
 #include <stdio.h>
@@ -20,6 +19,7 @@
 #include "sdkconfig.h"
 #include "board.h"
 #include "charge.h"
+#include "mqtt_report.h"
 #include "ota.h"
 #include "reach_test.h"
 #include "pulses.h"
@@ -60,10 +60,10 @@ static const char *reset_reason(void)
 
 static double r2(double v) { return isfinite(v) ? round(v * 100) / 100 : 0; }
 
-static void report_send(const char *json)
+static bool report_send(const char *json, bool attached)
 {
-    // TODO(M4): direct MQTT (B1) or UDP relay (B2), whichever M4a proves.
     printf("REPORT %s\n", json);
+    return attached && mqtt_report_send(json);
 }
 
 void station_run(void)
@@ -137,7 +137,7 @@ void station_run(void)
             cJSON_AddNumberToObject(j, "parent_rssi", rssi);
         }
         char *json = cJSON_PrintUnformatted(j);
-        report_send(json);
+        bool delivered = report_send(json, attached);
         cJSON_free(json);
         cJSON_Delete(j);
 
@@ -149,16 +149,15 @@ void station_run(void)
 #endif
         // OTA: check right after the first attach and then every
         // CONFIG_WS_OTA_CHECK_CYCLES reports. A new image is confirmed once it
-        // has joined Thread and reached the server (stand-in for "delivered one
-        // report" until M4 exists). If it can't within 10 minutes, reboot: the
-        // bootloader then rolls back to the previous image.
+        // has delivered a report over MQTT. If it can't within 10 minutes,
+        // reboot: the bootloader then rolls back to the previous image.
+        if (delivered && ota_pending_verify()) ota_mark_valid();
         static uint32_t ota_last_cycle;
         static bool ota_checked;
-        if (attached && (!ota_checked || ota_pending_verify() || cycle - ota_last_cycle >= CONFIG_WS_OTA_CHECK_CYCLES)) {
+        if (attached && (!ota_checked || cycle - ota_last_cycle >= CONFIG_WS_OTA_CHECK_CYCLES)) {
             ota_checked = true;
             ota_last_cycle = cycle;
-            ota_result_t r = ota_check();             // reboots on a successful update
-            if (r != OTA_NO_SERVER) ota_mark_valid();
+            ota_check();                              // reboots on a successful update
         }
         if (ota_pending_verify() && esp_timer_get_time() - boot_us > 10LL * 60 * 1000000) {
             ESP_LOGE(TAG, "new image never reached the network: rebooting to roll back");

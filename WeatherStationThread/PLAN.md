@@ -570,6 +570,22 @@ Picking the transport from the result:
   slow).
 - Device publishes its own HA discovery config. No new service on wyse.
 
+**Status 2026-12-06 (station 0.3.0):** `main/mqtt_report.c` does the
+custom transport (raw `AF_INET6` socket to `CONFIG_WS_MQTT_HOST`, wyse's OMR
+address) under esp-mqtt, `disable_auto_reconnect`, and per report:
+connect → publish `weatherstation/state` (QoS 1, retained) → PUBACK →
+disconnect. A new OTA image is confirmed once it has delivered a report.
+Credentials: mosquitto user `weatherstation`, added by
+`setup-mosquitto.sh --users-only` (password generated on wyse into
+mosquitto's `config/users.env`, copied into the gitignored
+`sdkconfig.defaults.secrets`). **Measured 2026-12-06** (FireBeetle on USB,
+bench, parent RSSI ≈ −43): reports arrive on wyse every 120 s; one
+connect → publish → PUBACK → disconnect takes **794 ms** (radio always on,
+no SED polling yet). Image with esp-mqtt: 0xCC210 = 836 KB, 43 % of a slot.
+Not done yet: HA discovery, the retained
+`weatherstation/cmd/#` topics (interval, OTA), and keeping wind/rain counts
+when a report isn't delivered (they're dropped today).
+
 ### M4 Option B2 — UDP relay (fallback if only UDP works)
 - **Device:** each report cycle, send one JSON datagram (raw lwIP socket,
   IPv6 literal from M4a), wait briefly for the relay's reply, retry up to N

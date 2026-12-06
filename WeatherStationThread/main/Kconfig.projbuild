@@ -36,9 +36,9 @@ config WS_THREAD_DATASET
 
 config WS_REACH_AT_BOOT
     bool "Station: run the M4a reachability probes once after joining Thread"
-    default y
+    default n
     help
-        Turn off once M4a has picked the transport.
+        Was on until M4a picked the transport (2026-12-06, PLAN.md M4a).
 
 config WS_REACH_ADDRS
     string "Reachability test: wyse IPv6 addresses to try, comma separated"
@@ -87,6 +87,31 @@ config WS_OTA_MANIFEST_PATH
 config WS_OTA_CHECK_CYCLES
     int "Check for OTA updates every N reports"
     default 15
+endmenu
+
+menu "MQTT (M4 Option B1)"
+config WS_MQTT_HOST
+    string "Broker (mosquitto on wyse) as an IPv6 literal -- never a hostname"
+    default "fde9:1db9:683f:1:f4f1:dd5b:9a71:81aa"
+    help
+        wyse's OMR address, proven from the mesh by M4a on 2026-12-06.
+config WS_MQTT_PORT
+    int "Broker port"
+    default 1883
+config WS_MQTT_USER
+    string "Broker user (also the client id)"
+    default "weatherstation"
+    help
+        Dedicated device user, created by Wyse5070DebSetup/setup-mosquitto.sh.
+config WS_MQTT_PASSWORD
+    string "Broker password"
+    default ""
+    help
+        Secret: set it in sdkconfig.defaults.secrets (gitignored). It's in
+        config/users.env of mosquitto's appdata on wyse.
+config WS_MQTT_TOPIC
+    string "State topic (one JSON object per report, retained)"
+    default "weatherstation/state"
 endmenu
 
 endmenu
