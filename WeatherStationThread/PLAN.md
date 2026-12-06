@@ -670,14 +670,20 @@ before concluding a failure is a routing problem.
     67 ms). With a 50 ms lockout some tips counted double (5 tips → 8). With
     a **2 s lockout from the last counted edge**: 5 tips → 5 counts, raw 10.
     Mark: firmware fix, lockout can be huge since tips are very slow.
-  - Charge switch works (2026-12-05, PlusRoc on a supply + battery + USB).
+  - Charge switch (2026-12-05, PlusRoc on a supply + battery + USB).
     First try: FET gate not connected to GPIO7 (h28 read 0.5 V either way);
     Mark fixed it. Then toggling GPIO7 every 10 s: VCC 5 V with the FET on,
-    4.1 V with it off. Off, VCC sits just under the battery (4.2 V) — some
-    path on the FireBeetle back-feeds VCC weakly from the battery — so the
-    CN3165 can't charge: the cutoff works. USB does not reach VCC (VCC would
-    have stayed ~5 V off). Still to measure: FET Vds while actually charging
-    (battery was full, so ~no current) — M5.
+    4.1 V with it off — so the FET does switch the PlusRoc. But with the
+    battery unplugged and the FET off, the battery sense still read 4.216 V:
+    **USB feeds the charger** through an on-board diode (the 4.1 V on VCC is
+    most likely USB minus that diode, not battery back-feed). So with USB
+    attached, charging never stops; not yet shown that it stops without USB.
+    Test: USB out, PlusRoc + battery in, RST (no host → 10 s auto toggle,
+    LED = switch), meter VCC: ~5 V on, ≤ battery off.
+    Still to measure: FET Vds while actually charging — M5.
+  - Battery sense: 4.204–4.232 V (x2, uncalibrated) with a full battery, and
+    4.216 V with the battery unplugged (charger output on USB). Compare
+    with a meter on the battery connector to calibrate (M7).
 
 ### M8 — Deploy and retire the old station
 - Run side-by-side with the old station for a few days if possible; compare
