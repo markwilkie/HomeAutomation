@@ -1,0 +1,177 @@
+// Station main loop: read sensors and pulse counts every report interval,
+// run the cold-charge cutoff, build the report, hand it to the transport,
+// and check for OTA updates.
+//
+// Status 2026-12-05: everything except the transport. PLAN.md M4a (the
+// reachability test) decides direct MQTT (B1) or a UDP relay (B2), and the
+// project rules forbid transport code before it runs -- so report_send()
+// prints the JSON to the console for now. Sleep (M5) and LP-core counting
+// (M3) come later; the loop just waits between reports.
+#include <inttypes.h>
+#include <math.h>
+#include <stdio.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "cJSON.h"
+#include "esp_app_desc.h"
+#include "esp_log.h"
+#include "esp_system.h"
+#include "esp_timer.h"
+#include "sdkconfig.h"
+#include "board.h"
+#include "charge.h"
+#include "ota.h"
+#include "reach_test.h"
+#include "pulses.h"
+#include "sensors.h"
+#include "status_led.h"
+#include "thread_net.h"
+#include "station.h"
+
+static const char *TAG = "station";
+
+// Anemometer: 20 pulses per revolution, 1.75 m/s per rev/s (old WindRain.h:
+// "1.75 m/s per revolution, 3.9mph, or 20 pulses"). 1.75 m/s = 3.4017 kn.
+#define PULSES_PER_REV   20.0f
+#define KN_PER_REV_S     3.4017f
+// Gust from the shortest pulse gap: PLAN.md M3 keeps the old GUSTFACTOR .225
+// as a starting value (retune against the old station in M8); old limits:
+#define GUST_FACTOR      0.225f
+#define LOW_WIND_KN      2.0f
+#define GUST_LIMIT       7.0f
+// Rain: one count per tip (2 s lockout), 0.0204 in per tip (PLAN.md M3).
+#define RAIN_IN_PER_TIP  0.0204f
+
+static const char *reset_reason(void)
+{
+    switch (esp_reset_reason()) {
+    case ESP_RST_POWERON:   return "power-on";
+    case ESP_RST_SW:        return "software";
+    case ESP_RST_PANIC:     return "panic";
+    case ESP_RST_INT_WDT:   return "interrupt watchdog";
+    case ESP_RST_TASK_WDT:  return "task watchdog";
+    case ESP_RST_WDT:       return "other watchdog";
+    case ESP_RST_DEEPSLEEP: return "deep-sleep wake";
+    case ESP_RST_BROWNOUT:  return "brownout";
+    case ESP_RST_USB:       return "USB";
+    default:                return "other";
+    }
+}
+
+static double r2(double v) { return isfinite(v) ? round(v * 100) / 100 : 0; }
+
+static void report_send(const char *json)
+{
+    // TODO(M4): direct MQTT (B1) or UDP relay (B2), whichever M4a proves.
+    printf("REPORT %s\n", json);
+}
+
+void station_run(void)
+{
+    ESP_LOGI(TAG, "station %s, reset: %s%s", esp_app_get_description()->version, reset_reason(),
+             ota_pending_verify() ? ", NEW OTA IMAGE (unconfirmed)" : "");
+    charge_init();
+    sensors_init();
+    pulses_init();
+    thread_net_start();
+
+    bool low_batt = false;
+    uint32_t cycle = 0;
+    int64_t boot_us = esp_timer_get_time();
+    for (;; cycle++) {
+        status_led_set(true);
+        sensor_data_t s;
+        sensors_read(&s);
+        pulse_counts_t pc;
+        pulses_take(&pc);
+        charge_update(s.bme_ok, s.temp_c);
+
+        float secs = pc.elapsed_ms / 1000.0f;
+        float wind = secs > 0 ? pc.wind_pulses / PULSES_PER_REV / secs * KN_PER_REV_S : 0;
+        float gust = pc.wind_shortest_us ? (1e6f / pc.wind_shortest_us) / PULSES_PER_REV * GUST_FACTOR * KN_PER_REV_S : 0;
+        // Old WindRainHandler: a gust far above the mean (or with no wind) is a glitch.
+        if (gust > wind * GUST_LIMIT || (wind < LOW_WIND_KN && gust > wind * GUST_LIMIT)) gust = wind;
+
+        // Low-battery mode (Decision 10): stretch the interval below 3.55 V,
+        // back to normal 0.1 V higher.
+        if (s.battery_v > 0) {
+            if (!low_batt && s.battery_v < CONFIG_WS_LOW_BATT_MV / 1000.0f) low_batt = true;
+            else if (low_batt && s.battery_v > (CONFIG_WS_LOW_BATT_MV + 100) / 1000.0f) low_batt = false;
+        }
+        int interval = low_batt ? CONFIG_WS_LOW_BATT_INTERVAL_S : CONFIG_WS_REPORT_INTERVAL_S;
+
+        uint16_t rloc = 0; int8_t rssi = 0;
+        bool attached = thread_net_info(&rloc, &rssi);
+
+        cJSON *j = cJSON_CreateObject();
+        if (s.bme_ok) {
+            cJSON_AddNumberToObject(j, "temperature", r2(s.temp_c));
+            cJSON_AddNumberToObject(j, "humidity", r2(s.humidity_pct));
+            cJSON_AddNumberToObject(j, "pressure", r2(s.pressure_hpa));
+            cJSON_AddNumberToObject(j, "dew_point", r2(s.dew_point_c));
+            cJSON_AddNumberToObject(j, "heat_index", r2(s.heat_index_c));
+        }
+        cJSON_AddNumberToObject(j, "wind_speed", r2(wind));
+        cJSON_AddNumberToObject(j, "wind_gust", r2(gust));
+        cJSON_AddNumberToObject(j, "wind_direction", s.wind_dir_deg);
+        cJSON_AddStringToObject(j, "wind_direction_label", s.wind_dir_label);
+        cJSON_AddNumberToObject(j, "vane_mv", s.vane_mv);
+        cJSON_AddNumberToObject(j, "rain", r2(pc.rain_tips * RAIN_IN_PER_TIP));
+        cJSON_AddNumberToObject(j, "rain_tips", pc.rain_tips);
+        cJSON_AddStringToObject(j, "moisture", s.wet ? "wet" : "dry");
+        cJSON_AddNumberToObject(j, "ldr", round(s.lux));
+        cJSON_AddNumberToObject(j, "uv", r2(s.uv_index_max));
+        cJSON_AddNumberToObject(j, "uv1", r2(s.uv_index[0]));
+        cJSON_AddNumberToObject(j, "uv2", r2(s.uv_index[1]));
+        cJSON_AddNumberToObject(j, "uv3", r2(s.uv_index[2]));
+        cJSON_AddNumberToObject(j, "battery", r2(s.battery_v));
+        cJSON_AddBoolToObject(j, "charging_enabled", charge_enabled());
+        cJSON_AddBoolToObject(j, "low_battery_mode", low_batt);
+        cJSON_AddNumberToObject(j, "interval", interval);
+        cJSON_AddStringToObject(j, "firmware_version", esp_app_get_description()->version);
+        cJSON_AddStringToObject(j, "reset_reason", reset_reason());
+        cJSON_AddNumberToObject(j, "uptime", (double)((esp_timer_get_time() - boot_us) / 1000000));
+        if (attached) {
+            char r[8]; snprintf(r, sizeof r, "0x%04x", rloc);
+            cJSON_AddStringToObject(j, "rloc16", r);
+            cJSON_AddNumberToObject(j, "parent_rssi", rssi);
+        }
+        char *json = cJSON_PrintUnformatted(j);
+        report_send(json);
+        cJSON_free(json);
+        cJSON_Delete(j);
+
+#if CONFIG_WS_REACH_AT_BOOT
+        // M4a: until the transport is chosen, probe wyse once after joining
+        // so one flash answers the reachability question too.
+        static bool probed;
+        if (attached && !probed) { probed = true; vTaskDelay(pdMS_TO_TICKS(5000)); reach_probe_all(); }
+#endif
+        // OTA: check right after the first attach and then every
+        // CONFIG_WS_OTA_CHECK_CYCLES reports. A new image is confirmed once it
+        // has joined Thread and reached the server (stand-in for "delivered one
+        // report" until M4 exists). If it can't within 10 minutes, reboot: the
+        // bootloader then rolls back to the previous image.
+        static uint32_t ota_last_cycle;
+        static bool ota_checked;
+        if (attached && (!ota_checked || ota_pending_verify() || cycle - ota_last_cycle >= CONFIG_WS_OTA_CHECK_CYCLES)) {
+            ota_checked = true;
+            ota_last_cycle = cycle;
+            ota_result_t r = ota_check();             // reboots on a successful update
+            if (r != OTA_NO_SERVER) ota_mark_valid();
+        }
+        if (ota_pending_verify() && esp_timer_get_time() - boot_us > 10LL * 60 * 1000000) {
+            ESP_LOGE(TAG, "new image never reached the network: rebooting to roll back");
+            esp_restart();
+        }
+
+        status_led_set(false);
+        // Wait for the next report. Not attached yet: retry sooner, so the
+        // first report and OTA check don't wait a whole interval.
+        int wait_s = attached ? interval : 15;
+        for (int i = 0; i < wait_s; i++) {
+            vTaskDelay(pdMS_TO_TICKS(1000));
+            if (!attached && thread_net_info(&rloc, &rssi)) break;
+        }
+    }
+}

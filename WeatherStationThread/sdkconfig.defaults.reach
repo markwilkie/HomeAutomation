@@ -1,7 +1,2 @@
 # Layered on top by build.ps1 -Reach: M4a transport reachability test (main/reach_test.c).
 CONFIG_WS_REACH_TEST=y
-# wyse, as seen from the Thread mesh (read 2026-12-05 with `ip -6 addr` on wyse and
-# `ot-ctl netdata show` in otbr): 1. its mesh-local EID on wpan0, 2. its address on the
-# mesh's routable (OMR) prefix fde9:1db9:683f:1::/64, 3. 192.168.15.30 through NAT64
-# (prefix fde9:1db9:683f:2::/96 from netdata; c0a8:0f1e = 192.168.15.30).
-CONFIG_WS_REACH_ADDRS="fd1f:fc7c:a447:8dcd:2cbb:d195:a14c:25ef,fde9:1db9:683f:1:f4f1:dd5b:9a71:81aa,fde9:1db9:683f:2::c0a8:f1e"

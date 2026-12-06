@@ -1,6 +1,6 @@
-// Weather station (Thread rewrite) -- M1 scaffold: boot banner, then blink the
-// status LED and log a heartbeat. PLAN.md milestones add the sensors (M2),
-// LP-core pulse counting (M3), Thread transport (M4), sleep (M5) and OTA (M6).
+// Weather station (Thread rewrite): boot banner, then one of three firmwares
+// picked at build time (build.ps1): the station (default, station.c), the
+// wiring bench test (-Bench) or the M4a reachability test (-Reach).
 #include <inttypes.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -17,6 +17,7 @@
 #if CONFIG_WS_REACH_TEST
 #include "reach_test.h"
 #endif
+#include "station.h"
 
 static const char *TAG = "ws";
 
@@ -53,13 +54,5 @@ void app_main(void)
 #if CONFIG_WS_REACH_TEST
     reach_test_run();
 #endif
-    for (uint32_t n = 0;; n++) {
-        status_led_set(true);
-        vTaskDelay(pdMS_TO_TICKS(100));
-        status_led_set(false);
-        vTaskDelay(pdMS_TO_TICKS(900));
-        if (n % 10 == 0) {
-            ESP_LOGI(TAG, "alive, uptime %" PRId64 " s", esp_timer_get_time() / 1000000);
-        }
-    }
+    station_run();
 }

@@ -133,3 +133,15 @@ void thread_net_log_status(void)
     }
     esp_openthread_lock_release();
 }
+
+bool thread_net_info(uint16_t *rloc16, int8_t *parent_rssi)
+{
+    esp_openthread_lock_acquire(portMAX_DELAY);
+    otInstance *ot = esp_openthread_get_instance();
+    otDeviceRole r = otThreadGetDeviceRole(ot);
+    *rloc16 = otThreadGetRloc16(ot);
+    *parent_rssi = 0;
+    otThreadGetParentAverageRssi(ot, parent_rssi);
+    esp_openthread_lock_release();
+    return r == OT_DEVICE_ROLE_CHILD || r == OT_DEVICE_ROLE_ROUTER || r == OT_DEVICE_ROLE_LEADER;
+}

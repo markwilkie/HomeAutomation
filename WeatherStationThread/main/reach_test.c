@@ -138,6 +138,21 @@ static bool test_http(const char *addr)
     return ok;
 }
 
+void reach_probe_all(void)
+{
+    thread_net_log_status();
+    char list[sizeof CONFIG_WS_REACH_ADDRS];
+    strcpy(list, CONFIG_WS_REACH_ADDRS);
+    int i = 0;
+    for (char *save, *a = strtok_r(list, ",", &save); a; a = strtok_r(NULL, ",", &save), i++) {
+        while (*a == ' ') a++;
+        ESP_LOGI(TAG, "target %d: %s", i + 1, a);
+        bool m = test_mqtt(a), u = test_udp(a), h = test_http(a);
+        ESP_LOGI(TAG, "RESULT target %d %s: MQTT %s, UDP %s, HTTP %s", i + 1, a,
+                 m ? "ok" : "FAIL", u ? "ok" : "FAIL", h ? "ok" : "FAIL");
+    }
+}
+
 void reach_test_run(void)
 {
     ESP_LOGI(TAG, "M4a reachability test");
@@ -150,17 +165,8 @@ void reach_test_run(void)
     ESP_LOGI(TAG, "attached");
     vTaskDelay(pdMS_TO_TICKS(5000));     // let SLAAC (OMR address) and routes settle
     for (int round = 1;; round++) {
-        thread_net_log_status();
-        char list[sizeof CONFIG_WS_REACH_ADDRS];
-        strcpy(list, CONFIG_WS_REACH_ADDRS);
-        int i = 0;
-        for (char *save, *a = strtok_r(list, ",", &save); a; a = strtok_r(NULL, ",", &save), i++) {
-            while (*a == ' ') a++;
-            ESP_LOGI(TAG, "round %d, target %d: %s", round, i + 1, a);
-            bool m = test_mqtt(a), u = test_udp(a), h = test_http(a);
-            ESP_LOGI(TAG, "RESULT target %d %s: MQTT %s, UDP %s, HTTP %s", i + 1, a,
-                     m ? "ok" : "FAIL", u ? "ok" : "FAIL", h ? "ok" : "FAIL");
-        }
+        ESP_LOGI(TAG, "round %d", round);
+        reach_probe_all();
         for (int s = 0; s < 60; s++) {   // LED blink = alive between rounds
             status_led_set(s % 2 == 0 && s < 2);
             vTaskDelay(pdMS_TO_TICKS(1000));

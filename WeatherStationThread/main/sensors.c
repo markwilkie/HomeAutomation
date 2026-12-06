@@ -1,0 +1,194 @@
+// Station sensors, see sensors.h. Wiring checked on the FireBeetle bench
+// 2026-12-05 (PLAN.md M7 "Bench test").
+#include <math.h>
+#include <string.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "driver/gpio.h"
+#include "driver/i2c_master.h"
+#include "esp_adc/adc_cali.h"
+#include "esp_adc/adc_cali_scheme.h"
+#include "esp_adc/adc_oneshot.h"
+#include "esp_log.h"
+#include "sdkconfig.h"
+#include "board.h"
+#include "bme280.h"
+#include "sensors.h"
+
+static const char *TAG = "sensors";
+static i2c_master_bus_handle_t s_bus;
+static adc_oneshot_unit_handle_t s_adc;
+static adc_cali_handle_t s_cali[3];
+static const adc_channel_t ADC_CHS[3] = { ADC_CH_WIND_DIR, ADC_CH_MUX, ADC_CH_BATTERY };
+enum { A_VANE, A_MUX, A_BAT };
+
+// Power-control outputs. Each has an external resistor that holds it "off"
+// if the pin floats (GPIO1 100K down, GPIO21 100K up); hold them through sleep.
+static void out_set(gpio_num_t pin, int level)
+{
+    gpio_hold_dis(pin);
+    gpio_set_level(pin, level);
+    gpio_hold_en(pin);
+}
+
+void sensors_init(void)
+{
+    gpio_set_level(PIN_VANE_PWR, 0);
+    gpio_set_level(PIN_MUX_EN, 1);                  // active low: 1 = UV/LDR off
+    gpio_config_t out = {
+        .pin_bit_mask = BIT64(PIN_VANE_PWR) | BIT64(PIN_MUX_EN) | BIT64(PIN_MUX_SEL0) | BIT64(PIN_MUX_SEL1),
+        .mode = GPIO_MODE_OUTPUT,
+    };
+    ESP_ERROR_CHECK(gpio_config(&out));
+    out_set(PIN_VANE_PWR, 0);
+    out_set(PIN_MUX_EN, 1);
+    gpio_config_t in = { .pin_bit_mask = BIT64(PIN_MOISTURE), .mode = GPIO_MODE_INPUT };  // 1M pull-down on board
+    ESP_ERROR_CHECK(gpio_config(&in));
+
+    adc_oneshot_unit_init_cfg_t u = { .unit_id = ADC_UNIT_1 };
+    ESP_ERROR_CHECK(adc_oneshot_new_unit(&u, &s_adc));
+    adc_oneshot_chan_cfg_t c = { .atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_DEFAULT };
+    for (int i = 0; i < 3; i++) {
+        ESP_ERROR_CHECK(adc_oneshot_config_channel(s_adc, ADC_CHS[i], &c));
+        adc_cali_curve_fitting_config_t cc = { .unit_id = ADC_UNIT_1, .chan = ADC_CHS[i],
+                                               .atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_DEFAULT };
+        if (adc_cali_create_scheme_curve_fitting(&cc, &s_cali[i]) != ESP_OK) s_cali[i] = NULL;
+    }
+
+    i2c_master_bus_config_t b = {
+        .i2c_port = -1, .sda_io_num = PIN_I2C_SDA, .scl_io_num = PIN_I2C_SCL,
+        .clk_source = I2C_CLK_SRC_DEFAULT, .glitch_ignore_cnt = 7,
+        .flags.enable_internal_pullup = true,
+    };
+    ESP_ERROR_CHECK(i2c_new_master_bus(&b, &s_bus));
+    bme280_init(s_bus);
+}
+
+// Average of 16 reads in mV. The old code also rejected noisy sets
+// (ADCHandler::readADC); PLAN.md M2 says port that only if the C6 is noisy.
+static int adc_mv(int i)
+{
+    int sum = 0;
+    for (int n = 0; n < 16; n++) {
+        int raw = 0, mv = 0;
+        adc_oneshot_read(s_adc, ADC_CHS[i], &raw);
+        if (s_cali[i] && adc_cali_raw_to_voltage(s_cali[i], raw, &mv) == ESP_OK) sum += mv;
+        else sum += raw * 3300 / 4095;
+    }
+    return sum / 16;
+}
+
+// Old ADCHandler::getUVIndex: GUVA-S12SD, 0.1-2.8 V -> 0-11, times 1.61.
+static float uv_index(int mv)
+{
+    float idx = ((mv / 1000.0f) - 0.1f) * 11.0f / 2.7f * 1.61f;
+    return idx < 0 ? 0 : idx;
+}
+
+// Old ADCHandler::getIllum: LDR on top, 10K below, lux = 12.5e6 * R^-1.405.
+static float ldr_lux(int mv)
+{
+    const float vref = 3300.0f;
+    if (mv <= 0) return 0;
+    if (mv >= vref) return 100000;
+    float r = (vref - mv) / mv * 10000.0f;
+    float lux = 12500000.0f * powf(r, -1.405f);
+    return lux > 100000 ? 100000 : lux;
+}
+
+// Old WindRainHandler::calcWindDirection thresholds, converted from the old
+// ESP32's raw counts to mV (x 3300/4095). The C6 ADC differs, so these are a
+// starting point only: recalibrate on the roof with the vane_mv field (M2).
+static int vane_degrees(int mv)
+{
+    static const struct { int upto_mv, deg; } T[] = {
+        { 10, 0 }, { 266, 45 }, { 649, 90 }, { 1076, 135 }, { 1507, 180 },
+        { 1854, 225 }, { 2444, 270 }, { 3015, 315 },
+    };
+    for (size_t i = 0; i < sizeof T / sizeof T[0]; i++)
+        if (mv <= T[i].upto_mv) return T[i].deg;
+    return 0;
+}
+
+static const char *dir_label(int deg)
+{
+    static const char *L[] = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
+    return L[((deg + 22) % 360) / 45];
+}
+
+// Magnus formula, b = 17.62, c = 243.12 (what the old BME280 library's
+// EnvironmentCalculations::DewPoint uses).
+static float dew_point(float t, float rh)
+{
+    if (rh <= 0) return NAN;
+    float g = logf(rh / 100.0f) + 17.62f * t / (243.12f + t);
+    return 243.12f * g / (17.62f - g);
+}
+
+// NOAA heat index (Rothfusz regression with the NWS adjustments), in C.
+static float heat_index(float t, float rh)
+{
+    float f = t * 9 / 5 + 32;
+    float hi = 0.5f * (f + 61.0f + (f - 68.0f) * 1.2f + rh * 0.094f);
+    if ((hi + f) / 2 >= 80) {
+        hi = -42.379f + 2.04901523f * f + 10.14333127f * rh - 0.22475541f * f * rh - 0.00683783f * f * f
+             - 0.05481717f * rh * rh + 0.00122874f * f * f * rh + 0.00085282f * f * rh * rh
+             - 0.00000199f * f * f * rh * rh;
+        if (rh < 13 && f >= 80 && f <= 112) hi -= (13 - rh) / 4 * sqrtf((17 - fabsf(f - 95)) / 17);
+        else if (rh > 85 && f >= 80 && f <= 87) hi += (rh - 85) / 10 * (87 - f) / 5;
+    }
+    return (hi - 32) * 5 / 9;
+}
+
+void sensors_read(sensor_data_t *d)
+{
+    memset(d, 0, sizeof *d);
+
+    int32_t t; uint32_t p, h;
+    if (!bme280_present()) bme280_init(s_bus);
+    d->bme_ok = bme280_read(&t, &p, &h);
+    if (d->bme_ok) {
+        d->temp_c = t / 100.0f;
+        d->pressure_hpa = p / 100.0f;
+        d->humidity_pct = h / 1000.0f;
+        d->dew_point_c = dew_point(d->temp_c, d->humidity_pct);
+        d->heat_index_c = heat_index(d->temp_c, d->humidity_pct);
+    }
+
+    // Vane and moisture share GPIO1's switched power: on only for the read,
+    // so the moisture traces don't corrode under DC (PLAN.md M2).
+    out_set(PIN_VANE_PWR, 1);
+    vTaskDelay(pdMS_TO_TICKS(5));
+    d->vane_mv = adc_mv(A_VANE);
+    d->wet = gpio_get_level(PIN_MOISTURE);
+    out_set(PIN_VANE_PWR, 0);
+    int deg = (vane_degrees(d->vane_mv) + CONFIG_WS_WIND_DIR_OFFSET) % 360;
+    d->wind_dir_deg = deg < 0 ? deg + 360 : deg;
+    d->wind_dir_label = dir_label(d->wind_dir_deg);
+
+    // Mux: EN low powers the UV/LDR sensors (PNP). Channel = SEL1:SEL0; the
+    // old code's order: 3 (both high) = LDR, 0 = UV1, 2 = UV2, 1 = UV3.
+    // 100 ms settle per channel, as the old code did.
+    out_set(PIN_MUX_EN, 0);
+    static const int UV_CH[3] = { 0, 2, 1 };
+    for (int i = 0; i < 4; i++) {
+        int ch = i < 3 ? UV_CH[i] : 3;
+        gpio_set_level(PIN_MUX_SEL0, ch & 1);
+        gpio_set_level(PIN_MUX_SEL1, ch >> 1);
+        vTaskDelay(pdMS_TO_TICKS(100));
+        int mv = adc_mv(A_MUX);
+        if (i < 3) d->uv_mv[i] = mv; else d->ldr_mv = mv;
+    }
+    out_set(PIN_MUX_EN, 1);
+    for (int i = 0; i < 3; i++) {
+        d->uv_index[i] = uv_index(d->uv_mv[i]);
+        if (d->uv_index[i] > d->uv_index_max) d->uv_index_max = d->uv_index[i];
+    }
+    d->lux = ldr_lux(d->ldr_mv);
+
+#if HAS_BATTERY_SENSE
+    d->battery_v = adc_mv(A_BAT) * 2 / 1000.0f * CONFIG_WS_BATTERY_CAL_PERMILLE / 1000.0f;
+#endif
+    ESP_LOGD(TAG, "vane %d mV, ldr %d mV, uv %d/%d/%d mV", d->vane_mv, d->ldr_mv,
+             d->uv_mv[0], d->uv_mv[1], d->uv_mv[2]);
+}

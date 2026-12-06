@@ -13,3 +13,6 @@ bool thread_net_wait_attached(uint32_t timeout_ms);
 
 // Log role, RLOC16, parent and every IPv6 address (for the console).
 void thread_net_log_status(void);
+
+// For reports: attached?, own RLOC16, parent's average RSSI.
+bool thread_net_info(uint16_t *rloc16, int8_t *parent_rssi);

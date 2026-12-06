@@ -34,6 +34,12 @@ config WS_THREAD_DATASET
         From `ot-ctl dataset active -x` in the otbr container on wyse. Secret:
         set it in sdkconfig.defaults.secrets (gitignored), never in a tracked file.
 
+config WS_REACH_AT_BOOT
+    bool "Station: run the M4a reachability probes once after joining Thread"
+    default y
+    help
+        Turn off once M4a has picked the transport.
+
 config WS_REACH_ADDRS
     string "Reachability test: wyse IPv6 addresses to try, comma separated"
     default ""
@@ -45,5 +51,42 @@ config WS_REACH_UDP_PORT
 config WS_REACH_HTTP_PORT
     int "Reachability test: HTTP port (dashboard server)"
     default 8085
+
+
+menu "Station"
+config WS_REPORT_INTERVAL_S
+    int "Report interval, seconds (Decision 8)"
+    default 120
+config WS_LOW_BATT_MV
+    int "Low-battery mode below this battery voltage, mV (Decision 10; back to normal 100 mV higher)"
+    default 3550
+config WS_LOW_BATT_INTERVAL_S
+    int "Report interval in low-battery mode, seconds"
+    default 3600
+config WS_CHARGE_OFF_C
+    int "Cold-charge cutoff: stop charging below this air temperature, C"
+    default 4
+config WS_CHARGE_ON_C
+    int "Cold-charge cutoff: charge again above this air temperature, C"
+    default 7
+config WS_WIND_DIR_OFFSET
+    int "Wind vane mounting offset, degrees (old firmware: -70)"
+    default -70
+config WS_BATTERY_CAL_PERMILLE
+    int "Battery reading calibration, per mille (1000 = none; set from a meter, M7)"
+    default 1000
+config WS_OTA_HOST
+    string "OTA server (wyse) as an IPv6 literal -- never a hostname"
+    default "fde9:1db9:683f:1:f4f1:dd5b:9a71:81aa"
+config WS_OTA_PORT
+    int "OTA server port (dashboard nginx)"
+    default 8085
+config WS_OTA_MANIFEST_PATH
+    string "OTA manifest path"
+    default "/firmware/weatherstation/manifest.json"
+config WS_OTA_CHECK_CYCLES
+    int "Check for OTA updates every N reports"
+    default 15
+endmenu
 
 endmenu

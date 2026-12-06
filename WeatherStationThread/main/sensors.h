@@ -1,0 +1,24 @@
+// Station sensors (M2): BME280, wind vane, UV/LDR mux, moisture, battery.
+// Conversions are ported from the old station (../SmartThings_Edge/Arduino/
+// WeatherStation: ADCHandler, WindRainHandler, BME280Handler) unless noted.
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+
+typedef struct {
+    bool bme_ok;
+    float temp_c, humidity_pct, pressure_hpa, dew_point_c, heat_index_c;
+
+    int vane_mv;                 // raw, for calibration on the roof
+    int wind_dir_deg;            // after CONFIG_WS_WIND_DIR_OFFSET
+    const char *wind_dir_label;  // N, NE, ...
+
+    int ldr_mv, uv_mv[3];
+    float lux, uv_index[3], uv_index_max;
+
+    bool wet;
+    float battery_v;
+} sensor_data_t;
+
+void sensors_init(void);
+void sensors_read(sensor_data_t *d);
