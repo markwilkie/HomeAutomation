@@ -1,0 +1,297 @@
+# WeatherStationThread: Home Assistant package (config as code, no MQTT
+# discovery -- WeatherStationThread/PLAN.md M4 B1 status).
+#
+# The station (ESP32-C6 over Thread) publishes one retained JSON object per
+# report to weatherstation/state (every 120 s; 3600 s in low-battery mode).
+# Units as sent: °C, %, hPa, knots, inches, lux, UV index, volts. HA converts
+# temperature/pressure to the display units.
+#
+# Separate from the old SmartThings station (sensor.roof_weather_device_*),
+# which Home, Config and the MiniSplit outdoor temperature still use until the
+# new station replaces it on the roof (PLAN.md M8).
+#
+# Entity ids come from the device name + entity name: sensor.weather_station_<name>.
+
+mqtt:
+  sensor:
+  - name: Temperature
+    unique_id: weather_station_temperature
+    state_topic: weatherstation/state
+    value_template: "{{ value_json.temperature if value_json.temperature is defined else none }}"
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    suggested_display_precision: 1
+    device: &dev
+      identifiers: [weatherstation]
+      name: Weather Station
+      manufacturer: HomeAutomation
+      model: FireBeetle 2 ESP32-C6 (Thread, WeatherStationThread)
+  - name: Humidity
+    unique_id: weather_station_humidity
+    state_topic: weatherstation/state
+    value_template: "{{ value_json.humidity if value_json.humidity is defined else none }}"
+    device_class: humidity
+    state_class: measurement
+    unit_of_measurement: "%"
+    suggested_display_precision: 0
+    device: *dev
+  - name: Pressure
+    unique_id: weather_station_pressure
+    state_topic: weatherstation/state
+    value_template: "{{ value_json.pressure if value_json.pressure is defined else none }}"
+    device_class: atmospheric_pressure
+    state_class: measurement
+    unit_of_measurement: hPa
+    suggested_display_precision: 1
+    device: *dev
+  - name: Dew point
+    unique_id: weather_station_dew_point
+    state_topic: weatherstation/state
+    value_template: "{{ value_json.dew_point if value_json.dew_point is defined else none }}"
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    suggested_display_precision: 1
+    device: *dev
+  - name: Feels like
+    unique_id: weather_station_heat_index
+    state_topic: weatherstation/state
+    value_template: "{{ value_json.heat_index if value_json.heat_index is defined else none }}"
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    suggested_display_precision: 1
+    device: *dev
+  - name: Wind speed
+    unique_id: weather_station_wind_speed
+    state_topic: weatherstation/state
+    value_template: "{{ value_json.wind_speed }}"
+    device_class: wind_speed
+    state_class: measurement
+    unit_of_measurement: kn
+    suggested_display_precision: 1
+    device: *dev
+  - name: Wind gust
+    unique_id: weather_station_wind_gust
+    state_topic: weatherstation/state
+    value_template: "{{ value_json.wind_gust }}"
+    device_class: wind_speed
+    state_class: measurement
+    unit_of_measurement: kn
+    suggested_display_precision: 1
+    device: *dev
+  - name: Wind direction
+    unique_id: weather_station_wind_direction
+    state_topic: weatherstation/state
+    value_template: "{{ value_json.wind_direction }}"
+    device_class: wind_direction
+    state_class: measurement_angle
+    unit_of_measurement: "°"
+    device: *dev
+  - name: Wind from
+    unique_id: weather_station_wind_direction_label
+    state_topic: weatherstation/state
+    value_template: "{{ value_json.wind_direction_label }}"
+    icon: mdi:compass-outline
+    device: *dev
+  - name: Rain this report
+    unique_id: weather_station_rain_interval
+    state_topic: weatherstation/state
+    value_template: "{{ value_json.rain }}"
+    device_class: precipitation
+    state_class: measurement
+    unit_of_measurement: in
+    suggested_display_precision: 2
+    entity_category: diagnostic
+    device: *dev
+  - name: Illuminance
+    unique_id: weather_station_illuminance
+    state_topic: weatherstation/state
+    value_template: "{{ value_json.ldr }}"
+    device_class: illuminance
+    state_class: measurement
+    unit_of_measurement: lx
+    device: *dev
+  - name: UV index
+    unique_id: weather_station_uv_index
+    state_topic: weatherstation/state
+    value_template: "{{ value_json.uv }}"
+    state_class: measurement
+    unit_of_measurement: UV index
+    icon: mdi:sun-wireless
+    suggested_display_precision: 1
+    device: *dev
+  - name: UV sensor 1
+    unique_id: weather_station_uv1
+    state_topic: weatherstation/state
+    value_template: "{{ value_json.uv1 }}"
+    state_class: measurement
+    unit_of_measurement: UV index
+    entity_category: diagnostic
+    device: *dev
+  - name: UV sensor 2
+    unique_id: weather_station_uv2
+    state_topic: weatherstation/state
+    value_template: "{{ value_json.uv2 }}"
+    state_class: measurement
+    unit_of_measurement: UV index
+    entity_category: diagnostic
+    device: *dev
+  - name: UV sensor 3
+    unique_id: weather_station_uv3
+    state_topic: weatherstation/state
+    value_template: "{{ value_json.uv3 }}"
+    state_class: measurement
+    unit_of_measurement: UV index
+    entity_category: diagnostic
+    device: *dev
+  - name: Battery voltage
+    unique_id: weather_station_battery_voltage
+    state_topic: weatherstation/state
+    value_template: "{{ value_json.battery }}"
+    device_class: voltage
+    state_class: measurement
+    unit_of_measurement: V
+    suggested_display_precision: 2
+    device: *dev
+  - name: Report interval
+    unique_id: weather_station_interval
+    state_topic: weatherstation/state
+    value_template: "{{ value_json.interval }}"
+    device_class: duration
+    unit_of_measurement: s
+    entity_category: diagnostic
+    device: *dev
+  - name: Firmware
+    unique_id: weather_station_firmware
+    state_topic: weatherstation/state
+    value_template: "{{ value_json.firmware_version }}"
+    icon: mdi:chip
+    entity_category: diagnostic
+    device: *dev
+  - name: Last reset
+    unique_id: weather_station_reset_reason
+    state_topic: weatherstation/state
+    value_template: "{{ value_json.reset_reason }}"
+    icon: mdi:restart
+    entity_category: diagnostic
+    device: *dev
+  - name: Uptime
+    unique_id: weather_station_uptime
+    state_topic: weatherstation/state
+    value_template: "{{ value_json.uptime }}"
+    device_class: duration
+    state_class: measurement
+    unit_of_measurement: s
+    entity_category: diagnostic
+    device: *dev
+  - name: Thread parent RSSI
+    unique_id: weather_station_parent_rssi
+    state_topic: weatherstation/state
+    value_template: "{{ value_json.parent_rssi if value_json.parent_rssi is defined else none }}"
+    device_class: signal_strength
+    state_class: measurement
+    unit_of_measurement: dBm
+    entity_category: diagnostic
+    device: *dev
+  - name: Thread RLOC16
+    unique_id: weather_station_rloc16
+    state_topic: weatherstation/state
+    value_template: "{{ value_json.rloc16 if value_json.rloc16 is defined else none }}"
+    icon: mdi:access-point-network
+    entity_category: diagnostic
+    device: *dev
+  - name: Wind vane
+    unique_id: weather_station_vane_mv
+    state_topic: weatherstation/state
+    value_template: "{{ value_json.vane_mv }}"
+    device_class: voltage
+    state_class: measurement
+    unit_of_measurement: mV
+    entity_category: diagnostic
+    device: *dev
+
+  binary_sensor:
+  - name: Raining
+    unique_id: weather_station_moisture
+    state_topic: weatherstation/state
+    value_template: "{{ 'ON' if value_json.moisture == 'wet' else 'OFF' }}"
+    device_class: moisture
+    device: *dev
+  - name: Charging enabled
+    unique_id: weather_station_charging_enabled
+    state_topic: weatherstation/state
+    value_template: "{{ 'ON' if value_json.charging_enabled else 'OFF' }}"
+    device_class: battery_charging
+    entity_category: diagnostic
+    device: *dev
+  - name: Low battery mode
+    unique_id: weather_station_low_battery_mode
+    state_topic: weatherstation/state
+    value_template: "{{ 'ON' if value_json.low_battery_mode else 'OFF' }}"
+    device_class: battery
+    device: *dev
+
+template:
+# Rain total: adds each report's rain. The state topic is retained, so HA gets
+# the last report again whenever it (re)subscribes; reports carry `uptime`, so a
+# message with the same uptime and firmware as the last one counted is skipped.
+- trigger:
+  - trigger: mqtt
+    topic: weatherstation/state
+  sensor:
+  - name: Weather station rain total
+    unique_id: weather_station_rain_total
+    device_class: precipitation
+    state_class: total_increasing
+    unit_of_measurement: in
+    icon: mdi:weather-pouring
+    state: >-
+      {% set p = trigger.payload_json %}
+      {% set key = p.firmware_version ~ '/' ~ p.uptime %}
+      {% set total = this.state | float(0) %}
+      {{ (total if this.attributes.get('last_report') == key else total + (p.rain | float(0))) | round(4) }}
+    attributes:
+      last_report: "{{ trigger.payload_json.firmware_version ~ '/' ~ trigger.payload_json.uptime }}"
+  - name: Weather station rain rate
+    unique_id: weather_station_rain_rate
+    device_class: precipitation_intensity
+    state_class: measurement
+    unit_of_measurement: in/h
+    icon: mdi:weather-rainy
+    state: >-
+      {% set p = trigger.payload_json %}
+      {% set secs = p.interval | float(0) %}
+      {{ ((p.rain | float(0)) * 3600 / secs) | round(2) if secs > 0 else 0 }}
+  - name: Weather station last report
+    unique_id: weather_station_last_report
+    device_class: timestamp
+    icon: mdi:clock-check-outline
+    state: "{{ now().isoformat() }}"
+    attributes:
+      interval: "{{ trigger.payload_json.interval }}"
+
+- binary_sensor:
+  # Online: a report within 2.5 report intervals (+1 min slack).
+  - name: Weather station online
+    unique_id: weather_station_online
+    device_class: connectivity
+    state: >-
+      {% set last = states('sensor.weather_station_last_report') | as_datetime %}
+      {% set interval = state_attr('sensor.weather_station_last_report', 'interval') | float(120) %}
+      {{ last is not none and (now() - last).total_seconds() < interval * 2.5 + 60 }}
+
+utility_meter:
+  weather_station_rain_today:
+    name: Weather station rain today
+    source: sensor.weather_station_rain_total
+    cycle: daily
+  weather_station_rain_month:
+    name: Weather station rain this month
+    source: sensor.weather_station_rain_total
+    cycle: monthly
+  weather_station_rain_year:
+    name: Weather station rain this year
+    source: sensor.weather_station_rain_total
+    cycle: yearly

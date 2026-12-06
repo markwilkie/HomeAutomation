@@ -1,0 +1,254 @@
+# Dashboard 'Weather' (/dashboard-weather). Deployed by deploy.sh; edit here, not in the HA UI.
+# The Thread weather station (WeatherStationThread, packages/weather_station.yaml).
+# The old SmartThings station (sensor.roof_weather_device_*) stays on Home until
+# the new one replaces it on the roof.
+#
+# Layout: Now, Wind and Rain on top; 24 h graphs full width; then 7 day and
+# 30 day statistics; Station health last.
+views:
+- title: Weather
+  path: weather
+  icon: mdi:weather-partly-cloudy
+  type: sections
+  max_columns: 3
+  sections:
+  - type: grid
+    cards:
+    - type: heading
+      heading: Now
+      icon: mdi:thermometer
+    - type: tile
+      entity: sensor.weather_station_temperature
+      name: Temperature
+    - type: tile
+      entity: sensor.weather_station_feels_like
+      name: Feels like
+    - type: tile
+      entity: sensor.weather_station_humidity
+      name: Humidity
+    - type: tile
+      entity: sensor.weather_station_dew_point
+      name: Dew point
+    - type: tile
+      entity: sensor.weather_station_pressure
+      name: Pressure
+    - type: tile
+      entity: sensor.weather_station_uv_index
+      name: UV index
+    - type: tile
+      entity: sensor.weather_station_illuminance
+      name: Light
+    - type: tile
+      entity: binary_sensor.weather_station_raining
+      name: Rain sensor
+  - type: grid
+    cards:
+    - type: heading
+      heading: Wind
+      icon: mdi:weather-windy
+    - type: tile
+      entity: sensor.weather_station_wind_speed
+      name: Speed
+    - type: tile
+      entity: sensor.weather_station_wind_gust
+      name: Gust
+    - type: tile
+      entity: sensor.weather_station_wind_from
+      name: From
+    - type: tile
+      entity: sensor.weather_station_wind_direction
+      name: Direction
+    - type: gauge
+      entity: sensor.weather_station_wind_speed
+      name: Wind (kn)
+      min: 0
+      max: 40
+      needle: true
+      grid_options:
+        columns: full
+      segments:
+      - from: 0
+        color: '#43a047'
+      - from: 15
+        color: '#ffa600'
+      - from: 25
+        color: '#db4437'
+  - type: grid
+    cards:
+    - type: heading
+      heading: Rain
+      icon: mdi:weather-pouring
+    - type: tile
+      entity: sensor.weather_station_rain_today
+      name: Today
+    - type: tile
+      entity: sensor.weather_station_rain_rate
+      name: Rate
+    - type: tile
+      entity: sensor.weather_station_rain_this_month
+      name: This month
+    - type: tile
+      entity: sensor.weather_station_rain_this_year
+      name: This year
+    - type: statistics-graph
+      title: Rain per day (30 days)
+      chart_type: bar
+      period: day
+      days_to_show: 30
+      stat_types: [change]
+      grid_options:
+        columns: full
+      entities:
+      - entity: sensor.weather_station_rain_total
+        name: Rain
+  - type: grid
+    column_span: 3
+    cards:
+    - type: heading
+      heading: Last 24 hours
+      icon: mdi:chart-line
+    - type: history-graph
+      hours_to_show: 24
+      grid_options:
+        columns: 12
+      entities:
+      - entity: sensor.weather_station_temperature
+        name: Temperature
+      - entity: sensor.weather_station_dew_point
+        name: Dew point
+    - type: history-graph
+      hours_to_show: 24
+      grid_options:
+        columns: 12
+      entities:
+      - entity: sensor.weather_station_wind_speed
+        name: Wind
+      - entity: sensor.weather_station_wind_gust
+        name: Gust
+    - type: history-graph
+      hours_to_show: 24
+      grid_options:
+        columns: 12
+      entities:
+      - entity: sensor.weather_station_humidity
+        name: Humidity
+    - type: history-graph
+      hours_to_show: 24
+      grid_options:
+        columns: 12
+      entities:
+      - entity: sensor.weather_station_pressure
+        name: Pressure
+    - type: history-graph
+      hours_to_show: 24
+      grid_options:
+        columns: 12
+      entities:
+      - entity: sensor.weather_station_rain_rate
+        name: Rain rate
+      - entity: binary_sensor.weather_station_raining
+        name: Rain sensor
+    - type: history-graph
+      hours_to_show: 24
+      grid_options:
+        columns: 12
+      entities:
+      - entity: sensor.weather_station_uv_index
+        name: UV
+      - entity: sensor.weather_station_illuminance
+        name: Light
+  - type: grid
+    column_span: 3
+    cards:
+    - type: heading
+      heading: Last 7 days
+      icon: mdi:calendar-week
+    - type: statistics-graph
+      title: Temperature (hourly min / mean / max)
+      period: hour
+      days_to_show: 7
+      stat_types: [min, mean, max]
+      grid_options:
+        columns: 12
+      entities:
+      - entity: sensor.weather_station_temperature
+        name: Temperature
+    - type: statistics-graph
+      title: Pressure
+      period: hour
+      days_to_show: 7
+      stat_types: [mean]
+      grid_options:
+        columns: 12
+      entities:
+      - entity: sensor.weather_station_pressure
+        name: Pressure
+    - type: statistics-graph
+      title: Wind (hourly mean / max gust)
+      period: hour
+      days_to_show: 7
+      stat_types: [mean, max]
+      grid_options:
+        columns: 12
+      entities:
+      - entity: sensor.weather_station_wind_speed
+        name: Wind
+      - entity: sensor.weather_station_wind_gust
+        name: Gust
+  - type: grid
+    column_span: 3
+    cards:
+    - type: heading
+      heading: Station
+      icon: mdi:access-point-network
+    - type: tile
+      entity: binary_sensor.weather_station_online
+      name: Online
+    - type: tile
+      entity: sensor.weather_station_last_report
+      name: Last report
+    - type: tile
+      entity: sensor.weather_station_battery_voltage
+      name: Battery
+    - type: tile
+      entity: binary_sensor.weather_station_charging_enabled
+      name: Charging allowed
+    - type: tile
+      entity: binary_sensor.weather_station_low_battery_mode
+      name: Low battery mode
+    - type: tile
+      entity: sensor.weather_station_thread_parent_rssi
+      name: Thread signal
+    - type: history-graph
+      hours_to_show: 168
+      grid_options:
+        columns: 12
+      entities:
+      - entity: sensor.weather_station_battery_voltage
+        name: Battery
+      - entity: binary_sensor.weather_station_charging_enabled
+        name: Charging allowed
+    - type: entities
+      grid_options:
+        columns: 12
+      entities:
+      - entity: sensor.weather_station_firmware
+        name: Firmware
+      - entity: sensor.weather_station_last_reset
+        name: Last reset
+      - entity: sensor.weather_station_uptime
+        name: Uptime
+      - entity: sensor.weather_station_report_interval
+        name: Report interval
+      - entity: sensor.weather_station_thread_rloc16
+        name: Thread RLOC16
+      - entity: sensor.weather_station_wind_vane
+        name: Wind vane raw (for roof calibration)
+      - entity: sensor.weather_station_uv_sensor_1
+        name: UV sensor 1
+      - entity: sensor.weather_station_uv_sensor_2
+        name: UV sensor 2
+      - entity: sensor.weather_station_uv_sensor_3
+        name: UV sensor 3
+      - entity: sensor.weather_station_rain_this_report
+        name: Rain in last report

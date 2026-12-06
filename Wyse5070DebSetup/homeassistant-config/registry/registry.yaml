@@ -136,6 +136,8 @@ devices:
   area: roof
 - name: Weather Device
   area: roof
+- name: Weather Station   # WeatherStationThread (MQTT, packages/weather_station.yaml)
+  area: roof
 - name: Wind Info
   area: roof
 - name: Shop speaker

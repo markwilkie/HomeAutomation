@@ -31,6 +31,12 @@ lovelace:
       title: Spa
       icon: mdi:hot-tub
       show_in_sidebar: true
+    dashboard-weather:
+      mode: yaml
+      filename: dashboards/weather.yaml
+      title: Weather
+      icon: mdi:weather-partly-cloudy
+      show_in_sidebar: true
     dashboard-system:
       mode: yaml
       filename: dashboards/system.yaml
