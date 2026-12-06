@@ -87,6 +87,29 @@ mode plus sensor quiescent current, not by bursts of 5V load.
    in light sleep at ~0.25 mA average is ~6 mAh/day → months of autonomy
    with zero sun. Even at 1 mA average it is ~40 days. Capacity is not the
    constraint; cold-weather charging is (see §5).
+   **Revised estimate 2026-12-06 (calculated, not measured)** — the
+   0.25 mA above counted only sleep; the report cycles dominate:
+   - Always on ≈ 257 µA: C6 light sleep 180 µA (datasheet v1.6 Table 5-11),
+     board 29 µA (DFRobot's 36 µA deep-sleep rating − 7 µA chip; includes
+     TPS62A02 IQ 20 µA, datasheet), Adafruit BME280 board LDO ~45 µA
+     (**guess**, part not identified — measure, or feed the sensor from 3Vo),
+     anemometer 1M pull-up 3.3 µA when parked closed.
+   - Each report ≈ 86 mC: sensor read ~0.5 s at ~28 mA (14 mC; guess from
+     datasheet modem-sleep current and the 400 ms MUX settle in the code) +
+     MQTT session 794 ms (**measured**) at ~90 mA, radio on throughout
+     (72 mC; datasheet RX 74 mA + CPU, guess).
+   - SED polls ≈ 0.6 mC each (guess: ~4 ms RX, 0.6 ms TX at **20 dBm, ESP-IDF's
+     default power table** = 305 mA peak per datasheet): 116 µA at a 5 s
+     poll period, 19 µA at 30 s, 5 µA at 120 s.
+   - Result (poll 30 s): day (120 s) 0.99 mA, night (600 s) 0.42 mA,
+     16 h/8 h mix **0.80 mA ≈ 19 mAh/day → ~42 days on 800 mAh usable** with
+     no charging; low-battery mode (3600 s) 0.30 mA ≈ 7 mAh/day.
+   - Biggest levers, in order: radio-on time per report (the 794 ms session),
+     the light-sleep floor (180 µA is the datasheet's figure; ESP-IDF
+     peripheral power-down may go lower — measure in M5), the report
+     interval, then the BME280 board's LDO. Poll period matters little above
+     ~30 s. TX power (20 dBm) only affects the short TX bursts. Confirm all of
+     it with the M7 battery measurement.
 3. **Solar: keep the 10 W / 12 V panel; step it down with a PlusRoc
    PR4A063 (Mark, 2026-11-25)** — potted, waterproof 15 W car converter,
    "12V/24V" in, 5 V 3 A out, 4 wires, no enable pin. Output goes to
