@@ -150,7 +150,7 @@ template:
         unit_of_measurement: "°F"
         # Second DS18B20 strapped to the pH probe body where it leaves the tee
         # (firmware 0.1.2+, Matter endpoint 16). -273.15 C (-459.67 F) = no sensor.
-        # For the pH temperature-lag analysis; not on the dashboard.
+        # For the pH temperature-lag analysis and compensation; on the Spa dashboard (tile + 24 h graph).
         state: >-
           {% set v = states('sensor.under_deck_spa_monitor_temperature_16') | float(-999) %}
           {% set c = state_attr('sensor.under_deck_spa_monitor_temperature_16', 'unit_of_measurement') == '°C' %}

@@ -22,6 +22,9 @@ views:
       entity: sensor.spa_water_temperature
       name: Water
     - type: tile
+      entity: sensor.spa_ph_probe_body_temperature
+      name: pH probe body
+    - type: tile
       entity: sensor.spa_ph
       name: pH
     - type: tile
@@ -119,6 +122,20 @@ views:
         name: Generating
       - entity: sensor.spa_chemistry_log
         name: Log
+    - type: history-graph
+      # Probe temperature vs pH, every reading (pump on or off), for pH temperature compensation.
+      hours_to_show: 24
+      grid_options:
+        columns: 12
+      entities:
+      - entity: sensor.spa_water_temperature
+        name: Water
+      - entity: sensor.spa_ph_probe_body_temperature
+        name: pH probe body
+      - entity: sensor.spa_ph_all
+        name: pH (all readings)
+      - entity: binary_sensor.spa_pump_running
+        name: Pump
   - type: grid
     column_span: 3
     cards:
