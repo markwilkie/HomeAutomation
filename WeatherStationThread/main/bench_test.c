@@ -7,6 +7,7 @@
 // switch test by itself: GPIO7 toggles every 10 s and the LED shows the state.
 // Test steps and expected readings: PLAN.md M7 "Bench test".
 #include <inttypes.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 #include "freertos/FreeRTOS.h"
@@ -31,6 +32,27 @@
 #endif
 
 static const char *TAG = "bench";
+
+// ---------------------------------------------------------------- console
+// All bench output goes through out(): with no one reading the port (monitor
+// closed), a blocking write would freeze the loop for good -- the board then
+// looks dead. out() waits at most 20 ms and drops the text instead.
+static void out(const char *fmt, ...)
+{
+    char buf[640];
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    if (n <= 0) return;
+    if (n >= (int)sizeof buf) n = sizeof buf - 1;
+#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+    usb_serial_jtag_write_bytes(buf, n, pdMS_TO_TICKS(20));
+#else
+    uart_write_bytes(UART_NUM_0, buf, n);
+#endif
+}
+
 
 // ---------------------------------------------------------------- counters
 // Raw = every edge the GPIO sees. Counted = edges after a lockout, so a gap
@@ -260,21 +282,21 @@ static void i2c_scan(void)
     // A timeout (not a NACK) means a line is held low: SDA/SCL shorted to GND,
     // swapped, or the BME280 board unpowered (its pull-ups go to its own VIN).
     esp_log_level_set("i2c.master", ESP_LOG_NONE);
-    printf("I2C scan on SDA=GPIO%d SCL=GPIO%d (levels now SDA=%d SCL=%d):", PIN_I2C_SDA, PIN_I2C_SCL,
+    out("I2C scan on SDA=GPIO%d SCL=GPIO%d (levels now SDA=%d SCL=%d):", PIN_I2C_SDA, PIN_I2C_SCL,
            gpio_get_level(PIN_I2C_SDA), gpio_get_level(PIN_I2C_SCL));
     int found = 0;
     for (int a = 0x08; a < 0x78; a++) {
         esp_err_t e = i2c_master_probe(s_bus, a, 20);
-        if (e == ESP_OK) { printf(" 0x%02X", a); found++; }
+        if (e == ESP_OK) { out(" 0x%02X", a); found++; }
         else if (e == ESP_ERR_TIMEOUT) {
-            printf(" bus stuck (timeout at 0x%02X): a line is held low. Check the BME280's VIN/GND, "
+            out(" bus stuck (timeout at 0x%02X): a line is held low. Check the BME280's VIN/GND, "
                    "and SDA/SCL for a short to GND or a swap.\n", a);
             esp_log_level_set("i2c.master", ESP_LOG_WARN);
             return;
         }
     }
     esp_log_level_set("i2c.master", ESP_LOG_WARN);
-    printf(found ? "\n" : " nothing answers (check SDA/SCL, 3V3 and GND to the BME280)\n");
+    out(found ? "\n" : " nothing answers (check SDA/SCL, 3V3 and GND to the BME280)\n");
     if (!s_bme_ok) bme_init();
 }
 
@@ -317,7 +339,7 @@ static bool usb_host_present(void)
 
 static void help(void)
 {
-    printf("\nKeys:  v vane+moisture power   e mux enable   0-3 mux channel   c charge switch\n"
+    out("\nKeys:  v vane+moisture power   e mux enable   0-3 mux channel   c charge switch\n"
            "       s I2C scan   r reset counts   p pause/resume printing   t auto charge toggle (10 s)\n"
            "       h this help\n"
            "Mux channel = SEL1:SEL0 (GPIO%d:GPIO%d). Moisture check: wet the sensor with vpwr=0 --\n"
@@ -333,7 +355,7 @@ static void status_line(void)
         snprintf(bme, sizeof bme, "%" PRId32 ".%02d C %" PRIu32 ".%02" PRIu32 " hPa %" PRIu32 ".%" PRIu32 " %%RH",
                  t / 100, (int)((t < 0 ? -t : t) % 100), p / 100, p % 100, h / 1000, (h % 1000) / 100);
     }
-    printf("vpwr=%d mux=%s ch%d chg=%s | wind %" PRIu32 " (raw %" PRIu32 ") in=%d | rain %" PRIu32
+    out("vpwr=%d mux=%s ch%d chg=%s | wind %" PRIu32 " (raw %" PRIu32 ") in=%d | rain %" PRIu32
            " (raw %" PRIu32 ") in=%d | moist=%d | vane %4d mV | mux %4d mV | bat %4d mV | %s\n",
            s_vane_pwr, s_mux_on ? "on " : "off", s_mux_ch, s_charge ? "on " : "off",
            s_wind.counted, s_wind.raw, gpio_get_level(PIN_WIND_PULSE),
@@ -385,7 +407,7 @@ void bench_test_run(void)
             s_charge ^= 1;
             apply_outputs();
             next_toggle = now + 10000000;
-            printf("charge switch %s\n", s_charge ? "ON (charging)" : "OFF (cut)");
+            out("charge switch %s\n", s_charge ? "ON (charging)" : "OFF (cut)");
         }
         // LED: in charge-toggle mode it shows the switch; otherwise a short
         // heartbeat every 2 s. Either way a rain tip lights it for 300 ms.
