@@ -1,0 +1,74 @@
+// LP-core wind and rain pulse counter (PLAN.md M3). Runs on the ESP32-C6's
+// LP RISC-V core, which keeps going while the HP core sleeps (light or deep),
+// so no pulse is lost between reports. Based on ESP-IDF's
+// examples/system/ulp/lp_core/gpio_intr_pulse_counter.
+//
+// Both pins share one LP IO interrupt; the status register says which pin
+// fired, so read it before clearing (clearing clears all pins).
+// Timestamps come from the LP timer (RTC slow clock, ~136 kHz on the C6,
+// ~7 us per tick), which keeps counting while this core waits for an interrupt.
+//
+// Lockouts (bench test 2026-12-05, PLAN.md M3):
+//   wind: ignore edges within 1 ms of the last counted one (contact bounce).
+//   rain: the reed closes twice per tip, 50-100 ms apart: ignore edges for
+//         2 s after a counted one (tips are seconds apart even in a downpour).
+//
+// Shared with the HP core (ulp_main.h, pulses.c). Counters only ever go up
+// (the HP core takes differences, so it never has to write them);
+// wind_shortest_ticks is the one value the HP core clears.
+#include <stdint.h>
+#include "ulp_lp_core.h"
+#include "ulp_lp_core_utils.h"
+#include "ulp_lp_core_gpio.h"
+#include "ulp_lp_core_interrupts.h"
+#include "ulp_lp_core_lp_timer_shared.h"
+#include "hal/rtc_io_ll.h"
+#include "../pulse_pins.h"
+
+volatile uint32_t wind_count;            // counted wind pulses, ever
+volatile uint32_t rain_count;            // counted rain tips, ever
+volatile uint32_t wind_shortest_ticks;   // shortest gap between counted wind pulses since the HP core cleared it (0 = none)
+volatile uint32_t ticks_per_s;           // LP timer ticks per second, for the HP core's conversion
+volatile uint32_t running;               // set once the counters are live
+
+static uint64_t wind_lockout, rain_lockout;
+static uint64_t wind_last, rain_last;    // LP timer value at the last counted edge (0 = none yet)
+
+void LP_CORE_ISR_ATTR ulp_lp_core_lp_io_intr_handler(void)
+{
+    uint32_t st = rtcio_ll_get_interrupt_status();
+    ulp_lp_core_gpio_clear_intr_status();
+    uint64_t now = ulp_lp_core_lp_timer_get_cycle_count();
+
+    if (st & (1u << WS_WIND_PIN)) {
+        uint64_t gap = now - wind_last;
+        if (wind_last == 0 || gap >= wind_lockout) {
+            if (wind_last != 0) {
+                uint32_t g = gap > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)gap;
+                if (wind_shortest_ticks == 0 || g < wind_shortest_ticks) wind_shortest_ticks = g;
+            }
+            wind_count++;
+            wind_last = now;
+        }
+    }
+    if (st & (1u << WS_RAIN_PIN)) {
+        if (rain_last == 0 || now - rain_last >= rain_lockout) {
+            rain_count++;
+            rain_last = now;
+        }
+    }
+}
+
+int main(void)
+{
+    wind_lockout = ulp_lp_core_lp_timer_calculate_sleep_ticks(WS_WIND_LOCKOUT_US);
+    rain_lockout = ulp_lp_core_lp_timer_calculate_sleep_ticks(WS_RAIN_LOCKOUT_US);
+    ticks_per_s = (uint32_t)ulp_lp_core_lp_timer_calculate_sleep_ticks(1000000);
+
+    ulp_lp_core_intr_enable();
+    ulp_lp_core_gpio_intr_enable(WS_WIND_PIN, LP_IO_INTR_NEGEDGE);   // anemometer NPN pulls low
+    ulp_lp_core_gpio_intr_enable(WS_RAIN_PIN, LP_IO_INTR_POSEDGE);   // reed closes to 3V3
+    running = 1;
+    while (1) ulp_lp_core_wait_for_intr();
+    return 0;
+}

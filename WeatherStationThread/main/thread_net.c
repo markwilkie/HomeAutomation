@@ -1,7 +1,9 @@
 // Thread networking, see thread_net.h. Based on ESP-IDF 5.4.1's
-// examples/openthread/ot_sleepy_device/light_sleep, minus the CLI. Sleepy
-// (SED) link mode and power management come in M5; for now the device is a
-// plain rx-on end device so the reachability test isn't slowed by polling.
+// examples/openthread/ot_sleepy_device/light_sleep, minus the CLI. The
+// station joins as a sleepy end device (SED, PLAN.md M5): radio off between
+// polls of its parent, poll period from HA's settings (default 30 s), fast
+// polling while it talks (MQTT session, OTA). The reachability test joins
+// rx-on so it isn't slowed by polling.
 #include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -16,11 +18,15 @@
 #include "nvs_flash.h"
 #include "openthread/dataset.h"
 #include "openthread/ip6.h"
+#include "openthread/link.h"
 #include "openthread/thread.h"
 #include "sdkconfig.h"
 #include "thread_net.h"
 
 static const char *TAG = "thread";
+static bool s_sleepy;
+static uint32_t s_poll_ms = 30000;
+static bool s_fast;
 
 static int hexval(char c)
 {
@@ -68,6 +74,12 @@ static void ot_task(void *arg)
 
     esp_openthread_lock_acquire(portMAX_DELAY);
     otInstance *ot = esp_openthread_get_instance();
+    if (s_sleepy) {
+        otLinkModeConfig mode = { .mRxOnWhenIdle = false, .mDeviceType = false, .mNetworkData = false };
+        if (otLinkSetPollPeriod(ot, s_poll_ms) != OT_ERROR_NONE) ESP_LOGE(TAG, "otLinkSetPollPeriod failed");
+        if (otThreadSetLinkMode(ot, mode) != OT_ERROR_NONE) ESP_LOGE(TAG, "otThreadSetLinkMode failed");
+        ESP_LOGI(TAG, "sleepy end device, poll period %lu ms", (unsigned long)s_poll_ms);
+    }
     if (apply_dataset(ot)) {
         otIp6SetEnabled(ot, true);
         otThreadSetEnabled(ot, true);
@@ -81,8 +93,10 @@ static void ot_task(void *arg)
     vTaskDelete(NULL);
 }
 
-void thread_net_start(void)
+void thread_net_start(bool sleepy, uint32_t poll_period_ms)
 {
+    s_sleepy = sleepy;
+    s_poll_ms = poll_period_ms;
     esp_err_t e = nvs_flash_init();
     if (e == ESP_ERR_NVS_NO_FREE_PAGES || e == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         ESP_ERROR_CHECK(nvs_flash_erase());
@@ -144,4 +158,27 @@ bool thread_net_info(uint16_t *rloc16, int8_t *parent_rssi)
     otThreadGetParentAverageRssi(ot, parent_rssi);
     esp_openthread_lock_release();
     return r == OT_DEVICE_ROLE_CHILD || r == OT_DEVICE_ROLE_ROUTER || r == OT_DEVICE_ROLE_LEADER;
+}
+
+static void set_poll(uint32_t ms)
+{
+    esp_openthread_lock_acquire(portMAX_DELAY);
+    otError e = otLinkSetPollPeriod(esp_openthread_get_instance(), ms);
+    esp_openthread_lock_release();
+    if (e != OT_ERROR_NONE) ESP_LOGW(TAG, "otLinkSetPollPeriod(%lu): %d", (unsigned long)ms, e);
+}
+
+void thread_net_set_poll_period(uint32_t ms)
+{
+    if (!s_sleepy || ms == s_poll_ms) return;
+    ESP_LOGI(TAG, "poll period %lu -> %lu ms", (unsigned long)s_poll_ms, (unsigned long)ms);
+    s_poll_ms = ms;
+    if (!s_fast) set_poll(ms);
+}
+
+void thread_net_fast_poll(bool on)
+{
+    if (!s_sleepy || on == s_fast) return;
+    s_fast = on;
+    set_poll(on ? THREAD_FAST_POLL_MS : s_poll_ms);
 }

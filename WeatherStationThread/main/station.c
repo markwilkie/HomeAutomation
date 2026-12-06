@@ -4,8 +4,8 @@
 //
 // Transport: direct MQTT (PLAN.md M4 Option B1, picked by the M4a result
 // 2026-12-06), main/mqtt_report.c. The JSON is also printed to the console.
-// Sleep (M5) and LP-core counting (M3) come later; the loop just waits
-// between reports.
+// Between reports the chip light-sleeps as a Thread SED (PLAN.md M5) while
+// the LP core keeps counting wind and rain (M3).
 #include <inttypes.h>
 #include <math.h>
 #include <stdio.h>
@@ -15,6 +15,7 @@
 #include "cJSON.h"
 #include "esp_app_desc.h"
 #include "esp_log.h"
+#include "esp_pm.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "sdkconfig.h"
@@ -93,6 +94,32 @@ static void ota_maybe_check(bool attached)
     ota_check(st->ota_version);               // reboots on a successful update
 }
 
+// Power management (PLAN.md M5): automatic light sleep whenever every task
+// is idle, at a fixed CPU clock (as ESP-IDF's ot_sleepy_device example).
+// The sensor read holds a no-light-sleep lock: its 100 ms MUX settle waits
+// would otherwise light-sleep with the sensor power pins in their sleep state.
+static esp_pm_lock_handle_t s_awake;
+
+static void power_init(void)
+{
+#if CONFIG_PM_ENABLE
+    esp_pm_config_t pm = {
+        .max_freq_mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ,
+        .min_freq_mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ,
+        .light_sleep_enable = true,
+    };
+    ESP_ERROR_CHECK(esp_pm_configure(&pm));
+    ESP_ERROR_CHECK(esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "sensors", &s_awake));
+#endif
+}
+
+static void stay_awake(bool on)
+{
+    if (!s_awake) return;
+    if (on) esp_pm_lock_acquire(s_awake);
+    else esp_pm_lock_release(s_awake);
+}
+
 static double r2(double v) { return isfinite(v) ? round(v * 100) / 100 : 0; }
 
 static bool report_send(const char *json, bool attached)
@@ -105,17 +132,20 @@ void station_run(void)
 {
     ESP_LOGI(TAG, "station %s, reset: %s%s", esp_app_get_description()->version, reset_reason(),
              ota_pending_verify() ? ", NEW OTA IMAGE (unconfirmed)" : "");
+    power_init();
     charge_init();
     sensors_init();
     pulses_init();
-    thread_net_start();
+    thread_net_start(true, settings_get()->poll_period_s * 1000u);
 
     bool low_batt = false;
     int64_t boot_us = esp_timer_get_time();
     for (;;) {
         status_led_set(true);
         sensor_data_t s;
+        stay_awake(true);
         sensors_read(&s);
+        stay_awake(false);
         // Counts from reports that weren't delivered are carried into this
         // one, so no rain tip or wind pulse is lost to a failed send: rain
         // adds up, wind speed averages over the whole span, gust keeps the
@@ -186,6 +216,7 @@ void station_run(void)
             cJSON_AddNumberToObject(j, "parent_rssi", rssi);
         }
         char *json = cJSON_PrintUnformatted(j);
+        thread_net_fast_poll(true);           // the exchange, then back to the slow poll
         bool delivered = report_send(json, attached);
         carry = delivered ? (pulse_counts_t){ 0 } : pc;
         cJSON_free(json);
@@ -202,6 +233,8 @@ void station_run(void)
         // back to the previous image.
         if (delivered && ota_pending_verify()) ota_mark_valid();
         ota_maybe_check(attached);
+        thread_net_fast_poll(false);
+        thread_net_set_poll_period(settings_get()->poll_period_s * 1000u);
 
         // The report session may have brought new settings from HA: wait
         // with those.
@@ -214,10 +247,10 @@ void station_run(void)
         status_led_set(false);
         // Wait for the next report. Not attached yet: retry sooner, so the
         // first report and OTA check don't wait a whole interval.
-        int wait_s = attached ? interval : 15;
-        for (int i = 0; i < wait_s; i++) {
-            vTaskDelay(pdMS_TO_TICKS(1000));
-            if (!attached && thread_net_info(&rloc, &rssi)) break;
+        if (attached) {
+            vTaskDelay(pdMS_TO_TICKS(interval * 1000));   // one long sleep, no 1 s wake-ups
+        } else {
+            for (int i = 0; i < 15 && !thread_net_info(&rloc, &rssi); i++) vTaskDelay(pdMS_TO_TICKS(1000));
         }
     }
 }

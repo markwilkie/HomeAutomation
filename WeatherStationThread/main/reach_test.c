@@ -156,7 +156,7 @@ void reach_probe_all(void)
 void reach_test_run(void)
 {
     ESP_LOGI(TAG, "M4a reachability test");
-    thread_net_start();
+    thread_net_start(false, 0);
     status_led_set(true);
     while (!thread_net_wait_attached(30000)) {
         ESP_LOGW(TAG, "not attached to Thread after 30 s, still trying");

@@ -1,72 +1,70 @@
-// Pulse counting, see pulses.h. Lockouts from the bench test (PLAN.md M3):
-//   rain: the reed closes twice per tip, 50-100 ms apart -> ignore edges for
-//         2 s after a counted one (tips are seconds apart even in a downpour).
-//   wind: 1 ms (raw edges ran ~1.4x counted on the bench; revisit in M3).
+// Pulse counting, see pulses.h. The counting runs on the LP core
+// (ulp/main.c, PLAN.md M3) so it continues while the HP core sleeps; this
+// file loads that program and turns its running totals into per-report counts.
+// Lockouts (1 ms wind, 2 s rain, from the 2026-12-05 bench test) live in
+// pulse_pins.h.
+#include <assert.h>
 #include "freertos/FreeRTOS.h"
-#include "driver/gpio.h"
-#include "esp_attr.h"
+#include "driver/rtc_io.h"
+#include "esp_err.h"
+#include "esp_log.h"
 #include "esp_timer.h"
+#include "ulp_lp_core.h"
+#include "ulp_main.h"
 #include "board.h"
+#include "pulse_pins.h"
 #include "pulses.h"
 
-#define WIND_LOCKOUT_US 1000
-#define RAIN_LOCKOUT_US 2000000
+static_assert(WS_WIND_PIN == PIN_WIND_PULSE, "pulse_pins.h and board.h disagree on the wind pin");
+static_assert(WS_RAIN_PIN == PIN_RAIN_PULSE, "pulse_pins.h and board.h disagree on the rain pin");
 
-static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
-static uint32_t s_wind, s_rain, s_wind_shortest;
-static int64_t s_wind_last, s_rain_last, s_taken_at;
+extern const uint8_t ulp_main_bin_start[] asm("_binary_ulp_main_bin_start");
+extern const uint8_t ulp_main_bin_end[] asm("_binary_ulp_main_bin_end");
 
-static void IRAM_ATTR wind_isr(void *arg)
+static const char *TAG = "pulses";
+static uint32_t s_wind_prev, s_rain_prev;
+static int64_t s_taken_at;
+
+static void lp_input(gpio_num_t pin)
 {
-    int64_t now = esp_timer_get_time();
-    portENTER_CRITICAL_ISR(&s_mux);
-    int64_t gap = now - s_wind_last;
-    if (s_wind_last == 0 || gap >= WIND_LOCKOUT_US) {
-        if (s_wind_last && s_wind && (s_wind_shortest == 0 || gap < s_wind_shortest)) s_wind_shortest = (uint32_t)gap;
-        s_wind++;
-        s_wind_last = now;
-    }
-    portEXIT_CRITICAL_ISR(&s_mux);
-}
-
-static void IRAM_ATTR rain_isr(void *arg)
-{
-    int64_t now = esp_timer_get_time();
-    portENTER_CRITICAL_ISR(&s_mux);
-    if (s_rain_last == 0 || now - s_rain_last >= RAIN_LOCKOUT_US) {
-        s_rain++;
-        s_rain_last = now;
-    }
-    portEXIT_CRITICAL_ISR(&s_mux);
+    // External pulls on the protoboard (1M up on wind, 1M down on rain);
+    // internal ones off.
+    ESP_ERROR_CHECK(rtc_gpio_init(pin));
+    ESP_ERROR_CHECK(rtc_gpio_set_direction(pin, RTC_GPIO_MODE_INPUT_ONLY));
+    ESP_ERROR_CHECK(rtc_gpio_pullup_dis(pin));
+    ESP_ERROR_CHECK(rtc_gpio_pulldown_dis(pin));
 }
 
 void pulses_init(void)
 {
-    // External pulls on the protoboard: 1M up on wind (NPN pulls low), 1M down
-    // on rain (reed closes to 3V3). Internal pulls stay off.
-    gpio_config_t c = { .pin_bit_mask = BIT64(PIN_WIND_PULSE), .mode = GPIO_MODE_INPUT,
-                        .intr_type = GPIO_INTR_NEGEDGE };
-    ESP_ERROR_CHECK(gpio_config(&c));
-    c.pin_bit_mask = BIT64(PIN_RAIN_PULSE);
-    c.intr_type = GPIO_INTR_POSEDGE;
-    ESP_ERROR_CHECK(gpio_config(&c));
-    esp_err_t e = gpio_install_isr_service(0);
-    if (e != ESP_OK && e != ESP_ERR_INVALID_STATE) ESP_ERROR_CHECK(e);
-    ESP_ERROR_CHECK(gpio_isr_handler_add(PIN_WIND_PULSE, wind_isr, NULL));
-    ESP_ERROR_CHECK(gpio_isr_handler_add(PIN_RAIN_PULSE, rain_isr, NULL));
+    lp_input(PIN_WIND_PULSE);
+    lp_input(PIN_RAIN_PULSE);
+    ESP_ERROR_CHECK(ulp_lp_core_load_binary(ulp_main_bin_start, ulp_main_bin_end - ulp_main_bin_start));
+    ulp_lp_core_cfg_t cfg = { .wakeup_source = ULP_LP_CORE_WAKEUP_SOURCE_HP_CPU };
+    ESP_ERROR_CHECK(ulp_lp_core_run(&cfg));
+    for (int i = 0; i < 100 && !ulp_running; i++) vTaskDelay(pdMS_TO_TICKS(1));
+    if (!ulp_running) ESP_LOGE(TAG, "LP-core counter didn't start");
+    else ESP_LOGI(TAG, "LP-core counter running (LP timer %lu ticks/s)", (unsigned long)ulp_ticks_per_s);
+    s_wind_prev = ulp_wind_count;
+    s_rain_prev = ulp_rain_count;
     s_taken_at = esp_timer_get_time();
 }
 
 void pulses_take(pulse_counts_t *c)
 {
     int64_t now = esp_timer_get_time();
-    portENTER_CRITICAL(&s_mux);
-    c->wind_pulses = s_wind;
-    c->wind_shortest_us = s_wind_shortest;
-    c->rain_tips = s_rain;
-    s_wind = s_rain = s_wind_shortest = 0;
-    s_wind_last = 0;                 // a gap across reports isn't a gust
-    portEXIT_CRITICAL(&s_mux);
+    // The LP core only increments the totals, so differences are race-free
+    // (and wrap correctly). The shortest gap is read, then cleared: an edge
+    // landing between the two loses one gap sample, which doesn't matter.
+    uint32_t w = ulp_wind_count, r = ulp_rain_count;
+    uint32_t shortest = ulp_wind_shortest_ticks;
+    ulp_wind_shortest_ticks = 0;
+    c->wind_pulses = w - s_wind_prev;
+    c->rain_tips = r - s_rain_prev;
+    s_wind_prev = w;
+    s_rain_prev = r;
+    uint32_t tps = ulp_ticks_per_s ? ulp_ticks_per_s : 1;
+    c->wind_shortest_us = shortest ? (uint32_t)((uint64_t)shortest * 1000000 / tps) : 0;
     c->elapsed_ms = (uint32_t)((now - s_taken_at) / 1000);
     s_taken_at = now;
 }

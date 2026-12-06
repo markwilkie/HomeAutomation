@@ -59,6 +59,9 @@ void sensors_init(void)
         .i2c_port = -1, .sda_io_num = PIN_I2C_SDA, .scl_io_num = PIN_I2C_SCL,
         .clk_source = I2C_CLK_SRC_DEFAULT, .glitch_ignore_cnt = 7,
         .flags.enable_internal_pullup = true,
+        // Light sleep powers the peripheral domain down (PLAN.md M5): let the
+        // driver save and restore the I2C registers across it.
+        .flags.allow_pd = true,
     };
     ESP_ERROR_CHECK(i2c_new_master_bus(&b, &s_bus));
     bme280_init(s_bus);

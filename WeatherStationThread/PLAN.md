@@ -469,6 +469,13 @@ Done 2026-11-16 (see Decisions). M1 can start.
     debounce window doesn't eat real pulses.
   - Shared counters read and reset atomically by the HP core each report.
 - Verify counting continues across **both** light sleep and deep sleep.
+- **Built 2026-12-06 (0.5.0, OTA'd via the HA trigger):** `main/ulp/main.c`
+  on the LP core, one LP IO interrupt for both pins (status read before
+  clear), LP-timer timestamps; lockouts 1 ms wind / 2 s rain
+  (`main/pulse_pins.h`); monotonic totals the HP core differences in
+  `pulses.c`. **Measured:** LP timer 157,616 ticks/s (≈6.3 µs/tick; the
+  estimate was ~136 kHz). Not yet tested with real pulses (spin the
+  anemometer, tip the bucket) or across sleep (needs M5).
 - Bench test with a function generator or a second board toggling pins.
 
 ### M4a — Transport reachability test (do this first, before any M4 code)
