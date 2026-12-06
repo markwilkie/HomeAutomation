@@ -812,6 +812,19 @@ delay turns out to matter.
   connector the board reset about every 30 s and read "battery 5.0 V";
   at 4.0 V it stayed up. Earlier, pulling USB with the battery connected
   through the µCurrent also reset it (cause not pinned down).
+  **Where the 2 mA goes (measured, same setup, by elimination):**
+  - Sensor board's 3V3 disconnected: floor ~0.3 mA (FireBeetle + chip in
+    light sleep; close to the 257 µA estimate's chip + board part).
+  - BME280 unplugged: still ~2 mA, so not the BME280.
+  - GPIO22/23 (MUX SEL) 0 V, SDA/SCL 3.3 V, GPIO21 (MUX EN) 3.3 V, GPIO1
+    (vane power) 0 V during sleep: all in their intended states.
+  - Turning the anemometer cups moves the floor between ~1 and ~2 mA.
+    So the anemometer draws ~1 mA extra in some rest positions (inferred:
+    an internal pull-up or LED on its NPN output; our 1M pull-up only
+    passes ~3 µA), and probably most of the remaining ~0.7 mA all the time
+    (inferred, not separated: measure with the µCurrent in its 3V3 lead).
+  - Cost (calculated): floor 1–2 mA → 24–48 mAh/day, ~2.5–5 weeks on
+    800 mAh with no sun, instead of ~6.
 - Wire the power path: panel → PlusRoc (5 V) → charge switch → VCC (P1
   pin 1); LiPo on battery connector (P4); sensors on 3V3.
 - **Measure average current on battery** with a meter in series. This is the
@@ -1025,6 +1038,12 @@ delay turns out to matter.
   from HA via M4c. Power estimate: ~19 µA at 30 s (Power §2).
 
 ## Still open
+- **Anemometer sleep current (2026-12-06, M7):** it draws ~1–2 mA
+  depending on where the cups stop, most of the station's sleep floor.
+  Options: accept it (capacity isn't the constraint, Power §2); replace it
+  with a reed-switch anemometer (no rest current, LP core counts it the
+  same way); or switch it off at night or in low-battery mode (loses wind
+  then). Mark to decide.
 
 
 New questions go here — ask Mark, don't guess.
