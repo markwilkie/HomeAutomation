@@ -854,12 +854,20 @@ with its `deploy.sh`; the station publishes **no** discovery config
   tested: rollback of a bad image (one that never delivers a report).
 - **Wind units: knots (Mark, 2026-12-06).** Firmware reports knots from
   1.75 m/s per rev/s (3.40 kn); the old `WindRain.h` WINDFACTOR 3.91 was mph.
+- **OTA trigger (Mark, 2026-12-06):** both. The manifest on wyse stays the
+  description of the image (version, path, size, SHA-256). The trigger is a
+  retained `weatherstation/cmd/ota` topic, read with `weatherstation/cmd/#`
+  in the same subscription as the interval (built together with the cmd
+  topics). Backstop so a broken MQTT command path can't strand the station:
+  check the manifest after every Thread join and once a day; the 30 min poll
+  goes away. Measured before deciding: one manifest check ≈ 0.8 s, about one
+  report cycle. Unverified until built: esp-mqtt delivering retained
+  messages within the short per-report session, and the subscribe's cost.
 
 ## Still open
 
-- **OTA trigger (2026-12-05):** the plan said a retained MQTT topic (B1) or
-  the relay's reply (B2). Built instead: the station polls a manifest on the
-  dashboard's nginx, which works whatever M4a picks. Keep that, or move the
-  trigger to MQTT once B1 exists?
+- **SED poll period (2026-12-06):** how often the sleeping station wakes to
+  poll its Thread parent between reports. Not set anywhere in this plan yet;
+  it sets idle current and how fast a message to the station gets through.
 
 New questions go here — ask Mark, don't guess.
