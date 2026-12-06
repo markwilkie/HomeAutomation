@@ -728,6 +728,19 @@ delay turns out to matter.
 - Measure average current on J5 for: light-sleep SED, and deep sleep with
   re-attach every cycle. Pick the lower one that keeps reports reliable.
   Record both numbers here.
+- **Built 2026-12-06 (0.6.0–0.6.3, OTA'd):** SED (`mode 0x04`, rx-on:no) with
+  the poll period from HA (default 30 s; **measured** idle polls every 30 s),
+  100 ms fast polling during the MQTT session and OTA; automatic light sleep
+  (`CONFIG_PM_ENABLE`, tickless idle, peripheral power-down, 802.15.4 sleep,
+  flash power-down, 1000 Hz tick — as ESP-IDF's ot_sleepy_device example);
+  no-light-sleep lock around the sensor read (MUX settle waits); I2C
+  `allow_pd`; one long wait between reports. **Measured:** MQTT session
+  1.6–1.9 s (was 1.3 s rx-on); OTA download 352 s (was 237 s rx-on).
+  **Observed:** the USB console drops between reports even with
+  `USJ_NO_AUTO_LS_ON_CONNECTION`, which suggests the chip light-sleeps with USB
+  attached too (unverified; the console reconnects at each wake). Not yet
+  measured: sleep current (needs the meter on battery, M7); deep sleep
+  alternative.
 
 ### M6 — OTA (DevKitC)
 - Implement per the OTA section (image served by an existing web server on wyse). Test: update, bad image rollback,
@@ -750,6 +763,17 @@ delay turns out to matter.
   MQTT"; `publish-ota.ps1` approved and run; update 0.3.0 → 0.3.1 tested on
   the FireBeetle (Decisions: "OTA tested end to end"). Still to test: bad
   image rollback, power loss mid-download.
+  **Tested 2026-12-06:** (1) bad image: 0.6.2 built with the test hook
+  (gitignored `main/ota_test_break.h`, never reports) installed, rebooted
+  after 10 min, the bootloader rolled back to 0.6.1, and 0.6.1 refused to
+  reinstall 0.6.2 ("rolled back earlier") although HA still requested it.
+  (2) reset mid-download: esptool reset ~100 s into the 0.6.3 download
+  (~28 %); the board restarted (uptime reset), downloaded 0.6.3 again from
+  0 % after rejoining (join backstop) and confirmed it. The console missed
+  the boot right after the reset (USB re-enumerating), so "it booted the
+  old image" is inferred from the restart and the fresh download. A real
+  power cut wasn't tried (needs unplugging); a reset leaves flash in the
+  same state.
 
 ### M7 — Port to FireBeetle
 - Build with `sdkconfig.defaults.firebeetle`. Verify battery ADC on GPIO0
