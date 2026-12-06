@@ -741,6 +741,15 @@ delay turns out to matter.
   attached too (unverified; the console reconnects at each wake). Not yet
   measured: sleep current (needs the meter on battery, M7); deep sleep
   alternative.
+- **Bug, 2026-12-06 (0.6.0–0.6.3, the sleep builds; 0.5.0 was fine):** with
+  peripheral power-down, the ADC set up once at boot read full scale after
+  a sleep: in HA, battery 8.19 V (meter: 4.16 V) and illuminance 100000 lux.
+  **From HA history:** in each version the first report after boot was right
+  and every later one wrong, consistent with the first light sleep breaking
+  it (cause inferred, not traced in the driver). Fixed in 0.6.4: the ADC
+  is set up before each sensor read and released after (sensors.c
+  `adc_open`/`adc_close`). **Confirmed** (OTA'd 22:45 UTC): four reports in
+  a row, three of them after sleeping, read 4.15–4.17 V and 23–26 lux.
 
 ### M6 — OTA (DevKitC)
 - Implement per the OTA section (image served by an existing web server on wyse). Test: update, bad image rollback,
@@ -774,10 +783,22 @@ delay turns out to matter.
   old image" is inferred from the restart and the fresh download. A real
   power cut wasn't tried (needs unplugging); a reset leaves flash in the
   same state.
+  (3) power loss mid-download, by accident (2026-12-06, 0.6.3 → 0.6.4):
+  the 0.6.4 download started 22:35:23 UTC (nginx log); Mark unplugged USB
+  at ~22:39 and the board restarted (uptime 0, still 0.6.3), downloaded
+  again from 22:39:36 and booted 0.6.4 at 22:45. **Observed once:**
+  unplugging USB with the battery attached reset the board, where it should
+  have carried on from the battery. Not yet known why (power-path dip at
+  the switchover?); worth repeating with the meter on VCC.
 
 ### M7 — Port to FireBeetle
 - Build with `sdkconfig.defaults.firebeetle`. Verify battery ADC on GPIO0
   against a multimeter and calibrate the divider factor.
+  **Measured 2026-12-06:** meter 4.16 V on the battery; the station
+  reported 4.16–4.17 V before the sleep bug (M5), with the default x2 and
+  `WS_BATTERY_CAL_PERMILLE` 1000. That's within one 10 mV step, so no
+  calibration needed (an assumption: the meter and the reports weren't
+  taken at the same moment, and the reading is one point near full).
 - Wire the power path: panel → PlusRoc (5 V) → charge switch → VCC (P1
   pin 1); LiPo on battery connector (P4); sensors on 3V3.
 - **Measure average current on battery** with a meter in series. This is the

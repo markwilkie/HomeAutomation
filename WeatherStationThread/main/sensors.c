@@ -45,16 +45,6 @@ void sensors_init(void)
     gpio_config_t in = { .pin_bit_mask = BIT64(PIN_MOISTURE), .mode = GPIO_MODE_INPUT };  // 1M pull-down on board
     ESP_ERROR_CHECK(gpio_config(&in));
 
-    adc_oneshot_unit_init_cfg_t u = { .unit_id = ADC_UNIT_1 };
-    ESP_ERROR_CHECK(adc_oneshot_new_unit(&u, &s_adc));
-    adc_oneshot_chan_cfg_t c = { .atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_DEFAULT };
-    for (int i = 0; i < 3; i++) {
-        ESP_ERROR_CHECK(adc_oneshot_config_channel(s_adc, ADC_CHS[i], &c));
-        adc_cali_curve_fitting_config_t cc = { .unit_id = ADC_UNIT_1, .chan = ADC_CHS[i],
-                                               .atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_DEFAULT };
-        if (adc_cali_create_scheme_curve_fitting(&cc, &s_cali[i]) != ESP_OK) s_cali[i] = NULL;
-    }
-
     i2c_master_bus_config_t b = {
         .i2c_port = -1, .sda_io_num = PIN_I2C_SDA, .scl_io_num = PIN_I2C_SCL,
         .clk_source = I2C_CLK_SRC_DEFAULT, .glitch_ignore_cnt = 7,
@@ -65,6 +55,34 @@ void sensors_init(void)
     };
     ESP_ERROR_CHECK(i2c_new_master_bus(&b, &s_bus));
     bme280_init(s_bus);
+}
+
+// The ADC is set up for each read and released after, not once at boot:
+// light sleep powers the peripheral domain down (PLAN.md M5) and the oneshot
+// driver doesn't restore the ADC afterwards. Set up once at boot, every
+// reading after the first sleep came back pinned at full scale (battery
+// 8.19 V, LDR 100000 lux; 2026-12-06, 0.6.x).
+static void adc_open(void)
+{
+    adc_oneshot_unit_init_cfg_t u = { .unit_id = ADC_UNIT_1 };
+    ESP_ERROR_CHECK(adc_oneshot_new_unit(&u, &s_adc));
+    adc_oneshot_chan_cfg_t c = { .atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_DEFAULT };
+    for (int i = 0; i < 3; i++) {
+        ESP_ERROR_CHECK(adc_oneshot_config_channel(s_adc, ADC_CHS[i], &c));
+        adc_cali_curve_fitting_config_t cc = { .unit_id = ADC_UNIT_1, .chan = ADC_CHS[i],
+                                               .atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_DEFAULT };
+        if (adc_cali_create_scheme_curve_fitting(&cc, &s_cali[i]) != ESP_OK) s_cali[i] = NULL;
+    }
+}
+
+static void adc_close(void)
+{
+    for (int i = 0; i < 3; i++) {
+        if (s_cali[i]) adc_cali_delete_scheme_curve_fitting(s_cali[i]);
+        s_cali[i] = NULL;
+    }
+    adc_oneshot_del_unit(s_adc);
+    s_adc = NULL;
 }
 
 // Average of 16 reads in mV. The old code also rejected noisy sets
@@ -158,6 +176,8 @@ void sensors_read(sensor_data_t *d)
         d->heat_index_c = heat_index(d->temp_c, d->humidity_pct);
     }
 
+    adc_open();
+
     // Vane and moisture share GPIO1's switched power: on only for the read,
     // so the moisture traces don't corrode under DC (PLAN.md M2).
     out_set(PIN_VANE_PWR, 1);
@@ -192,6 +212,7 @@ void sensors_read(sensor_data_t *d)
 #if HAS_BATTERY_SENSE
     d->battery_v = adc_mv(A_BAT) * 2 / 1000.0f * CONFIG_WS_BATTERY_CAL_PERMILLE / 1000.0f;
 #endif
+    adc_close();
     ESP_LOGD(TAG, "vane %d mV, ldr %d mV, uv %d/%d/%d mV", d->vane_mv, d->ldr_mv,
              d->uv_mv[0], d->uv_mv[1], d->uv_mv[2]);
 }
