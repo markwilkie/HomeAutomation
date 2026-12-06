@@ -4,8 +4,8 @@
 # manifest the station polls (main/ota.h). The manifest goes last, so a
 # station never sees a manifest for a half-copied image.
 #
-# Copying with scp is an agreed exception to "deploy to wyse via GitHub only":
-# images are build output, not source (Mark, 2026-12-06; PLAN.md decisions).
+# Copying with scp is fine: the git-only rule for wyse covers source and
+# config, and images are build output (Mark, 2026-12-06).
 #   .\build.ps1 -Board firebeetle     (bump version.txt first: the station
 #   .\publish-ota.ps1                  updates when the version differs)
 param(

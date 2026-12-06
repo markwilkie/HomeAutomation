@@ -835,8 +835,13 @@ with its `deploy.sh`; the station publishes **no** discovery config
 10. **Low-battery mode:** yes, longer report interval below a threshold (M4
     shared requirements). Was open item F.
 - **Publishing OTA images (2026-12-06, Mark):** copy them to wyse with scp
-  (`publish-ota.ps1`). Images are build output, so this is an exception to
-  "deploy to wyse via GitHub only"; everything else still goes through git.
+  (`publish-ota.ps1`). The git-only rule covers source and config; binaries
+  may be copied.
+- **OTA tested end to end, measured 2026-12-06:** 0.3.0 → 0.3.1 over Thread
+  (FireBeetle on USB, bench, parent RSSI ≈ −43). Manifest read, 836,208 B
+  downloaded into ota_1 in **243 s (≈3.4 KB/s)**, SHA-256 OK, rebooted into
+  ota_1, first report delivered 1.75 s after boot, image confirmed. Not yet
+  tested: rollback of a bad image (one that never delivers a report).
 
 ## Still open
 
