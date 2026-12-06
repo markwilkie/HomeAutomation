@@ -4,9 +4,8 @@
 # manifest the station polls (main/ota.h). The manifest goes last, so a
 # station never sees a manifest for a half-copied image.
 #
-# NOT RUN YET (2026-12-05): copying files to wyse goes against "deploy to wyse
-# via GitHub only"; firmware images are build output, not repo files, so this
-# needs Mark's OK first (PLAN.md "Still open").
+# Copying with scp is an agreed exception to "deploy to wyse via GitHub only":
+# images are build output, not source (Mark, 2026-12-06; PLAN.md decisions).
 #   .\build.ps1 -Board firebeetle     (bump version.txt first: the station
 #   .\publish-ota.ps1                  updates when the version differs)
 param(

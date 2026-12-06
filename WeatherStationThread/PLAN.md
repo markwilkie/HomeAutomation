@@ -834,6 +834,9 @@ with its `deploy.sh`; the station publishes **no** discovery config
    good now"); recalibrate the factor per M3. Was open item E.
 10. **Low-battery mode:** yes, longer report interval below a threshold (M4
     shared requirements). Was open item F.
+- **Publishing OTA images (2026-12-06, Mark):** copy them to wyse with scp
+  (`publish-ota.ps1`). Images are build output, so this is an exception to
+  "deploy to wyse via GitHub only"; everything else still goes through git.
 
 ## Still open
 
@@ -841,11 +844,6 @@ with its `deploy.sh`; the station publishes **no** discovery config
   the relay's reply (B2). Built instead: the station polls a manifest on the
   dashboard's nginx, which works whatever M4a picks. Keep that, or move the
   trigger to MQTT once B1 exists?
-- **Publishing images:** `publish-ota.ps1` scp's the .bin + manifest to wyse.
-  The standing rule is "deploy to wyse via GitHub only, never copy files";
-  firmware images are build output, not repo files. OK to copy them, or
-  should images go another way (e.g. a git-tracked firmware folder pulled on
-  wyse)?
 - **Wind units:** old `WindRain.h` says WINDFACTOR 3.91 = mph ("1.75 m/s per
   revolution, 3.9mph"), but the old readme says wind_speed is in knots. The
   new firmware reports knots from 1.75 m/s per rev/s (3.40 kn). Confirm
