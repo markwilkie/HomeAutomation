@@ -10,6 +10,7 @@
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "board.h"
+#include "logbuf.h"
 #include "status_led.h"
 #if CONFIG_WS_BENCH_TEST
 #include "bench_test.h"
@@ -40,6 +41,7 @@ static const char *reset_reason_str(esp_reset_reason_t r)
 
 void app_main(void)
 {
+    logbuf_init();
     uint8_t mac[6];
     esp_read_mac(mac, ESP_MAC_BASE);
     ESP_LOGI(TAG, "Weather station %s on %s", esp_app_get_description()->version, BOARD_NAME);

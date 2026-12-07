@@ -14,4 +14,8 @@ bool mqtt_report_send(const char *json);
 // once). Set before mqtt_report_send(); NULL = plain report.
 typedef bool (*mqtt_live_keep_fn)(void);
 typedef void (*mqtt_live_sample_fn)(char *buf, int len);
+// One extra retained message to publish (QoS 0) right after the next report,
+// e.g. the boot log. NULL = none. The caller keeps `payload` alive until
+// mqtt_report_send() returns.
+void mqtt_report_set_extra(const char *topic, const char *payload);
 void mqtt_report_set_live(const char *topic, int period_ms, mqtt_live_keep_fn keep_going, mqtt_live_sample_fn sample);

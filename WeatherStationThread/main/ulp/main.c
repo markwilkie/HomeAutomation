@@ -28,11 +28,18 @@
 volatile uint32_t wind_count;            // counted wind pulses, ever
 volatile uint32_t rain_count;            // counted rain tips, ever
 volatile uint32_t wind_shortest_ticks;   // shortest gap between counted wind pulses since the HP core cleared it (0 = none)
+volatile uint32_t wind_max3s;            // most wind pulses in any 3 consecutive 1-s slots since the HP core cleared it (WMO-style 3-s gust)
 volatile uint32_t ticks_per_s;           // LP timer ticks per second, for the HP core's conversion
 volatile uint32_t running;               // set once the counters are live
 
 static uint64_t wind_lockout, rain_lockout;
 static uint64_t wind_last, rain_last;    // LP timer value at the last counted edge (0 = none yet)
+// 3-second gust (2026-12-07, Mark: use the standard 3-s gust): pulses per
+// 1-s slot (slot = LP timer / ticks_per_s), last three slots kept. Updated
+// at each pulse; with no pulses the window sum can't grow, so no timer
+// wake-ups are needed.
+static uint64_t slot_cur;
+static uint32_t slot_n[3];               // [0] = current slot, [1] = previous, [2] = the one before
 
 void LP_CORE_ISR_ATTR ulp_lp_core_lp_io_intr_handler(void)
 {
@@ -49,6 +56,17 @@ void LP_CORE_ISR_ATTR ulp_lp_core_lp_io_intr_handler(void)
             }
             wind_count++;
             wind_last = now;
+            uint64_t slot = now / ticks_per_s;
+            if (slot != slot_cur) {
+                uint64_t d = slot - slot_cur;
+                if (d >= 3) { slot_n[2] = slot_n[1] = slot_n[0] = 0; }
+                else if (d == 2) { slot_n[2] = slot_n[0]; slot_n[1] = slot_n[0] = 0; }
+                else { slot_n[2] = slot_n[1]; slot_n[1] = slot_n[0]; slot_n[0] = 0; }
+                slot_cur = slot;
+            }
+            slot_n[0]++;
+            uint32_t sum = slot_n[0] + slot_n[1] + slot_n[2];
+            if (sum > wind_max3s) wind_max3s = sum;
         }
     }
     if (st & (1u << WS_RAIN_PIN)) {

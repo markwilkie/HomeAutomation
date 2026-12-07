@@ -26,6 +26,22 @@ static const char *TAG = "pulses";
 static uint32_t s_wind_prev, s_rain_prev;
 static int64_t s_taken_at;
 static bool s_anemo_on, s_wind_valid;
+static uint32_t s_lp_restarts;
+static esp_err_t s_lp_load_err, s_lp_run_err;
+static int s_lp_mode;            // 0 = not running, 1 = first try, 2 = second try
+
+static bool lp_try(int settle_ms)
+{
+    ulp_lp_core_stop();
+    vTaskDelay(pdMS_TO_TICKS(settle_ms));
+    s_lp_load_err = ulp_lp_core_load_binary(ulp_main_bin_start, ulp_main_bin_end - ulp_main_bin_start);
+    if (s_lp_load_err != ESP_OK) { ESP_LOGE(TAG, "LP load: %s", esp_err_to_name(s_lp_load_err)); return false; }
+    ulp_lp_core_cfg_t cfg = { .wakeup_source = ULP_LP_CORE_WAKEUP_SOURCE_HP_CPU };
+    s_lp_run_err = ulp_lp_core_run(&cfg);
+    if (s_lp_run_err != ESP_OK) { ESP_LOGE(TAG, "LP run: %s", esp_err_to_name(s_lp_run_err)); return false; }
+    for (int i = 0; i < 200 && !ulp_running; i++) vTaskDelay(pdMS_TO_TICKS(1));
+    return ulp_running;
+}
 
 static void lp_input(gpio_num_t pin)
 {
@@ -47,10 +63,32 @@ static void anemometer_power(int on)
     gpio_hold_en(PIN_ANEMO_PWR);
 }
 
+// Load and start the LP-core counter. Stop it first: a software restart
+// (every OTA update) resets the HP core but not the LP core, which keeps
+// running the previous image's program; loading over a running program can
+// leave it hung. Found 2026-12-07 on the roof: 0.7.2 reported
+// lp_running = false after an OTA restart, and no wind had been counted
+// since the move (cups turning).
+// If it doesn't start, try once more after a longer pause, and record which
+// worked (diagnostics, 0.7.4). (The C6 has no LP ROM, so there's no
+// "skip the ROM" variant to try.)
+static void lp_start(void)
+{
+    s_lp_mode = lp_try(2) ? 1 : lp_try(50) ? 2 : 0;
+    if (!s_lp_mode) ESP_LOGE(TAG, "LP-core counter didn't start (load %s, run %s)",
+                             esp_err_to_name(s_lp_load_err), esp_err_to_name(s_lp_run_err));
+    else ESP_LOGI(TAG, "LP-core counter running (%s, LP timer %lu ticks/s)",
+                  s_lp_mode == 1 ? "first try" : "second try", (unsigned long)ulp_ticks_per_s);
+    // Fresh program: totals start at 0.
+    s_wind_prev = ulp_wind_count;
+    s_rain_prev = ulp_rain_count;
+}
+
 void pulses_init(void)
 {
     gpio_set_level(PIN_ANEMO_PWR, 1);
-    gpio_config_t o = { .pin_bit_mask = BIT64(PIN_ANEMO_PWR), .mode = GPIO_MODE_OUTPUT };
+    // Input too, so pulses_diag() can read the real pin level back.
+    gpio_config_t o = { .pin_bit_mask = BIT64(PIN_ANEMO_PWR), .mode = GPIO_MODE_INPUT_OUTPUT };
     ESP_ERROR_CHECK(gpio_config(&o));
     anemometer_power(1);
     s_anemo_on = s_wind_valid = true;
@@ -58,19 +96,19 @@ void pulses_init(void)
 
     lp_input(PIN_WIND_PULSE);
     lp_input(PIN_RAIN_PULSE);
-    ESP_ERROR_CHECK(ulp_lp_core_load_binary(ulp_main_bin_start, ulp_main_bin_end - ulp_main_bin_start));
-    ulp_lp_core_cfg_t cfg = { .wakeup_source = ULP_LP_CORE_WAKEUP_SOURCE_HP_CPU };
-    ESP_ERROR_CHECK(ulp_lp_core_run(&cfg));
-    for (int i = 0; i < 100 && !ulp_running; i++) vTaskDelay(pdMS_TO_TICKS(1));
-    if (!ulp_running) ESP_LOGE(TAG, "LP-core counter didn't start");
-    else ESP_LOGI(TAG, "LP-core counter running (LP timer %lu ticks/s)", (unsigned long)ulp_ticks_per_s);
-    s_wind_prev = ulp_wind_count;
-    s_rain_prev = ulp_rain_count;
+    lp_start();
     s_taken_at = esp_timer_get_time();
 }
 
 void pulses_take(pulse_counts_t *c)
 {
+    // Self-repair: if the counter isn't running, restart it (this span's
+    // counts are lost either way; the restart count is in the report).
+    if (!ulp_running) {
+        s_lp_restarts++;
+        ESP_LOGE(TAG, "LP-core counter not running: restarting it (%lu)", (unsigned long)s_lp_restarts);
+        lp_start();
+    }
     int64_t now = esp_timer_get_time();
     // The LP core only increments the totals, so differences are race-free
     // (and wrap correctly). The shortest gap is read, then cleared: an edge
@@ -78,6 +116,8 @@ void pulses_take(pulse_counts_t *c)
     uint32_t w = ulp_wind_count, r = ulp_rain_count;
     uint32_t shortest = ulp_wind_shortest_ticks;
     ulp_wind_shortest_ticks = 0;
+    c->wind_max3s = ulp_wind_max3s;
+    ulp_wind_max3s = 0;
     c->wind_pulses = w - s_wind_prev;
     c->rain_tips = r - s_rain_prev;
     s_wind_prev = w;
@@ -101,6 +141,7 @@ void pulses_set_anemometer(bool on)
         vTaskDelay(pdMS_TO_TICKS(20));
         s_wind_prev = ulp_wind_count;
         ulp_wind_shortest_ticks = 0;
+        ulp_wind_max3s = 0;
         s_taken_at = esp_timer_get_time();
         s_wind_valid = true;
     } else {
@@ -110,3 +151,16 @@ void pulses_set_anemometer(bool on)
 }
 
 bool pulses_anemometer_on(void) { return s_anemo_on; }
+
+void pulses_diag(pulse_diag_t *d)
+{
+    d->wind_total = ulp_wind_count;
+    d->rain_total = ulp_rain_count;
+    d->lp_running = ulp_running;
+    d->lp_restarts = s_lp_restarts;
+    d->lp_mode = s_lp_mode;
+    d->lp_load_err = s_lp_load_err;
+    d->lp_run_err = s_lp_run_err;
+    d->wind_pin = rtc_gpio_get_level(PIN_WIND_PULSE);
+    d->anemo_pwr_pin = gpio_get_level(PIN_ANEMO_PWR);
+}

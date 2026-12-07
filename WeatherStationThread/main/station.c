@@ -24,6 +24,7 @@
 #include "mqtt_report.h"
 #include "ota.h"
 #include "settings.h"
+#include "logbuf.h"
 #include "reach_test.h"
 #include "pulses.h"
 #include "sensors.h"
@@ -37,11 +38,12 @@ static const char *TAG = "station";
 // "1.75 m/s per revolution, 3.9mph, or 20 pulses"). 1.75 m/s = 3.4017 kn.
 #define PULSES_PER_REV   20.0f
 #define KN_PER_REV_S     3.4017f
-// Gust from the shortest pulse gap: PLAN.md M3 keeps the old GUSTFACTOR .225
-// as a starting value (retune against the old station in M8); old limits:
-#define GUST_FACTOR      0.225f
-#define LOW_WIND_KN      2.0f
-#define GUST_LIMIT       7.0f
+// Gust: the WMO/NWS definition, the highest 3-second average speed in the
+// report period (Mark, 2026-12-07), from the LP core's most pulses in any 3
+// consecutive 1-s slots. Replaced the old station's peak from the single
+// shortest pulse gap (~50 ms at 3 kn, reads higher than a standard gust),
+// which is still sent as diag.peak_kn for comparison.
+#define GUST_WINDOW_S    3.0f
 // Rain: one count per tip (2 s lockout), 0.0204 in per tip (PLAN.md M3).
 #define RAIN_IN_PER_TIP  0.0204f
 
@@ -177,7 +179,13 @@ void station_run(void)
     power_init();
     charge_init();
     sensors_init();
+    // Awake while the LP-core counter is loaded and started: automatic light
+    // sleep is already on (power_init) and would otherwise power the
+    // peripheral domain down in the middle of pulses_init's short waits
+    // (suspected cause of the counter not starting, 2026-12-07).
+    stay_awake(true);
     pulses_init();
+    stay_awake(false);
     thread_net_start(true, settings_get()->poll_period_s * 1000u);
     mqtt_report_set_live(VANE_LIVE_TOPIC, 1000, vane_live_keep, vane_live_sample);
 
@@ -195,20 +203,22 @@ void station_run(void)
         // shortest gap.
         static pulse_counts_t carry;
         pulse_counts_t pc;
+        stay_awake(true);                     // pulses_take may restart the LP core
         pulses_take(&pc);
+        stay_awake(false);
         pc.wind_pulses += carry.wind_pulses;
         pc.rain_tips += carry.rain_tips;
         pc.elapsed_ms += carry.elapsed_ms;
         if (carry.wind_shortest_us && (!pc.wind_shortest_us || carry.wind_shortest_us < pc.wind_shortest_us))
             pc.wind_shortest_us = carry.wind_shortest_us;
+        if (carry.wind_max3s > pc.wind_max3s) pc.wind_max3s = carry.wind_max3s;
         if (carry.elapsed_ms && !carry.wind_valid) pc.wind_valid = false;
         charge_update(s.bme_ok, s.temp_c);
 
         float secs = pc.elapsed_ms / 1000.0f;
         float wind = secs > 0 ? pc.wind_pulses / PULSES_PER_REV / secs * KN_PER_REV_S : 0;
-        float gust = pc.wind_shortest_us ? (1e6f / pc.wind_shortest_us) / PULSES_PER_REV * GUST_FACTOR * KN_PER_REV_S : 0;
-        // Old WindRainHandler: a gust far above the mean (or with no wind) is a glitch.
-        if (gust > wind * GUST_LIMIT || (wind < LOW_WIND_KN && gust > wind * GUST_LIMIT)) gust = wind;
+        float gust = pc.wind_max3s / GUST_WINDOW_S / PULSES_PER_REV * KN_PER_REV_S;
+        float peak = pc.wind_shortest_us ? (1e6f / pc.wind_shortest_us) / PULSES_PER_REV * KN_PER_REV_S : 0;
 
         // Low-battery mode (Decision 10): stretch the interval below the
         // threshold (HA setting, default 3.55 V), back to normal 0.1 V higher.
@@ -237,6 +247,23 @@ void station_run(void)
             cJSON_AddNumberToObject(j, "wind_gust", r2(gust));
         }
         cJSON_AddBoolToObject(j, "anemometer", pulses_anemometer_on());
+        {
+            pulse_diag_t pd;
+            pulses_diag(&pd);
+            cJSON *dg = cJSON_AddObjectToObject(j, "diag");
+            cJSON_AddNumberToObject(dg, "wind_pulses", pc.wind_pulses);
+            cJSON_AddNumberToObject(dg, "max3s_pulses", pc.wind_max3s);
+            cJSON_AddNumberToObject(dg, "peak_kn", r2(peak));
+            cJSON_AddNumberToObject(dg, "wind_total", pd.wind_total);
+            cJSON_AddNumberToObject(dg, "rain_total", pd.rain_total);
+            cJSON_AddBoolToObject(dg, "lp_running", pd.lp_running);
+            cJSON_AddNumberToObject(dg, "lp_restarts", pd.lp_restarts);
+            cJSON_AddNumberToObject(dg, "lp_mode", pd.lp_mode);
+            cJSON_AddNumberToObject(dg, "lp_load_err", pd.lp_load_err);
+            cJSON_AddNumberToObject(dg, "lp_run_err", pd.lp_run_err);
+            cJSON_AddNumberToObject(dg, "wind_pin", pd.wind_pin);
+            cJSON_AddNumberToObject(dg, "anemo_pwr_pin", pd.anemo_pwr_pin);
+        }
         cJSON_AddBoolToObject(j, "vane_calibrated", sensors_vane_calibrated());
         cJSON_AddNumberToObject(j, "wind_direction", s.wind_dir_deg);
         cJSON_AddStringToObject(j, "wind_direction_label", s.wind_dir_label);
@@ -266,8 +293,17 @@ void station_run(void)
             cJSON_AddNumberToObject(j, "parent_rssi", rssi);
         }
         char *json = cJSON_PrintUnformatted(j);
+        // Boot log to weatherstation/log (retained) with the first delivered
+        // report after each boot: the only way to see it on the roof.
+        static bool log_sent;
+        static char logcopy[LOGBUF_SIZE + 1];
+        if (!log_sent) {
+            logbuf_copy(logcopy, sizeof logcopy);
+            mqtt_report_set_extra("weatherstation/log", logcopy);
+        }
         thread_net_fast_poll(true);           // the exchange, then back to the slow poll
         bool delivered = report_send(json, attached);
+        if (delivered && !log_sent) { log_sent = true; mqtt_report_set_extra(NULL, NULL); }
         carry = delivered ? (pulse_counts_t){ 0 } : pc;
         cJSON_free(json);
         cJSON_Delete(j);

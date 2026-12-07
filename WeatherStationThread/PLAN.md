@@ -487,6 +487,23 @@ Done 2026-11-16 (see Decisions). M1 can start.
     timestamps are already real µs. Keep `WindRain.h`'s `GUSTFACTOR .225`
     (one pulse → rev/s) as the starting value, then check gusts against the
     old station side by side in M8 and retune.
+    **Wrong, corrected 2026-12-07 (0.7.5):** the old ULP timed how long a
+    pulse stayed *low*; both factors together turned that into a speed. The
+    LP core times the gap between falling edges — a full pulse period — so
+    gust = 1/(20 × gap) rev/s with **no factor** (GUST_FACTOR 1). With .225
+    every gust was 22.5 % of the real value and came out below the average
+    on the roof (0.7.4: gust 1.51 vs mean 2.57 kn). Still check against the
+    old station in M8.
+    **Superseded the same night (0.7.6, Mark: "switch to the three-second
+    standard"):** gust is now the WMO/NWS definition, the highest 3-second
+    average in the report period. The LP core counts pulses in 1-s slots
+    (LP timer / ticks_per_s) and keeps the most pulses in any 3 consecutive
+    slots (`wind_max3s`, cleared by the HP core each report); gust =
+    max3s / 3 s / 20 × 3.4017 kn. No glitch filter (a 3-s average doesn't
+    need the old 7×-mean one). The single-gap peak is still reported as
+    `diag.peak_kn`. **Measured on the roof:** mean 0.96 / gust 3.40 / peak
+    4.67 kn, then 2.60 / 5.84 / 8.43 kn (mean < 3-s gust < peak, as
+    expected).
   - Rain (GPIO5): count rising edges. **Lockout 2 s from the last counted
     edge** (measured 2026-12-05: two reed closures per tip, 50–100 ms apart;
     at 10 in/h a 0.0204 in bucket tips only every ~7 s). One count = one tip.
@@ -1017,6 +1034,26 @@ delay turns out to matter.
   attempts per HA-requested version (one per report) after a failed
   download or no server; a version not offered / rolled back still isn't
   retried. 0.7.1 then installed in one go (00:46–00:52, RSSI -66/-67).
+- **Wind counter not running on the roof (2026-12-07), fixed in 0.7.4:**
+  wind read 0 since the move although the cups turned (Mark). 0.7.2 added
+  report diagnostics (`diag`: pulse counts, LP-core running flag, pin
+  levels): `lp_running` false, wind pin toggling 1/0, anemometer power pin
+  1 — so the anemometer and wiring were fine and the LP core had never
+  started. 0.7.3 (stop the LP core before loading, self-restart when found
+  stopped) still failed: 4 restarts, none ran. 0.7.4 holds the
+  no-light-sleep PM lock while the LP core is loaded/started (pulses_init,
+  and pulses_take's self-restart): it started on the first try and counted
+  1875 and 945 pulses in the next two reports, across light sleep.
+  **Cause inferred, not traced:** automatic light sleep (on since
+  power_init, before pulses_init) powered the peripheral domain down during
+  pulses_init's short waits and the LP core start didn't take. 0.6.5's
+  start worked by chance. Wind wasn't counted from ~00:05 to 02:40 UTC.
+  Kept in 0.7.4+: the `diag` object in each report, the self-restart (count
+  in `diag.lp_restarts`), and the boot log on `weatherstation/log`
+  (retained, last ~1.5 KB; OpenThread lines left out from 0.7.5).
+- **Known:** the first report after a boot uses the old direction table:
+  the calibration only arrives with the first settings message (RAM-only
+  settings). Store it in NVS to fix.
 - **Vane calibration mode (0.7.0/0.7.1 + HA, 2026-12-07):** Weather
   dashboard → "Vane calibration" tab. The switch arrives with the settings
   at a report; the station then keeps that MQTT session open and publishes
@@ -1098,6 +1135,8 @@ delay turns out to matter.
    the day value.
 9. **Gust:** keep the old shortest-pulse method (Mark: "it's working pretty
    good now"); recalibrate the factor per M3. Was open item E.
+   **Changed 2026-12-07:** WMO/NWS 3-second gust instead (Mark: "Switch to
+   the three-second standard"); the old peak stays in `diag.peak_kn` (M3).
 10. **Low-battery mode:** yes, longer report interval below a threshold (M4
     shared requirements). Was open item F.
 - **Publishing OTA images (2026-12-06, Mark):** copy them to wyse with scp

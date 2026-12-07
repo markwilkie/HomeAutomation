@@ -143,6 +143,14 @@ static esp_transport_handle_t v6_transport_new(void)
 
 // ---- One report -------------------------------------------------------------
 
+static const char *s_extra_topic, *s_extra_payload;
+
+void mqtt_report_set_extra(const char *topic, const char *payload)
+{
+    s_extra_topic = topic;
+    s_extra_payload = payload;
+}
+
 static const char *s_live_topic;
 static int s_live_period_ms;
 static mqtt_live_keep_fn s_live_keep;
@@ -269,6 +277,8 @@ bool mqtt_report_send(const char *json)
             b = xEventGroupWaitBits(r->bits, BIT_PUBLISHED | BIT_FAILED, pdFALSE, pdFALSE, pdMS_TO_TICKS(20000));
             ok = b & BIT_PUBLISHED;
         }
+        if (ok && s_extra_topic && s_extra_payload)
+            esp_mqtt_client_publish(client, s_extra_topic, s_extra_payload, 0, 0, 1);
         // Settings from HA (M4c): subscribe, take the retained message.
         if (ok) {
             int64_t ts = esp_timer_get_time();

@@ -7,7 +7,8 @@
 
 typedef struct {
     uint32_t wind_pulses;
-    uint32_t wind_shortest_us;   // shortest gap between wind pulses, 0 if under 2 pulses
+    uint32_t wind_shortest_us;   // shortest gap between wind pulses, 0 if under 2 pulses (old-style peak, diagnostics)
+    uint32_t wind_max3s;         // most wind pulses in any 3 consecutive 1-s slots (3-s gust)
     uint32_t rain_tips;
     uint32_t elapsed_ms;         // since the previous pulses_take() (or since the anemometer came on)
     bool wind_valid;             // anemometer powered for the whole span: wind_* mean something
@@ -20,3 +21,14 @@ void pulses_take(pulse_counts_t *c);
 // pulses from before (or a power-up glitch) aren't counted.
 void pulses_set_anemometer(bool on);
 bool pulses_anemometer_on(void);
+// Diagnostics for the report (2026-12-07: cups turning on the roof, no wind
+// counted): LP-core running total and running flag, pin levels right now.
+typedef struct {
+    uint32_t wind_total, rain_total;
+    bool lp_running;
+    uint32_t lp_restarts;        // times pulses_take() found it stopped and restarted it
+    int lp_mode;                 // 0 not running, 1 started on the first try, 2 on the second
+    int lp_load_err, lp_run_err; // esp_err_t of the last load / run
+    int wind_pin, anemo_pwr_pin;
+} pulse_diag_t;
+void pulses_diag(pulse_diag_t *d);
