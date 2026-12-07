@@ -14,6 +14,10 @@ typedef struct {
     const char *wind_dir_label;  // N, NE, ...
 
     int ldr_mv, uv_mv[3];
+    // Diagnostics (0.7.7): the LDR channel read again with the ESP's internal
+    // pull-up, then pull-down, on the mux line. Disconnected line: ~3300 / ~0.
+    // Mux driving it: both near ldr_mv. Mux unpowered (input clamped): both low.
+    int mux_pu_mv, mux_pd_mv;
     float lux, uv_index[3], uv_index_max;
 
     bool wet;

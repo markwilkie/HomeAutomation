@@ -1051,6 +1051,19 @@ delay turns out to matter.
   Kept in 0.7.4+: the `diag` object in each report, the self-restart (count
   in `diag.lp_restarts`), and the boot log on `weatherstation/log`
   (retained, last ~1.5 KB; OpenThread lines left out from 0.7.5).
+- **LDR and UV read 0 on the roof (2026-12-07), diagnosing in 0.7.7:** the
+  first daylight on the roof (10:00 local, sun 15° up) still gave 0 lux and
+  UV 0 on all three sensors; same since the move (measured, HA history).
+  Lux 0 means the LDR channel read < ~170 mV (daylight should be ~1.5-3 V),
+  UV 0 means < 100 mV: all four mux channels near 0 V. The mux code is
+  unchanged since 0.6.4, which read 23-26 lux indoors, so the shared path
+  (sensor-box cable: Black EN/power, White/Yellow SEL, Blue out) is the
+  suspect (guess, not checked). 0.7.7 adds to `diag`: `ldr_mv`, `uv_mv`
+  [UV1, UV2, UV3], and the LDR channel re-read with the internal pull-up
+  (`mux_pu_mv`) and pull-down (`mux_pd_mv`). Reading them: ~3300 / ~0 = the
+  line isn't driven (Blue open, or mux output open); both low = mux
+  unpowered and clamping the line (EN/power); both near `ldr_mv` = the mux
+  drives the line and the sensors themselves read ~0.
 - **Known:** the first report after a boot uses the old direction table:
   the calibration only arrives with the first settings message (RAM-only
   settings). Store it in NVS to fix.

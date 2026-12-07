@@ -227,6 +227,17 @@ void sensors_read(sensor_data_t *d)
         int mv = adc_mv(A_MUX);
         if (i < 3) d->uv_mv[i] = mv; else d->ldr_mv = mv;
     }
+    // Still on the LDR channel: is anything driving the line? (0.7.7, all
+    // four channels read ~0 on the roof, 2026-12-07.) The internal pulls
+    // (~45K) shift a driven reading a little; an undriven line goes to the rail.
+    gpio_pullup_en(PIN_MUX_COMMON);
+    vTaskDelay(pdMS_TO_TICKS(10));
+    d->mux_pu_mv = adc_mv(A_MUX);
+    gpio_pullup_dis(PIN_MUX_COMMON);
+    gpio_pulldown_en(PIN_MUX_COMMON);
+    vTaskDelay(pdMS_TO_TICKS(10));
+    d->mux_pd_mv = adc_mv(A_MUX);
+    gpio_pulldown_dis(PIN_MUX_COMMON);
     out_set(PIN_MUX_EN, 1);
     for (int i = 0; i < 3; i++) {
         d->uv_index[i] = uv_index(d->uv_mv[i]);

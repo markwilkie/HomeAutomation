@@ -263,6 +263,12 @@ void station_run(void)
             cJSON_AddNumberToObject(dg, "lp_run_err", pd.lp_run_err);
             cJSON_AddNumberToObject(dg, "wind_pin", pd.wind_pin);
             cJSON_AddNumberToObject(dg, "anemo_pwr_pin", pd.anemo_pwr_pin);
+            // Raw mux readings (0.7.7): LDR, UV1-3, LDR with pull-up / pull-down.
+            cJSON_AddNumberToObject(dg, "ldr_mv", s.ldr_mv);
+            cJSON *uvm = cJSON_AddArrayToObject(dg, "uv_mv");
+            for (int i = 0; i < 3; i++) cJSON_AddItemToArray(uvm, cJSON_CreateNumber(s.uv_mv[i]));
+            cJSON_AddNumberToObject(dg, "mux_pu_mv", s.mux_pu_mv);
+            cJSON_AddNumberToObject(dg, "mux_pd_mv", s.mux_pd_mv);
         }
         cJSON_AddBoolToObject(j, "vane_calibrated", sensors_vane_calibrated());
         cJSON_AddNumberToObject(j, "wind_direction", s.wind_dir_deg);
