@@ -219,14 +219,14 @@ views:
       show_current: true
       show_forecast: true
     - type: tile
-      entity: sensor.roof_weather_device_temperature
+      entity: sensor.weather_station_temperature
       name: Roof temp
     - type: tile
-      entity: binary_sensor.roof_rain_info_moisture
+      entity: binary_sensor.weather_station_raining
       name: Raining
     - type: tile
-      entity: sensor.roof_weather_device_uv_index
+      entity: sensor.weather_station_uv_index
       name: UV
     - type: tile
-      entity: sensor.roof_weather_device_illuminance
+      entity: sensor.weather_station_illuminance
       name: Light

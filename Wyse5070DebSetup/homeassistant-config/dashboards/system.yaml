@@ -99,7 +99,7 @@ views:
       - sensor.0x18690afffe5602f1_temperature
       - sensor.0x70d07efffea47190_temperature
       - sensor.spa_water_temperature
-      - sensor.roof_weather_device_temperature
+      - sensor.weather_station_temperature
       - sensor.kitchen_refrigerator_fridge_temperature
       - binary_sensor.garage_garage_door_2_door
       conditions:

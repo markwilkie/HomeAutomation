@@ -1,7 +1,7 @@
 # Dashboard 'Weather' (/dashboard-weather). Deployed by deploy.sh; edit here, not in the HA UI.
 # The Thread weather station (WeatherStationThread, packages/weather_station.yaml).
-# The old SmartThings station (sensor.roof_weather_device_*) stays on Home until
-# the new one replaces it on the roof.
+# The old SmartThings station (sensor.roof_weather_device_*) came off the roof
+# 2026-11-27; Home's weather tiles use this station since 2026-12-07.
 #
 # Layout: Now, Wind and Rain on top; 24 h graphs full width; then 7 day and
 # 30 day statistics; Station health last.

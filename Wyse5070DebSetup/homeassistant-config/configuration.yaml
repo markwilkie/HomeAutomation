@@ -627,7 +627,8 @@ template:
   - trigger:
       - trigger: state
         entity_id:
-          - sensor.roof_weather_device_temperature
+          - sensor.weather_station_temperature
+          - binary_sensor.weather_station_online
           - sensor.mini_split_ac_bridge_outdoor_temperature
       - trigger: homeassistant
         event: start
@@ -638,24 +639,26 @@ template:
       - trigger: time_pattern
         minutes: /5
     variables:
-      # Station counts only if it has a value AND reported in the last 30
-      # min (it normally reports ~every 10). 2026-10-06: its temperature
-      # froze at 68.1F from 16:04 while still showing as available, and the
-      # has_value()-only check kept passing the frozen value through.
+      # 2026-12-07: the Thread station (packages/weather_station.yaml) replaced
+      # the SmartThings one, whose sensors froze on 2026-11-27 when it came off
+      # the roof (this had been falling back to the unit's reading since).
+      # "Online" = reported within 2.5 report intervals (it follows the
+      # station's own interval, incl. the hourly low-battery mode), so a
+      # frozen or silent station still falls back. (2026-10-06 lesson: the
+      # old station froze while still showing as available.)
       station_fresh: >-
-        {{ has_value('sensor.roof_weather_device_temperature')
-           and (now() - states.sensor.roof_weather_device_temperature.last_reported).total_seconds() < 1800 }}
+        {{ has_value('sensor.weather_station_temperature')
+           and is_state('binary_sensor.weather_station_online', 'on') }}
     sensor:
       - name: "MiniSplit Outdoor Temp"
         unique_id: minisplit_outdoor_temp
         unit_of_measurement: "°F"
         icon: mdi:thermometer
-        # Roof weather station (SmartThings, added 2026-10-05) -- more accurate
-        # than the unit's own outdoor reading; falls back to that when the
-        # station is unavailable or stale (station_fresh above).
+        # Roof weather station -- more accurate than the unit's own outdoor
+        # reading; falls back to that when the station is offline.
         state: >-
           {% if station_fresh %}
-            {{ states('sensor.roof_weather_device_temperature') }}
+            {{ states('sensor.weather_station_temperature') | float | round(1) }}
           {% else %}
             {{ states('sensor.mini_split_ac_bridge_outdoor_temperature') }}
           {% endif %}
