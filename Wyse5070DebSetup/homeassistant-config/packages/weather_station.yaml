@@ -340,6 +340,22 @@ template:
     state: "{{ now().isoformat() }}"
     attributes:
       interval: "{{ trigger.payload_json.interval }}"
+  # When the station last started: report time minus its uptime. Network
+  # delay moves that by a second or two per report, so it only changes when
+  # it moves by more than 2 minutes (a real restart). In history, each
+  # restart is one step. (Replaces the raw Uptime seconds on the dashboard;
+  # sensor.weather_station_uptime stays for diagnostics.)
+  - name: Weather station last boot
+    unique_id: weather_station_last_boot
+    device_class: timestamp
+    icon: mdi:restart
+    state: >-
+      {% set up = trigger.payload_json.uptime | float(-1) %}
+      {% if up < 0 %}{{ this.state }}{% else %}
+        {% set boot = now() - timedelta(seconds=up) %}
+        {% set prev = this.state | as_datetime %}
+        {{ (prev if prev is not none and (boot - prev).total_seconds() | abs < 120 else boot.replace(microsecond=0)).isoformat() }}
+      {% endif %}
 
 - binary_sensor:
   # Online: a report within 2.5 report intervals (+1 min slack).

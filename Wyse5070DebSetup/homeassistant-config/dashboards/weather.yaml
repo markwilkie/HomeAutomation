@@ -236,8 +236,8 @@ views:
         name: Firmware
       - entity: sensor.weather_station_last_reset
         name: Last reset
-      - entity: sensor.weather_station_uptime
-        name: Uptime
+      - entity: sensor.weather_station_last_boot
+        name: Last boot
       - entity: sensor.weather_station_report_interval
         name: Report interval
       - entity: sensor.weather_station_thread_rloc16
