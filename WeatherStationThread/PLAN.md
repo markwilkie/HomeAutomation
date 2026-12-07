@@ -1070,12 +1070,17 @@ delay turns out to matter.
   clamping through its input diodes (~one diode drop), or a powered mux
   with the LDR's 10K bottom resistor and no supply at the LDR's top
   (10K vs the ~45K internal pull-up gives ~0.6 V). Both mean the sensor box
-  has no supply when EN is low: the PNP switch, its supply, or the Black EN
-  wire (inferred; needs a meter on the sensor-box supply with EN low).
-  Not a dead sensor and not an open Blue wire.
+  has no supply when EN is low (**wrong, corrected below**).
   Later (11:40-11:52, measured): UV1 0.10-0.17, UV3 up to 0.07 (uv_mv
   98-115, just over the formula's 100 mV offset; 40-70 mV in the morning)
   while ldr_mv stayed 2 and mux_pu_mv 776.
+  **Correction (Mark):** the UV channels follow the light (bench dark 1-5
+  mV, roof night ~0, midday ~100 mV, each channel different), so the box
+  is powered and the mux switches. Only the LDR channel is dead: ~0 V,
+  and ~0.77 V with the pull-up, which fits the 10K bottom resistor still to
+  ground with the LDR (top) open: LDR failed or its leg/supply connection
+  broke on mounting (inferred; check the LDR's continuity). It read
+  1614 mV indoors on the bench (2026-12-05).
 - **Sensor box test (0.7.8 + HA, 2026-12-07):** Weather dashboard ->
   "Sensor box test" tab. Same plumbing and limits as vane calibration mode
   (shared 15-min session, starts at the next report; `mux_live` in the
