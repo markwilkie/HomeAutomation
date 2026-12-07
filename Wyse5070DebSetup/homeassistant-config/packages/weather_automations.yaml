@@ -1,0 +1,556 @@
+# Weather automations: the awning, deck shades and weather alerts, driven by the
+# Thread weather station (packages/weather_station.yaml). Phase 1 of moving off
+# SmartThings: replaces the 8 SmartThings routines that used the old roof
+# station, dead since its devices froze on 2026-11-27. Their original logic and
+# the old station's units: history/smartthings-routines-2026-12-07.md.
+#
+# The awning and shades are still driven through the SmartThings integration
+# (light.deck_awning_down/up, switch.hidden_awning_state_on_down, the deck
+# covers); the SmartThings routines "Set awning state to up/down" still keep the
+# awning-state switch in step with manual use.
+#
+# Changes from the SmartThings routines (Mark, 2026-12-07, unless noted):
+# - Wind thresholds converted: the old station reported mph labelled knots, so
+#   13 "kn" = 11.3 kn. Its gust was a one-pulse peak with fudge factors, not
+#   this station's 3-s gust, so the converted values are a starting point:
+#   every threshold is a slider below (dashboard Weather > Automations).
+# - Auto awning down: the Nest thermostat >= 62.5 F condition is replaced by
+#   outdoor temperature >= 60 F (it already needed >= 55 F).
+# - Storm alert: "pressure rose 0.11 inHg in an hour" replaced by the 3-hour
+#   trend reaching "falling very rapidly" (> 6 hPa / 0.18 inHg in 3 h).
+# - New (Claude, to stop a repeat of the frozen-station failure): a station
+#   that stops reporting, or a missing wind reading (anemometer switched off),
+#   counts as a reason to retract and blocks lowering.
+# - Raise side shades: in SmartThings, "midday UV <= 3.9" gated every reason,
+#   so wind or rain didn't raise them in strong sun. Here it only gates the
+#   evening-UV reason; wind, rain and a silent station always raise them.
+# - Only a change *into* "lower wanted" lowers anything, so the awning or a
+#   shade raised by hand stays up until the weather changes and comes back.
+#
+# The "wanted" sensors are pure weather (no device state), and each lower/raise
+# pair is mutually exclusive by construction (UV, gust and rain thresholds
+# don't overlap), so nothing can flap between them.
+
+sensor:
+- platform: statistics
+  name: Weather station max gust 12 h
+  unique_id: weather_station_max_gust_12h
+  entity_id: sensor.weather_station_wind_gust
+  state_characteristic: value_max
+  max_age:
+    hours: 12
+  sampling_size: 2000
+  precision: 1
+
+input_number:
+  weather_awning_lower_max_gust:
+    name: Awning lower if 12 h max gust at most
+    min: 0
+    max: 40
+    step: 0.1
+    unit_of_measurement: kn
+    mode: box
+    icon: mdi:weather-windy
+  weather_awning_retract_gust:
+    name: Awning retract if gust at least
+    min: 0
+    max: 40
+    step: 0.1
+    unit_of_measurement: kn
+    mode: box
+    icon: mdi:weather-windy
+  weather_awning_lower_uv:
+    name: Awning lower if UV at least
+    min: 0
+    max: 15
+    step: 0.1
+    mode: box
+    icon: mdi:sun-wireless
+  weather_awning_retract_uv:
+    name: Awning retract if UV at most (45 min)
+    min: 0
+    max: 15
+    step: 0.1
+    mode: box
+    icon: mdi:sun-wireless
+  weather_awning_lower_temp:
+    name: Awning lower if temperature at least
+    min: 0
+    max: 100
+    step: 1
+    unit_of_measurement: "°F"
+    mode: box
+    icon: mdi:thermometer
+  weather_shades_lower_max_gust:
+    name: Shades lower if 12 h max gust at most
+    min: 0
+    max: 40
+    step: 0.1
+    unit_of_measurement: kn
+    mode: box
+    icon: mdi:weather-windy
+  weather_shades_raise_gust:
+    name: Shades raise if gust at least
+    min: 0
+    max: 40
+    step: 0.1
+    unit_of_measurement: kn
+    mode: box
+    icon: mdi:weather-windy
+  weather_side_shades_lower_uv:
+    name: Side shades lower if midday UV (sensor 1) at least
+    min: 0
+    max: 15
+    step: 0.1
+    mode: box
+    icon: mdi:sun-wireless
+  weather_side_shades_raise_uv:
+    name: Side shades raise if evening UV (sensor 2) at most (30 min)
+    min: 0
+    max: 15
+    step: 0.1
+    mode: box
+    icon: mdi:sun-wireless
+  weather_end_shades_lower_uv:
+    name: End shades lower if morning UV (sensor 3) at least
+    min: 0
+    max: 15
+    step: 0.1
+    mode: box
+    icon: mdi:sun-wireless
+  weather_end_shades_raise_uv:
+    name: End shades raise if morning UV (sensor 3) at most (30 min)
+    min: 0
+    max: 15
+    step: 0.1
+    mode: box
+    icon: mdi:sun-wireless
+  weather_high_wind_alert_gust:
+    name: High wind alert at gust
+    min: 0
+    max: 60
+    step: 0.1
+    unit_of_measurement: kn
+    mode: box
+    icon: mdi:weather-windy-variant
+  weather_storm_alert_pressure:
+    name: Storm alert at pressure
+    min: 28
+    max: 31
+    step: 0.01
+    unit_of_measurement: inHg
+    mode: box
+    icon: mdi:gauge-low
+
+template:
+- binary_sensor:
+  # UV low long enough (the SmartThings routines' "remains ... for" clauses).
+  # An unknown UV doesn't count as low (a silent station is handled below).
+  - name: Awning UV low 45 min
+    unique_id: weather_awning_uv_low
+    delay_on:
+      minutes: 45
+    state: >-
+      {{ states('sensor.weather_station_uv_index') | float(99)
+         <= states('input_number.weather_awning_retract_uv') | float(0) }}
+  - name: Side shades evening UV low 30 min
+    unique_id: weather_side_shades_evening_uv_low
+    delay_on:
+      minutes: 30
+    state: >-
+      {{ states('sensor.weather_station_uv_sensor_2') | float(99)
+         <= states('input_number.weather_side_shades_raise_uv') | float(0) }}
+  - name: End shades morning UV low 30 min
+    unique_id: weather_end_shades_morning_uv_low
+    delay_on:
+      minutes: 30
+    state: >-
+      {{ states('sensor.weather_station_uv_sensor_3') | float(99)
+         <= states('input_number.weather_end_shades_raise_uv') | float(0) }}
+
+  # Retract wanted: any one reason. `reason` names it for the notification.
+  - name: Awning retract wanted
+    unique_id: weather_awning_retract_wanted
+    icon: mdi:arrow-collapse-up
+    # State and reason come from the same template (attributes render after
+    # the state, so the state can't read this entity's own reason).
+    state: >-
+        {% set reason %}
+        {% set g = states('sensor.weather_station_wind_gust') %}
+        {% if not is_state('binary_sensor.weather_station_online', 'on') %}station not reporting
+        {% elif not g | is_number %}no wind reading
+        {% elif g | float >= states('input_number.weather_awning_retract_gust') | float(0) %}gust {{ g | float | round(1) }} kn
+        {% elif is_state('binary_sensor.weather_station_raining', 'on') %}rain
+        {% elif is_state('binary_sensor.awning_uv_low_45_min', 'on') %}low UV
+        {% endif %}
+        {% endset %}
+        {{ reason | trim != '' }}
+    attributes:
+      reason: >-
+        {% set g = states('sensor.weather_station_wind_gust') %}
+        {% if not is_state('binary_sensor.weather_station_online', 'on') %}station not reporting
+        {% elif not g | is_number %}no wind reading
+        {% elif g | float >= states('input_number.weather_awning_retract_gust') | float(0) %}gust {{ g | float | round(1) }} kn
+        {% elif is_state('binary_sensor.weather_station_raining', 'on') %}rain
+        {% elif is_state('binary_sensor.awning_uv_low_45_min', 'on') %}low UV
+        {% endif %}
+  - name: Awning lower wanted
+    unique_id: weather_awning_lower_wanted
+    icon: mdi:arrow-expand-down
+    state: >-
+      {% set g = states('sensor.weather_station_wind_gust') %}
+      {% set m = states('sensor.weather_station_max_gust_12_h') %}
+      {{ is_state('binary_sensor.weather_station_online', 'on')
+         and is_state('binary_sensor.weather_station_raining', 'off')
+         and states('sensor.weather_station_rain_rate') | float(1) == 0
+         and g | is_number and m | is_number
+         and m | float <= states('input_number.weather_awning_lower_max_gust') | float(0)
+         and states('sensor.weather_station_uv_index') | float(0) >= states('input_number.weather_awning_lower_uv') | float(99)
+         and states('sensor.weather_station_temperature') | float(-99) >= states('input_number.weather_awning_lower_temp') | float(999) }}
+
+  - name: Side shades raise wanted
+    unique_id: weather_side_shades_raise_wanted
+    icon: mdi:arrow-collapse-up
+    # State and reason come from the same template (attributes render after
+    # the state, so the state can't read this entity's own reason).
+    state: >-
+        {% set reason %}
+        {% set g = states('sensor.weather_station_wind_gust') %}
+        {% if not is_state('binary_sensor.weather_station_online', 'on') %}station not reporting
+        {% elif not g | is_number %}no wind reading
+        {% elif g | float >= states('input_number.weather_shades_raise_gust') | float(0) %}gust {{ g | float | round(1) }} kn
+        {% elif is_state('binary_sensor.weather_station_raining', 'on') %}rain
+        {% elif is_state('binary_sensor.side_shades_evening_uv_low_30_min', 'on')
+             and states('sensor.weather_station_uv_sensor_1') | float(0) < states('input_number.weather_side_shades_lower_uv') | float(0) %}low evening UV
+        {% endif %}
+        {% endset %}
+        {{ reason | trim != '' }}
+    attributes:
+      reason: >-
+        {% set g = states('sensor.weather_station_wind_gust') %}
+        {% if not is_state('binary_sensor.weather_station_online', 'on') %}station not reporting
+        {% elif not g | is_number %}no wind reading
+        {% elif g | float >= states('input_number.weather_shades_raise_gust') | float(0) %}gust {{ g | float | round(1) }} kn
+        {% elif is_state('binary_sensor.weather_station_raining', 'on') %}rain
+        {% elif is_state('binary_sensor.side_shades_evening_uv_low_30_min', 'on')
+             and states('sensor.weather_station_uv_sensor_1') | float(0) < states('input_number.weather_side_shades_lower_uv') | float(0) %}low evening UV
+        {% endif %}
+  - name: Side shades lower wanted
+    unique_id: weather_side_shades_lower_wanted
+    icon: mdi:arrow-expand-down
+    state: >-
+      {% set g = states('sensor.weather_station_wind_gust') %}
+      {% set m = states('sensor.weather_station_max_gust_12_h') %}
+      {{ is_state('binary_sensor.weather_station_online', 'on')
+         and is_state('binary_sensor.weather_station_raining', 'off')
+         and g | is_number and m | is_number
+         and m | float <= states('input_number.weather_shades_lower_max_gust') | float(0)
+         and states('sensor.weather_station_uv_sensor_1') | float(0) >= states('input_number.weather_side_shades_lower_uv') | float(99) }}
+
+  - name: End shades raise wanted
+    unique_id: weather_end_shades_raise_wanted
+    icon: mdi:arrow-collapse-up
+    # State and reason come from the same template (attributes render after
+    # the state, so the state can't read this entity's own reason).
+    state: >-
+        {% set reason %}
+        {% set g = states('sensor.weather_station_wind_gust') %}
+        {% if not is_state('binary_sensor.weather_station_online', 'on') %}station not reporting
+        {% elif not g | is_number %}no wind reading
+        {% elif g | float >= states('input_number.weather_shades_raise_gust') | float(0) %}gust {{ g | float | round(1) }} kn
+        {% elif is_state('binary_sensor.weather_station_raining', 'on') %}rain
+        {% elif is_state('binary_sensor.end_shades_morning_uv_low_30_min', 'on') %}low morning UV
+        {% endif %}
+        {% endset %}
+        {{ reason | trim != '' }}
+    attributes:
+      reason: >-
+        {% set g = states('sensor.weather_station_wind_gust') %}
+        {% if not is_state('binary_sensor.weather_station_online', 'on') %}station not reporting
+        {% elif not g | is_number %}no wind reading
+        {% elif g | float >= states('input_number.weather_shades_raise_gust') | float(0) %}gust {{ g | float | round(1) }} kn
+        {% elif is_state('binary_sensor.weather_station_raining', 'on') %}rain
+        {% elif is_state('binary_sensor.end_shades_morning_uv_low_30_min', 'on') %}low morning UV
+        {% endif %}
+  - name: End shades lower wanted
+    unique_id: weather_end_shades_lower_wanted
+    icon: mdi:arrow-expand-down
+    state: >-
+      {% set g = states('sensor.weather_station_wind_gust') %}
+      {% set m = states('sensor.weather_station_max_gust_12_h') %}
+      {{ is_state('binary_sensor.weather_station_online', 'on')
+         and is_state('binary_sensor.weather_station_raining', 'off')
+         and g | is_number and m | is_number
+         and m | float <= states('input_number.weather_shades_lower_max_gust') | float(0)
+         and states('sensor.weather_station_uv_sensor_3') | float(0) >= states('input_number.weather_end_shades_lower_uv') | float(99) }}
+
+automation:
+# --- Awning. Same commands and timings as the SmartThings routines: the
+# up/down outputs are switched on, then off after 19 s (down) / 60 s (up).
+- id: weather_awning_down
+  alias: Weather - awning down
+  description: Replaces SmartThings "Auto awning down". See packages/weather_automations.yaml.
+  mode: single
+  triggers:
+  - trigger: state
+    entity_id: binary_sensor.awning_lower_wanted
+    to: "on"
+  conditions:
+  - condition: state
+    entity_id: switch.hidden_awning_state_on_down
+    state: "off"
+  - condition: state
+    entity_id: light.deck_awning_up
+    state: "off"
+  actions:
+  - action: notify.mobile_app_pixel_10_pro_xl
+    data:
+      title: Awning
+      message: >-
+        Awning coming down (UV {{ states('sensor.weather_station_uv_index') }},
+        {{ states('sensor.weather_station_temperature') | float(0) | round(0) }} °F,
+        12 h max gust {{ states('sensor.weather_station_max_gust_12_h') }} kn)
+  - action: light.turn_on
+    target:
+      entity_id: light.deck_awning_down
+  - action: switch.turn_on
+    target:
+      entity_id: switch.hidden_awning_state_on_down
+  - delay:
+      seconds: 19
+  - action: light.turn_off
+    target:
+      entity_id: light.deck_awning_down
+
+- id: weather_awning_up
+  alias: Weather - awning up
+  description: >-
+    Replaces SmartThings "Auto awning up". Also re-checks when the awning is
+    put out (by hand or by the automation) and when a down movement ends; on
+    those re-checks low UV alone doesn't retract it (as in SmartThings), but
+    wind, rain or a silent station do.
+  mode: single
+  triggers:
+  - trigger: state
+    entity_id: binary_sensor.awning_retract_wanted
+    to: "on"
+    id: weather
+  - trigger: state
+    entity_id: switch.hidden_awning_state_on_down
+    to: "on"
+    for:
+      minutes: 1
+    id: recheck
+  - trigger: state
+    entity_id: light.deck_awning_down
+    to: "off"
+    id: recheck
+  conditions:
+  - condition: state
+    entity_id: binary_sensor.awning_retract_wanted
+    state: "on"
+  - condition: state
+    entity_id: switch.hidden_awning_state_on_down
+    state: "on"
+  - condition: state
+    entity_id: light.deck_awning_down
+    state: "off"
+  - condition: template
+    value_template: >-
+      {{ trigger.id == 'weather' or state_attr('binary_sensor.awning_retract_wanted', 'reason') != 'low UV' }}
+  actions:
+  - action: notify.mobile_app_pixel_10_pro_xl
+    data:
+      title: Awning
+      message: "Awning coming up ({{ state_attr('binary_sensor.awning_retract_wanted', 'reason') }})"
+  - action: light.turn_on
+    target:
+      entity_id: light.deck_awning_up
+  - action: switch.turn_off
+    target:
+      entity_id: switch.hidden_awning_state_on_down
+  - delay:
+      seconds: 60
+  - action: light.turn_off
+    target:
+      entity_id: light.deck_awning_up
+
+# --- Deck shades. Each group is the MQTT (RF) shade plus the Matter shades
+# the SmartThings routine also moved; its state is read from the MQTT one,
+# as the routines did. Each command may fail on its own (several Matter
+# shades are offline in SmartThings), so they don't stop each other.
+- id: weather_side_shades_lower
+  alias: Weather - lower side shades
+  description: Replaces SmartThings "Lower side shades".
+  mode: single
+  triggers:
+  - trigger: state
+    entity_id: binary_sensor.side_shades_lower_wanted
+    to: "on"
+  conditions:
+  - condition: state
+    entity_id: cover.deck_mqtt_side_shades
+    state: open
+  actions:
+  - action: notify.mobile_app_pixel_10_pro_xl
+    data:
+      title: Shades
+      message: "Lowering side shades (midday UV {{ states('sensor.weather_station_uv_sensor_1') }})"
+  - repeat:
+      for_each: [cover.deck_mqtt_side_shades, cover.deck_left_side_shade_5, cover.deck_middle_side_shade_3, cover.deck_side_right_shade_4]
+      sequence:
+      - action: cover.close_cover
+        continue_on_error: true
+        target:
+          entity_id: "{{ repeat.item }}"
+
+- id: weather_side_shades_raise
+  alias: Weather - raise side shades
+  description: Replaces SmartThings "Raise side shades". Re-checks when they're lowered (low UV alone doesn't count then).
+  mode: single
+  triggers:
+  - trigger: state
+    entity_id: binary_sensor.side_shades_raise_wanted
+    to: "on"
+    id: weather
+  - trigger: state
+    entity_id: cover.deck_mqtt_side_shades
+    to: closed
+    for:
+      minutes: 1
+    id: recheck
+  conditions:
+  - condition: state
+    entity_id: binary_sensor.side_shades_raise_wanted
+    state: "on"
+  - condition: state
+    entity_id: cover.deck_mqtt_side_shades
+    state: closed
+  - condition: template
+    value_template: >-
+      {{ trigger.id == 'weather' or state_attr('binary_sensor.side_shades_raise_wanted', 'reason') != 'low evening UV' }}
+  actions:
+  - action: notify.mobile_app_pixel_10_pro_xl
+    data:
+      title: Shades
+      message: "Raising side shades ({{ state_attr('binary_sensor.side_shades_raise_wanted', 'reason') }})"
+  - repeat:
+      for_each: [cover.deck_mqtt_side_shades, cover.deck_left_side_shade_5, cover.deck_middle_side_shade_3, cover.deck_side_right_shade_4]
+      sequence:
+      - action: cover.open_cover
+        continue_on_error: true
+        target:
+          entity_id: "{{ repeat.item }}"
+
+- id: weather_end_shades_lower
+  alias: Weather - lower end shades
+  description: Replaces SmartThings "Lower end shades".
+  mode: single
+  triggers:
+  - trigger: state
+    entity_id: binary_sensor.end_shades_lower_wanted
+    to: "on"
+  conditions:
+  - condition: state
+    entity_id: cover.deck_mqtt_end_shades
+    state: open
+  actions:
+  - action: notify.mobile_app_pixel_10_pro_xl
+    data:
+      title: Shades
+      message: "Lowering end shades (morning UV {{ states('sensor.weather_station_uv_sensor_3') }})"
+  - repeat:
+      for_each: [cover.deck_mqtt_end_shades, cover.deck_end_left_shade_2, cover.deck_end_right_shade_1, cover.dormer_dormer_shade]
+      sequence:
+      - action: cover.close_cover
+        continue_on_error: true
+        target:
+          entity_id: "{{ repeat.item }}"
+
+- id: weather_end_shades_raise
+  alias: Weather - raise end shades
+  description: Replaces SmartThings "Raise end shades". Re-checks when they're lowered (low UV alone doesn't count then).
+  mode: single
+  triggers:
+  - trigger: state
+    entity_id: binary_sensor.end_shades_raise_wanted
+    to: "on"
+    id: weather
+  - trigger: state
+    entity_id: cover.deck_mqtt_end_shades
+    to: closed
+    for:
+      minutes: 1
+    id: recheck
+  conditions:
+  - condition: state
+    entity_id: binary_sensor.end_shades_raise_wanted
+    state: "on"
+  - condition: state
+    entity_id: cover.deck_mqtt_end_shades
+    state: closed
+  - condition: template
+    value_template: >-
+      {{ trigger.id == 'weather' or state_attr('binary_sensor.end_shades_raise_wanted', 'reason') != 'low morning UV' }}
+  actions:
+  - action: notify.mobile_app_pixel_10_pro_xl
+    data:
+      title: Shades
+      message: "Raising end shades ({{ state_attr('binary_sensor.end_shades_raise_wanted', 'reason') }})"
+  - repeat:
+      for_each: [cover.deck_mqtt_end_shades, cover.deck_end_left_shade_2, cover.deck_end_right_shade_1, cover.dormer_dormer_shade]
+      sequence:
+      - action: cover.open_cover
+        continue_on_error: true
+        target:
+          entity_id: "{{ repeat.item }}"
+
+# --- Alerts (at most one per hour / three hours).
+- id: weather_high_wind_alert
+  alias: Weather - high wind alert
+  description: Replaces SmartThings "High Wind Alert".
+  mode: single
+  triggers:
+  - trigger: numeric_state
+    entity_id: sensor.weather_station_wind_gust
+    above: input_number.weather_high_wind_alert_gust
+  conditions:
+  - condition: template
+    value_template: >-
+      {% set last = this.attributes.last_triggered %}
+      {{ last is none or (now() - last).total_seconds() > 3600 }}
+  actions:
+  - action: notify.mobile_app_pixel_10_pro_xl
+    data:
+      title: High wind
+      message: >-
+        Gust {{ states('sensor.weather_station_wind_gust') | float(0) | round(1) }} kn
+        from {{ states('sensor.weather_station_wind_from') }}
+        (mean {{ states('sensor.weather_station_wind_speed') | float(0) | round(1) }} kn)
+
+- id: weather_storm_alert
+  alias: Weather - storm alert
+  description: >-
+    Replaces SmartThings "Storm Alert": low pressure, or pressure falling very
+    rapidly (> 6 hPa in 3 h, sensor.weather_station_pressure_trend).
+  mode: single
+  triggers:
+  - trigger: numeric_state
+    entity_id: sensor.weather_station_pressure
+    below: input_number.weather_storm_alert_pressure
+  - trigger: state
+    entity_id: sensor.weather_station_pressure_trend
+    to: falling very rapidly
+  conditions:
+  - condition: template
+    value_template: >-
+      {% set last = this.attributes.last_triggered %}
+      {{ last is none or (now() - last).total_seconds() > 10800 }}
+  actions:
+  - action: notify.mobile_app_pixel_10_pro_xl
+    data:
+      title: Storm alert
+      message: >-
+        Pressure {{ states('sensor.weather_station_pressure') | float(0) | round(2) }} inHg,
+        {{ states('sensor.weather_station_pressure_trend') }}
+        ({{ state_attr('sensor.weather_station_pressure_trend', 'change_hpa_3h') }} hPa in 3 h)

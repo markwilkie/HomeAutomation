@@ -312,6 +312,66 @@ views:
 # Vane calibration on the roof, from a phone (firmware 0.7.0+). Turn the mode
 # on, wait for the live reading to start updating (up to one report interval),
 # point the vane's tip at each compass point and press its Save button.
+  # Weather automations (packages/weather_automations.yaml): what each wants
+  # right now, and the thresholds (converted from the SmartThings routines;
+  # tune here).
+  - type: grid
+    column_span: 3
+    cards:
+    - type: heading
+      heading: Automations
+      icon: mdi:robot-outline
+    - type: tile
+      entity: switch.hidden_awning_state_on_down
+      name: Awning out
+    - type: tile
+      entity: binary_sensor.awning_lower_wanted
+      name: Awning lower wanted
+    - type: tile
+      entity: binary_sensor.awning_retract_wanted
+      name: Awning retract wanted
+      state_content: [state, reason]
+    - type: tile
+      entity: sensor.weather_station_max_gust_12_h
+      name: Max gust 12 h
+    - type: tile
+      entity: cover.deck_mqtt_side_shades
+      name: Side shades
+    - type: tile
+      entity: binary_sensor.side_shades_lower_wanted
+      name: Side lower wanted
+    - type: tile
+      entity: binary_sensor.side_shades_raise_wanted
+      name: Side raise wanted
+      state_content: [state, reason]
+    - type: tile
+      entity: cover.deck_mqtt_end_shades
+      name: End shades
+    - type: tile
+      entity: binary_sensor.end_shades_lower_wanted
+      name: End lower wanted
+    - type: tile
+      entity: binary_sensor.end_shades_raise_wanted
+      name: End raise wanted
+      state_content: [state, reason]
+    - type: entities
+      title: Thresholds
+      grid_options:
+        columns: full
+      entities:
+      - input_number.weather_awning_lower_max_gust
+      - input_number.weather_awning_retract_gust
+      - input_number.weather_awning_lower_uv
+      - input_number.weather_awning_retract_uv
+      - input_number.weather_awning_lower_temp
+      - input_number.weather_shades_lower_max_gust
+      - input_number.weather_shades_raise_gust
+      - input_number.weather_side_shades_lower_uv
+      - input_number.weather_side_shades_raise_uv
+      - input_number.weather_end_shades_lower_uv
+      - input_number.weather_end_shades_raise_uv
+      - input_number.weather_high_wind_alert_gust
+      - input_number.weather_storm_alert_pressure
 - title: Vane calibration
   path: vane-calibration
   icon: mdi:compass-rose
