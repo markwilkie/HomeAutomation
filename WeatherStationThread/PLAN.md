@@ -1064,6 +1064,15 @@ delay turns out to matter.
   line isn't driven (Blue open, or mux output open); both low = mux
   unpowered and clamping the line (EN/power); both near `ldr_mv` = the mux
   drives the line and the sensors themselves read ~0.
+  **Result (0.7.7 installed 10:17 local, measured, two reports):** ldr_mv
+  1-3, uv_mv 39-72, mux_pu_mv 764-779, mux_pd_mv 1-2. The pull-up only gets
+  the line to ~0.77 V, so something loads it: either an unpowered mux
+  clamping through its input diodes (~one diode drop), or a powered mux
+  with the LDR's 10K bottom resistor and no supply at the LDR's top
+  (10K vs the ~45K internal pull-up gives ~0.6 V). Both mean the sensor box
+  has no supply when EN is low: the PNP switch, its supply, or the Black EN
+  wire (inferred; needs a meter on the sensor-box supply with EN low).
+  Not a dead sensor and not an open Blue wire.
 - **Known:** the first report after a boot uses the old direction table:
   the calibration only arrives with the first settings message (RAM-only
   settings). Store it in NVS to fix.
