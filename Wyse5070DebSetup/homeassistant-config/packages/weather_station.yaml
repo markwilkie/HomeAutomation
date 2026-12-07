@@ -342,8 +342,9 @@ template:
       interval: "{{ trigger.payload_json.interval }}"
   # When the station last started: report time minus its uptime. Network
   # delay moves that by a second or two per report, so it only changes when
-  # it moves by more than 2 minutes (a real restart). In history, each
-  # restart is one step. (Replaces the raw Uptime seconds on the dashboard;
+  # it moves by more than 30 s (a restart, or correcting a value taken from
+  # the retained report HA replays when it reloads, which is off by up to a
+  # report interval). In history, each restart is one step. (Replaces the raw Uptime seconds on the dashboard;
   # sensor.weather_station_uptime stays for diagnostics.)
   - name: Weather station last boot
     unique_id: weather_station_last_boot
@@ -354,7 +355,7 @@ template:
       {% if up < 0 %}{{ this.state }}{% else %}
         {% set boot = now() - timedelta(seconds=up) %}
         {% set prev = this.state | as_datetime %}
-        {{ (prev if prev is not none and (boot - prev).total_seconds() | abs < 120 else boot.replace(microsecond=0)).isoformat() }}
+        {{ (prev if prev is not none and (boot - prev).total_seconds() | abs < 30 else boot.replace(microsecond=0)).isoformat() }}
       {% endif %}
 
 - binary_sensor:
