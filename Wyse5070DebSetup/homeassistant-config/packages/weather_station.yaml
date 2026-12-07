@@ -255,6 +255,9 @@ mqtt:
     unique_id: weather_station_vane_live_mv
     state_topic: weatherstation/vane
     value_template: "{{ value_json.mv }}"
+    # Every sample updates last_updated (even an unchanged value), so the
+    # Save automation can tell a live reading from a stale one.
+    force_update: true
     device_class: voltage
     unit_of_measurement: mV
     icon: mdi:sine-wave
@@ -614,15 +617,29 @@ automation:
     entity_id: input_button.weather_station_vane_save_w
   - trigger: state
     entity_id: input_button.weather_station_vane_save_nw
-  conditions:
-  - condition: template
-    value_template: "{{ states('sensor.roof_weather_station_vane_live_reading') | is_number }}"
   actions:
-  - action: input_number.set_value
-    target:
-      entity_id: "{{ trigger.entity_id | replace('input_button.weather_station_vane_save_', 'input_number.weather_station_vane_cal_') }}"
-    data:
-      value: "{{ states('sensor.roof_weather_station_vane_live_reading') | int }}"
+  # Only a live reading (a sample in the last 5 s) is saved: when the stream
+  # pauses, the sensor keeps its last value, and on 2026-12-07 three
+  # directions were saved with the same stale 815 mV that way.
+  - if:
+    - condition: template
+      value_template: >-
+        {% set s = states.sensor.roof_weather_station_vane_live_reading %}
+        {{ s is not none and s.state | is_number and (now() - s.last_updated).total_seconds() < 5 }}
+    then:
+    - action: input_number.set_value
+      target:
+        entity_id: "{{ trigger.entity_id | replace('input_button.weather_station_vane_save_', 'input_number.weather_station_vane_cal_') }}"
+      data:
+        value: "{{ states('sensor.roof_weather_station_vane_live_reading') | int }}"
+    else:
+    - action: notify.mobile_app_pixel_10_pro_xl   # Mark's phone (HA companion app)
+      data:
+        title: Vane calibration
+        message: >-
+          Not saved: the live reading isn't updating (calibration mode off, or
+          the stream starts at the station's next report). Try again when the
+          number moves.
 
 - id: weather_station_vane_calibration_timeout
   alias: Weather station vane calibration timeout
