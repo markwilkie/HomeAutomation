@@ -358,6 +358,39 @@ template:
         {{ (prev if prev is not none and (boot - prev).total_seconds() | abs < 30 else boot.replace(microsecond=0)).isoformat() }}
       {% endif %}
 
+- sensor:
+  # Empty until the window holds ~3 h of data (age_coverage_ratio), so a
+  # fresh start doesn't show a partial change as a 3 h one.
+  - name: Weather station pressure change 3 h
+    unique_id: weather_station_pressure_change_3h
+    unit_of_measurement: inHg
+    icon: mdi:gauge
+    state: >-
+      {% set s = states.sensor.weather_station_pressure_change_raw %}
+      {% set cov = (s.attributes.age_coverage_ratio | float(0)) if s else 0 %}
+      {{ (s.state | float) | round(3) if s and s.state | is_number and cov >= 0.9 else none }}
+  - name: Weather station pressure trend
+    unique_id: weather_station_pressure_trend
+    icon: >-
+      {% set c = states('sensor.weather_station_pressure_change_3h') %}
+      {{ 'mdi:trending-up' if c | is_number and c | float > 0.003 else 'mdi:trending-down' if c | is_number and c | float < -0.003 else 'mdi:trending-neutral' }}
+    state: >-
+      {% set c = states('sensor.weather_station_pressure_change_3h') %}
+      {% if not c | is_number %}{{ none }}{% else %}
+        {% set hpa = c | float * 33.8639 %}
+        {% set a = hpa | abs %}
+        {% set dir = 'rising' if hpa > 0 else 'falling' %}
+        {% if a < 0.1 %}steady
+        {% elif a <= 1.5 %}{{ dir }} slowly
+        {% elif a <= 3.5 %}{{ dir }}
+        {% elif a <= 6.0 %}{{ dir }} quickly
+        {% else %}{{ dir }} very rapidly{% endif %}
+      {% endif %}
+    attributes:
+      change_hpa_3h: >-
+        {% set c = states('sensor.weather_station_pressure_change_3h') %}
+        {{ (c | float * 33.8639) | round(1) if c | is_number else none }}
+
 - binary_sensor:
   # Online: a report within 2.5 report intervals (+1 min slack).
   - name: Weather station online
@@ -376,6 +409,22 @@ template:
       {% set a = states('input_datetime.weather_station_night_start') %}
       {% set b = states('input_datetime.weather_station_night_end') %}
       {{ (a <= t < b) if a <= b else (t >= a or t < b) }}
+
+# Pressure tendency (2026-12-07): change over the standard 3 h window. The
+# pressure state is in the display unit (inHg, HA converts the station's
+# hPa), so the raw change is inHg; the templates below show it in inHg and
+# name it with the UK Met Office tendency terms, which are defined in hPa.
+sensor:
+- platform: statistics
+  name: Weather station pressure change raw
+  unique_id: weather_station_pressure_change_raw
+  entity_id: sensor.weather_station_pressure
+  state_characteristic: change
+  max_age:
+    hours: 3
+  sampling_size: 2000
+  keep_last_sample: true
+  precision: 4
 
 utility_meter:
   weather_station_rain_today:
