@@ -276,11 +276,15 @@ mqtt:
     value_template: "{{ 'ON' if value_json.moisture == 'wet' else 'OFF' }}"
     device_class: moisture
     device: *dev
-  - name: Charging enabled
+  # The cold-charge cutoff (GPIO7 switch in the panel lead): ON = too cold,
+  # solar charging cut off. It says nothing about whether the charger is
+  # actually charging (that isn't wired to the C6). Was "Charging enabled"
+  # (same unique_id, so the entity id stays ..._charging_enabled).
+  - name: Battery cold cutoff
     unique_id: weather_station_charging_enabled
     state_topic: weatherstation/state
-    value_template: "{{ 'ON' if value_json.charging_enabled else 'OFF' }}"
-    device_class: battery_charging
+    value_template: "{{ 'OFF' if value_json.charging_enabled else 'ON' }}"
+    icon: mdi:snowflake-thermometer
     entity_category: diagnostic
     device: *dev
   - name: Low battery mode

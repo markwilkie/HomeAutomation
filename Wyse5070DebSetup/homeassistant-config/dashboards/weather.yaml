@@ -212,7 +212,7 @@ views:
       name: Battery
     - type: tile
       entity: binary_sensor.weather_station_charging_enabled
-      name: Charging allowed
+      name: Battery cold cutoff
     - type: tile
       entity: binary_sensor.weather_station_low_battery_mode
       name: Low battery mode
@@ -227,7 +227,7 @@ views:
       - entity: sensor.weather_station_battery_voltage
         name: Battery
       - entity: binary_sensor.weather_station_charging_enabled
-        name: Charging allowed
+        name: Battery cold cutoff
     - type: entities
       grid_options:
         columns: 12
