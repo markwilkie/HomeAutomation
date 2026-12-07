@@ -372,10 +372,10 @@ template:
   - name: Weather station pressure trend
     unique_id: weather_station_pressure_trend
     icon: >-
-      {% set c = states('sensor.weather_station_pressure_change_3h') %}
+      {% set c = states('sensor.weather_station_pressure_change_3_h') %}
       {{ 'mdi:trending-up' if c | is_number and c | float > 0.003 else 'mdi:trending-down' if c | is_number and c | float < -0.003 else 'mdi:trending-neutral' }}
     state: >-
-      {% set c = states('sensor.weather_station_pressure_change_3h') %}
+      {% set c = states('sensor.weather_station_pressure_change_3_h') %}
       {% if not c | is_number %}{{ none }}{% else %}
         {% set hpa = c | float * 33.8639 %}
         {% set a = hpa | abs %}
@@ -388,7 +388,7 @@ template:
       {% endif %}
     attributes:
       change_hpa_3h: >-
-        {% set c = states('sensor.weather_station_pressure_change_3h') %}
+        {% set c = states('sensor.weather_station_pressure_change_3_h') %}
         {{ (c | float * 33.8639) | round(1) if c | is_number else none }}
 
 - binary_sensor:

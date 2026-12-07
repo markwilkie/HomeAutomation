@@ -36,7 +36,7 @@ views:
       entity: sensor.weather_station_pressure_trend
       name: Pressure trend
     - type: tile
-      entity: sensor.weather_station_pressure_change_3h
+      entity: sensor.weather_station_pressure_change_3_h
       name: Pressure change (3 h)
     - type: tile
       entity: sensor.weather_station_uv_index
