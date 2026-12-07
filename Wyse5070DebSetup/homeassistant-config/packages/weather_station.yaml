@@ -616,13 +616,13 @@ automation:
     entity_id: input_button.weather_station_vane_save_nw
   conditions:
   - condition: template
-    value_template: "{{ states('sensor.weather_station_vane_live_reading') | is_number }}"
+    value_template: "{{ states('sensor.roof_weather_station_vane_live_reading') | is_number }}"
   actions:
   - action: input_number.set_value
     target:
       entity_id: "{{ trigger.entity_id | replace('input_button.weather_station_vane_save_', 'input_number.weather_station_vane_cal_') }}"
     data:
-      value: "{{ states('sensor.weather_station_vane_live_reading') | int }}"
+      value: "{{ states('sensor.roof_weather_station_vane_live_reading') | int }}"
 
 - id: weather_station_vane_calibration_timeout
   alias: Weather station vane calibration timeout

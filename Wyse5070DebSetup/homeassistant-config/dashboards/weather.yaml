@@ -326,9 +326,9 @@ views:
       entities:
       - entity: input_boolean.weather_station_vane_calibration
         name: Calibration mode
-      - entity: sensor.weather_station_vane_live_reading
+      - entity: sensor.roof_weather_station_vane_live_reading
         name: Live reading
-      - entity: sensor.weather_station_vane_live_direction
+      - entity: sensor.roof_weather_station_vane_live_direction
         name: Live direction
     - type: entities
       title: Save each direction
