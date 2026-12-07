@@ -1,0 +1,1212 @@
+# Weather Station — Thread Rewrite Plan (v6, 2026-11-16)
+
+Rewrite of [../SmartThings_Edge/Arduino/WeatherStation/](../SmartThings_Edge/Arduino/WeatherStation/)
+(original ESP32 FireBeetle, Arduino, Wi-Fi → SmartThings Edge driver) as an
+ESP-IDF project on the **ESP32-C6**, reporting over **Thread** instead of
+Wi-Fi. Develop on an **ESP32-C6-DevKitC-1-N8**, deploy on a **DFRobot
+FireBeetle 2 ESP32-C6 (DFR1075)**.
+
+The old Arduino project stays in place, untouched, as the reference for
+calibration constants, wind-direction thresholds, and wiring until this
+project is deployed and verified. Do not delete it as part of this work.
+
+**Decisions (Mark, 2026-11-16) — see "Decisions" at the bottom:**
+transport **not final** — a reachability test (M4a) picks, in order of
+preference: direct MQTT over a custom DNS-free transport, a UDP relay, or
+Matter (direct MQTT failed in MiniSplit at the name-lookup step); wind in knots, rain in inches; same
+anemometer/vane/rain gauge as the old station; add a cold-charge cutoff;
+keep all three UV sensors and the moisture sensor; serve OTA images from an
+existing web server on wyse; firmware-only cold cutoff accepted; Thread network
+is `WilkieMatterNet`; report every 120 s by day, less often 22:00–06:00 and
+on low battery; keep the old gust method. No open items remain.
+
+---
+
+## Scope
+
+**Keep (port from the old project):**
+
+| Sensor | Interface | Old pin(s) | Notes |
+|---|---|---|---|
+| BME280 (temp, humidity, pressure; dew point, heat index computed) | I2C | SDA 21, SCL 22 | Use forced mode, read once per cycle |
+| Anemometer (wind speed) | Pulse, LP core | GPIO14 | NPN output, active low. 20 pulses/rev, `WINDFACTOR 3.914639` (see `WindRain.h`) |
+| Wind gust | Derived from shortest wind-pulse interval | — | Old logic: `ULP::getULPShortestWindPulseTime()` + `GUSTFACTOR`. Keep, see Milestone 3 |
+| Rain gauge (tipping bucket) | Pulse, LP core | GPIO26 | Active high with 10K pulldown. `RAINFACTOR 0.0102` per tip. **Raise the pulldown** (≥1M, or the pin's internal pull-down): a bucket resting with the switch closed draws 330 µA through 10K, more than the whole sleep budget |
+| Wind direction (vane) | ADC | GPIO36 | 8-point threshold table in `WindRainHandler.ino` `calcWindDirection()` — port the thresholds verbatim, then recalibrate on the C6's ADC |
+| LDR (lux) + 3x GY-8511 UV | ADC via 74HC4051 MUX | MUX out GPIO34, EN 27 (active low), SEL 2/5 | Lux formula and UV-index conversion in `ADCHandler` |
+| Moisture (wet/dry) | Digital | GPIO13 | 1M pulldown |
+| Battery voltage | ADC | GPIO35 (old VCC divider) | On FireBeetle: GPIO0 via onboard 1M/1M divider |
+
+**Drop:**
+- PMS5003 air quality sensor, its 5V supply and `SET` pin, all `pm*` fields.
+- Supercapacitors, Adafruit MiniBoost, boost-enable pin, cap-voltage ADC,
+  and all cap/boost switching logic (`SWITCHTOTOBAT`, `SWITCHTOTOCAP`,
+  `PMSMINVOLTAGE`). These existed only to feed the PMS5003's 5V draw.
+- The SmartThings handshake/hub-port/HTTP server protocol.
+- Papertrail logging over Wi-Fi.
+
+---
+
+## Hardware decisions (already made)
+
+**Chip: ESP32-C6.** Hard requirement is counting wind and rain pulses
+while asleep. The C6's LP RISC-V core does this (ESP-IDF example
+`system/ulp/lp_core/gpio_intr_pulse_counter`), and keeps the project in the
+same ESP-IDF toolchain as MiniSplit/ThreadRouter. Considered and rejected:
+ESP32-H2 (no LP core), nRF54L15 (TIMER counter mode needs HFCLK, ~37 µA
+measured; would need a CPU wake per pulse), EFR32MG24 (good hardware PCNT in
+EM2, but only one PCNT instance, no pulse timing for gust, and a new SDK).
+
+**Dev board: ESP32-C6-DevKitC-1-N8.** Second USB port (UART bridge) keeps
+the console alive across sleep/wake, and the J5 header allows module
+current measurement. Build for **4 MB flash** on it anyway, so the image
+always fits the FireBeetle.
+
+**Deploy board: FireBeetle 2 ESP32-C6, V1.1.** ESP32-C6FH4 (4 MB in-package
+flash, not upgradeable). Onboard CN3165 solar Li-ion charger (VIN 4.5–6 V,
+~540 mA charge current per schematic R9), TPS62A02 buck for 3V3, battery
+sense on GPIO0 through a 1M/1M divider (~2 µA constant drain, acceptable).
+Rated deep-sleep 36 µA (V1.1). Schematic:
+https://img.dfrobot.com.cn/wikicn/5d57611a3416442fa39bffca/048c45084604c50576f027c7b97e80b4.pdf
+
+---
+
+## Power recommendation
+
+With the PMS5003 gone, the station's average draw is set by the C6's sleep
+mode plus sensor quiescent current, not by bursts of 5V load.
+
+1. **Remove the supercaps and MiniBoost.** Nothing needs 5V anymore.
+   The old "protection circuits" (photo 2026-11-27) are two round GSD-026
+   35.5 mm boards soldered on the supercap terminals: per-cell shunt
+   balancers (U1 + Q2 DPAK dumping into R4-R6 low-ohm resistors) that clamp
+   each cap at ~2.7 V. The panel feeds the caps directly; there is no
+   regulator. They go with the caps and can't feed VCC, hence the PlusRoc.
+2. **Battery: keep the existing 1000 mAh LiPo**, connected to the FireBeetle
+   battery connector. Budget check (calculated, not measured): a Thread SED
+   in light sleep at ~0.25 mA average is ~6 mAh/day → months of autonomy
+   with zero sun. Even at 1 mA average it is ~40 days. Capacity is not the
+   constraint; cold-weather charging is (see §5).
+   **Revised estimate 2026-12-06 (calculated, not measured)** — the
+   0.25 mA above counted only sleep; the report cycles dominate:
+   - Always on ≈ 257 µA: C6 light sleep 180 µA (datasheet v1.6 Table 5-11),
+     board 29 µA (DFRobot's 36 µA deep-sleep rating − 7 µA chip; includes
+     TPS62A02 IQ 20 µA, datasheet), Adafruit BME280 board LDO ~45 µA
+     (**guess**, part not identified — measure, or feed the sensor from 3Vo),
+     anemometer 1M pull-up 3.3 µA when parked closed.
+   - Each report ≈ 86 mC: sensor read ~0.5 s at ~28 mA (14 mC; guess from
+     datasheet modem-sleep current and the 400 ms MUX settle in the code) +
+     MQTT session 794 ms (**measured**) at ~90 mA, radio on throughout
+     (72 mC; datasheet RX 74 mA + CPU, guess).
+   - SED polls ≈ 0.6 mC each (guess: ~4 ms RX, 0.6 ms TX at **20 dBm, ESP-IDF's
+     default power table** = 305 mA peak per datasheet): 116 µA at a 5 s
+     poll period, 19 µA at 30 s, 5 µA at 120 s.
+   - Result (poll 30 s): day (120 s) 0.99 mA, night (600 s) 0.42 mA,
+     16 h/8 h mix **0.80 mA ≈ 19 mAh/day → ~42 days on 800 mAh usable** with
+     no charging; low-battery mode (3600 s) 0.30 mA ≈ 7 mAh/day.
+   - Biggest levers, in order: radio-on time per report (the 794 ms session),
+     the light-sleep floor (180 µA is the datasheet's figure; ESP-IDF
+     peripheral power-down may go lower — measure in M5), the report
+     interval, then the BME280 board's LDO. Poll period matters little above
+     ~30 s. TX power (20 dBm) only affects the short TX bursts. Confirm all of
+     it with the M7 battery measurement.
+   **Re-estimate with the measured floor, 2026-12-06 (supersedes the
+   ~42 days above):** board + chip in light sleep **0.3 mA (measured)**;
+   extra 0.7–1.7 mA depending on cup position, mid case 1.2 mA
+   (**superseded by the corrected table below**); polls 19 µA (calculated);
+   reports 86–150 mC each (**guess**: the 86 mC above, up to 150 mC for
+   the 1.6–1.9 s SED session, measured length, unmeasured current).
+   800 mAh usable, no charging, day 120 s / night 600 s (528 reports/day):
+   | Case | mAh/day | Days | Board | Anemometer | Reports |
+   |---|---|---|---|---|---|
+   | Low (0.7 mA, 86 mC) | 37 | 22 | 7 | 17 | 13 |
+   | Mid (1.2 mA, 118 mC) | 54 | 15 | 7 | 29 | 17 |
+   | High (1.7 mA, 150 mC) | 71 | 11 | 7 | 41 | 22 |
+   Levers (mid case, calculated): reporting every 300 s by day → 18 days;
+   600 s all day → 19; 3600 s → 22 (reports can save at most ~7 days).
+   With no anemometer draw: 32 days at today's intervals, 52 at 300 s by
+   day, 65 at 600 s. **The anemometer is the biggest single drain (~54 % of
+   the mid case); report interval is second (~32 %).**
+   **Corrected, same evening, from the split measurements:** floor without
+   the anemometer **0.4 mA (measured)**; anemometer **0.1–1.2 mA
+   (measured)**, mid case 0.65 mA (cups stop at random); polls and reports
+   as above (reports still a guess).
+   | Case | mAh/day | Days | Floor | Anemometer | Reports |
+   |---|---|---|---|---|---|
+   | Low (0.1 mA, 86 mC) | 25 | 32 | 10 | 2 | 13 |
+   | Mid (0.65 mA, 118 mC) | 43 | 19 | 10 | 16 | 17 |
+   | High (1.2 mA, 150 mC) | 61 | 13 | 10 | 29 | 22 |
+   Levers (mid case, days; with the anemometer switched off in brackets):
+   today 19 (29); 300 s by day 24 (45); 600 s all day 26 (54); 3600 s
+   30 (74). Anemometer and reports are now about equal (~37 % / ~40 % of
+   the mid case); the 0.4 mA floor is ~22 %.
+   - Not covered: the charging side (winter sun, panel angle, PlusRoc and
+     charger losses, and how often the 4 °C cutoff blocks charging). That
+     decides whether the station ever runs down; no measured inputs yet.
+3. **Solar: keep the 10 W / 12 V panel; step it down with a PlusRoc
+   PR4A063 (Mark, 2026-11-25)** — potted, waterproof 15 W car converter,
+   "12V/24V" in, 5 V 3 A out, 4 wires, no enable pin. Output goes to
+   FireBeetle header VCC (P1 pin 1), the 4.5–6 V solar input, through the
+   charge switch (§5). Why it fits: the panel is ~17 V working, ~21–22 V
+   open-circuit, up to ~24 V on cold mornings; 3 A is far above the
+   CN3165's ~540 mA, so it never runs near its limit; potted suits the pole.
+   Its idle current comes from the panel, not the battery (FireBeetle D4/Q1
+   stop back-feed), so it doesn't matter.
+   **Before wiring:** confirm the listing's input range reaches ≥30 V, and
+   measure its output with no load — must be ≤6.0 V (typically 5.0–5.2 V).
+   Rejected: Pololu D36V6F5 (600 mA too tight), D36V28F5 (fine, $24, not
+   sealed), S13V20F5 (22 V max input), S7V7F5 (11.8 V max), 7805 linear
+   (~6.5 W heat at full charge, no enable).
+4. **Gate sensor power.** The old build powered the wind vane, anemometer
+   and BME280 from 3.3 V continuously. The vane is a resistor divider and can
+   draw hundreds of µA depending on direction (verify against the vane's
+   resistor table) — power it from a GPIO-driven high-side switch and only
+   enable it during the read. Keep the existing PNP-gated MUX/UV/LDR supply
+   (EN low = on). Anemometer quiescent current is unknown — measure it (Decision 3);
+   it must stay powered because it is counted in sleep.
+   **Every power-control line must hold its state through sleep.** In deep
+   sleep (and in light sleep with peripheral power-down) ordinary digital
+   GPIOs fall back to their reset state and can float:
+   - **MUX/UV/LDR enable (PNP, active low):** a floating line can switch the
+     sensors on for the whole sleep. Add an external pull-up (100K) so the
+     default is *off*, and `gpio_hold_en()` it high before sleeping.
+   - **Vane power enable:** external pull-down (default off), held off in sleep.
+   - Check each line's sleep state with a meter in M5, not just on paper.
+5. **Cold-charge cutoff (decided: add it).** LiPo must not charge below
+   0 °C, and charging is hardware-driven by the CN3165, so cut the solar
+   input instead:
+   - **Charge switch in the PlusRoc's negative output lead** (the PlusRoc
+     has no enable pin). One logic-level N-FET, the RFP30N06LE from Mark's
+     kit (TO-220, G-D-S, tab = drain) (Mark, 2026-11-28; replaces the
+     AO3401 P-FET + 2N7002 driver, so no SOT-23 parts or adapters):
+     ```
+     PlusRoc yellow 5V ─────────────────────────────► FireBeetle VCC
+     PlusRoc black (−) ── RFP30N06LE source; drain (+ tab) → GND rail
+     GPIO7 ── RFP30N06LE gate, 100K pull-up to 3V3
+     ```
+     GPIO7 high (or floating, via the pull-up) → FET on → the PlusRoc's
+     return path is closed → charging. GPIO7 low → no return path → VCC
+     has no source, charging stops, the board runs from the battery.
+     Orientation matters: source to the PlusRoc, drain to GND. Reversed,
+     the body diode would conduct the return current and the switch would
+     never open. Why not one FET on the + side: a P-FET's gate can't be
+     pulled within its threshold of 5 V by a 3.3 V GPIO, so it never turns
+     off; that is what the 2N7002 driver was for.
+     **Requirement:** the PlusRoc's input and output negatives are joined
+     while it runs (Mark, 2026-11-28: open with it unpowered, beep when
+     powered, i.e. a protection FET in its input negative). So the panel's
+     negative, frame and mount must not reach the station's GND by any
+     other path, or the return current bypasses the switch.
+     RFP30N06LE Rds(on) is specified at 5 V gate, not 3.3 V (threshold
+     1–2 V); at ~540 mA the drop should be well under 0.1 V, but measure
+     the drain–source voltage while charging in M5.
+   - Drive it from **GPIO7 (an LP IO pin)**. The cutoff matters most while
+     the station sleeps, which is nearly all the time, so GPIO7 must be
+     driven *during* sleep: hold it with `gpio_hold_en()` before every sleep
+     and release it after waking to change it (every GPIO floats in light
+     sleep otherwise, and the pull-up would turn charging back on).
+   - **Temperature source: the BME280's air temperature (Mark, 2026-11-25 —
+     battery thermistor cut).** Air in the radiation shield is not the
+     cell's temperature (the box lags on cold mornings and runs warm in
+     sun), so the thresholds carry extra margin.
+   - Firmware: open the charge switch below **4 °C air**, re-enable above **7 °C
+     air** (hysteresis), Kconfig values. Check every report cycle. If the
+     BME280 read fails, keep the previous state. Retune the margin after
+     M8 if the box temperature turns out to track air closely.
+   - **Fail-safe default:** pull EN to the *enabled* state in hardware, so
+     if firmware hangs, charging continues rather than the station dying.
+     This means the cutoff only works while firmware runs (including sleep,
+     thanks to the hold) — **accepted by Mark 2026-11-16**; no hardware
+     cutoff.
+   - Report the cutoff state in every report.
+6. **Measure, don't assume:** final average current is measured on the
+   FireBeetle running from battery (Milestone 7). DevKitC readings are only
+   useful for relative comparisons — its UART bridge and LEDs swamp the chip.
+
+---
+
+## OTA recommendation
+
+**Do OTA, with two app slots, and design for it from Milestone 1.** The
+station is on a pole; reflashing over USB means a ladder.
+
+Partition table (4 MB), starting point — adjust after the M2 image-size
+check:
+
+```
+# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0x9000,   0x6000
+otadata,  data, ota,     0xf000,   0x2000
+phy_init, data, phy,     0x11000,  0x1000
+ota_0,    app,  ota_0,   0x20000,  0x1E0000
+ota_1,    app,  ota_1,   0x200000, 0x1E0000
+```
+
+That is ~1.875 MB per slot. **Note: none of the existing 4 MB C6 projects in
+this repo (MiniSplit, MiniSplitIR, ThreadRouter) use OTA** — they all use a
+single 3 MB `factory` partition. If M4a picks plain Thread, the image should
+be well under a slot; if it picks Matter, "Matter + two OTA slots in 4 MB" is
+unproven — measure the image (`idf.py size`) before committing to this table.
+
+**Mechanism:**
+- **Trigger** (depends on the M4a transport):
+  - B1 (direct MQTT): retained `weatherstation/cmd/ota` topic with firmware
+    version + URL + SHA-256, read each wake; cleared by the device after it
+    marks the new image valid.
+  - B2 (relay): the relay's reply carries the same fields.
+  - Matter: Matter OTA needs an OTA Provider on the fabric. Confirm what
+    HA's matter-server offers before relying on it.
+- **Download:** on an update, the device switches to rx-on-when-idle (stays
+  awake, no SED polling delay), downloads over HTTP from wyse on the
+  Thread interface, verifies the hash, reboots. Same idea as the old
+  `wifionly_flag`.
+- **DNS warning (from MiniSplit):** `esp_https_ota` goes through esp-tls,
+  the same layer that failed to connect to an IP literal in MiniSplit
+  (`getaddrinfo()` → `EAI_FAIL`). If it hits the same bug, fetch the image
+  with a raw lwIP socket (or via the relay) and write it with the lower-level
+  `esp_ota_begin/write/end` API, which needs no networking of its own.
+- **The file has to be served from somewhere on wyse.** Before adding a new
+  container, check whether an existing one (Caddy, the dashboard's web
+  server) can serve a static `firmware/` directory on the LAN. If a new
+  service is needed, follow repo `CLAUDE.md`: compose file written by a
+  checked-in setup script, `restart: unless-stopped`, dashboard card and a
+  port-table row in the same change. **Decided (Mark, 2026-11-16): reuse an
+  existing web server** — check Caddy and the dashboard's server first; only
+  add a container if neither can serve a static LAN-only `firmware/` dir.
+
+Always enable app rollback (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`):
+mark the new image valid only after it has joined Thread and delivered one
+successful report.
+
+---
+
+## Pin plan (shared by both boards)
+
+Same GPIO numbers on DevKitC and FireBeetle so switching boards is a
+rebuild, not a code change. Keep all pin numbers in `include/board.h`.
+
+Constraints (**VERIFY each against the ESP32-C6 datasheet/TRM before
+wiring** — taken from memory and from the FireBeetle schematic extract):
+- LP-core GPIO interrupts only on LP IO pins, GPIO0–GPIO7.
+- ADC1 channels are on GPIO0–GPIO6 (the C6 has no ADC2).
+- Avoid strapping pins GPIO8, GPIO9, GPIO15; avoid GPIO12/13 (native USB
+  D-/D+). FireBeetle: GPIO0 = battery sense, GPIO15 = onboard LED,
+  GPIO6/7 shared with the GDI display connector (free if no display),
+  GPIO1 assignment unconfirmed — don't use it.
+- DevKitC: GPIO8 = addressable RGB LED.
+
+| Function | GPIO | Why |
+|---|---|---|
+| Battery sense (ADC) | 0 | FireBeetle onboard divider; stub on DevKitC |
+| Wind direction (ADC) | 2 | ADC1, free on both |
+| MUX common: LDR / UV (ADC) | 3 | ADC1, free on both |
+| Wind pulse (LP IO) | 4 | LP IO; FireBeetle label LP_RX (LP UART unused) |
+| Rain pulse (LP IO) | 5 | LP IO; FireBeetle label LP_TX |
+| Anemometer power | 6 | Since 2026-12-06 (0.6.5): the anemometer's brown wire moved here from 3V3 so firmware can switch it (it draws 0.1–1.2 mA, M7). High = on, held through sleep; on all the time for now. After reset only the weak MTCK pull-up (~70 µA), too little to run it. Was the spare (thermistor cut 2026-11-25). P1 header "6" |
+| Charge switch (cold cutoff) | 7 | Drives the RFP30N06LE gate in the PlusRoc's negative lead, high = charging. LP IO, held through sleep, see Power §5. 100K pull-up to 3V3 = charging by default |
+| I2C SDA / SCL (BME280) | 19 / 20 | Both header rows have them: P2 labels them 19/20, P1 labels the same nets SDA/SCL. The BME280 lands on P2 19/20; the P1 SDA/SCL pins stay unused (see Pin check) |
+| MUX EN (active low; also gates UV/LDR power) | 21 | External 100K pull-up (off), held in sleep — Power §4 |
+| MUX SEL0, SEL1 | 22, 23 | |
+| Moisture (digital) | 18 | 1M pull-down as before |
+| Vane power enable | 1 | External pull-down (off), held in sleep — Power §4. Also powers the moisture sensor (2026-11-28) |
+
+**Pin check (2026-11-25)** against the FireBeetle V1.1 schematic (headers
+P1/P2) and the DevKitC-1 user guide (J1/J3):
+- Headers on both boards: GPIO1–9, 15–23. FireBeetle has no GPIO10/11 (QFN32
+  chip); the DevKitC doesn't break out GPIO14. FireBeetle GPIO0 is the
+  onboard 1M/1M battery divider and is not on the header.
+- **GPIO1 is free on the FireBeetle** — it only goes to the GDI connector's
+  LCD_CS. (Was "unconfirmed" above.)
+- **GPIO19/20 are on both rows** (Mark's photo, 2026-11-28). P1's silkscreen
+  reads NC 7 6 15 NC 2 3 4 5 **SDA SCL** GND 3V3 **VIN**; P2 reads 17 16 8
+  14 NC 1 18 9 **19 20** 21 22 23 NC GND NC 3V3 RST. SDA/SCL on P1 are the
+  same nets as 19/20 on P2 (DFRobot pinout: SDA = GPIO19, SCL = GPIO20).
+  The BME280 uses P2 19/20; the P1 SDA/SCL pins get no socket and nothing on
+  their strips, since they'd short to the same signals. Before soldering,
+  beep SDA↔19 and SCL↔20 with the board unpowered: each should read 0 Ω.
+  P1's **VIN** is the pin the drawings and this file call VCC (the 5 V /
+  solar input, printed protoboard column 5).
+- Free digital pins after strapping 8/9/15 and the DevKitC console 16/17:
+  1 and 18–23, all used. With the thermistor cut, **GPIO6 is the one spare**
+  (taken for anemometer power 2026-12-06: no spare pins left).
+- **Why the 74HC4051 stays (Mark, 2026-11-25):** ADC is GPIO0–6 only, and
+  0/4/5 are taken (battery, wind, rain), and GPIO1 is a digital output
+  (vane power), leaving 3 ADC pins (2, 3, 6) for 5 analog signals. Vane (2)
+  gets its own; LDR + UV1–3 share the mux (3). An ADS1115 on I2C was the
+  alternative (frees 21–23); not chosen.
+
+**Datasheet check (2026-11-25, ESP32-C6 datasheet v1.6 + ESP-IDF 5.4.1
+source).** The mapping works; these are the rules it depends on:
+- **Strapping GPIO4/5 (MTMS/MTDI) are harmless:** they only select SDIO
+  clock edges (Table 3-4), latched at reset; SPI boot needs only GPIO9=1
+  (Table 3-3). A rain bucket resting closed at power-up is fine.
+- **JTAG pins GPIO4–7 are free:** with unburned eFuses JTAG comes from
+  USB-Serial/JTAG and GPIO15 is ignored (Table 3-7).
+- **ADC:** ADC1_CH0–6 = GPIO0–6, no ADC2 (Table 2-9). ATTEN3 (12 dB)
+  range 0–3300 mV, ±40 mV after calibration (Table 5-6) — battery divider
+  ≤2.1 V and vane ≤3.3 V fit. Datasheet accuracy is with the radio off:
+  read the ADC before the Thread exchange, not during it.
+- **GPIO0/1 are the 32 kHz crystal pins**; the FireBeetle has no 32 kHz
+  crystal, so they're free — but the LP timer then runs on the internal
+  RC slow clock, which drifts with temperature. Scale gust intervals by
+  the measured slow-clock calibration (`esp_clk_slowclk_cal_get()`).
+- **Every GPIO floats in light sleep** unless held: ESP-IDF's
+  `CONFIG_ESP_SLEEP_GPIO_RESET_WORKAROUND` (on in our sdkconfig) sets every
+  pin's sleep config to disabled/floating. So the external pull-up on MUX
+  EN (21) and pull-down on vane power (1) are **required**; the charge
+  switch (7) must be `gpio_hold_en`'d; and **hold MUX SEL0/SEL1 (22/23) low** in
+  sleep too — floating CMOS select inputs on an always-powered 4051 can
+  draw current. All GPIOs on the C6 are holdable through deep sleep
+  (`GPIO_HOLD_MASK`, `SOC_GPIO_SUPPORT_HOLD_IO_IN_DSLP`). Configure the
+  pulse pins through `rtc_gpio_*` (LP IO), not `gpio_*`. Verify each
+  line's sleep level with a meter in M5.
+- **Reset states (Table 2-2):** GPIO18–23 have a weak pull-up *at reset*
+  (MUX EN stays off — good). GPIO1 and GPIO7 have no pull, so the
+  external resistors decide: vane off, charging on (fail-safe).
+- **LP core:** wind and rain share one LP IO interrupt and the example's
+  `ulp_lp_core_gpio_clear_intr_status()` clears all pins; read
+  `rtcio_ll_get_interrupt_status()` first to tell GPIO4 from GPIO5.
+- **Wind pull-up current:** the anemometer's NPN output sits low whenever
+  the rotor stops in the "on" position; with the internal ~45K pull-up
+  that's ~73 µA continuously. Use an external 470K–1M pull-up (like the
+  rain pulldown fix) and measure the resting current in M3.
+- **Sensor box power (checked 2026-11-25, FireBeetle V1.1 schematic):**
+  - Header **VCC (P1 pin 1) is the 5 V/solar *input***, not an output.
+    Q1 (AO3407, gate = VUSB, R11 pull-down) joins VCC to VCC1, the CN3165
+    charger input; USB feeds VCC1 through D2. The battery reaches only the
+    3V3 buck: VBAT → Q2 (AO3407, gate = VCC1, R10 pull-down) → TPS62A02,
+    with D4 stopping VCC1 → buck back-feed. So **on battery alone VCC is
+    ~0 V**, and it also drops whenever the cold cutoff opens the charge
+    switch. **Never power sensors from VCC.**
+  - **3V3 (P1 pin 2 / P2 pin 2) is always on** from battery or input:
+    TPS62A02, EN tied to VIN, Vout = 0.6 × (1 + 453K/100K) ≈ 3.32 V. Feed
+    the sensor box, BME280, vane and anemometer from 3V3. Below ~3.4 V
+    battery the buck runs in dropout and 3V3 follows the battery.
+  - **Everything runs on 3.3 V (Mark, 2026-11-25).** The PMS5003 was the
+    only 5 V load — old readme: "VDD 3.3V which powers all sensors except
+    for the PMS5003 (which is 5v) and LDR/UV which is an output pin". The
+    74HC4051 (2–6 V) and GY-8511/ML8511 (2.7–3.6 V) are fine at 3.3 V, and
+    3.3 V SEL logic is then within spec. The old readme's "Red - VIN" to
+    the sensor box is wrong: Mark confirmed (2026-11-27) the box is already
+    on the 3.3 V rail. Keep it there; it must stay on 3V3 (the 2N2907 PNP
+    switch only turns off if its emitter is at the GPIO high level).
+    Sensor box photo (2026-11-27): Perma-Proto with the 74HC4051 (NXP DIP),
+    a 2N2907 PNP high-side switch for UV/LDR power, ~5 resistors, no
+    regulator.
+
+---
+
+## Project layout
+
+New top-level directory `WeatherStationThread/`, ESP-IDF, target `esp32c6`,
+following MiniSplit's conventions (`build.ps1`/`flash.ps1`, `version.txt`,
+`sdkconfig.defaults`).
+
+```
+WeatherStationThread/
+  CMakeLists.txt
+  partitions.csv
+  sdkconfig.defaults              # shared: 4MB flash, LP core, OpenThread SED, PM, rollback
+  sdkconfig.defaults.devkitc      # console on UART0 (bridge)
+  sdkconfig.defaults.firebeetle   # console on USB-Serial/JTAG, battery ADC on
+  include/board.h                 # pins + HAS_BATTERY_SENSE, per board via Kconfig/ifdef
+  main/                           # HP core app
+  ulp/                            # LP core program (C, replaces ulp_pulses.s)
+```
+
+Board selection: `idf.py -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.firebeetle" build`.
+
+---
+
+## Milestones
+
+### M0 — Resolve open items
+Done 2026-11-16 (see Decisions). M1 can start.
+
+### M1 — Scaffold (DevKitC)
+- ESP-IDF project, target esp32c6, 4 MB flash, partition table above.
+- `board.h`, the three sdkconfig.defaults files, build/flash scripts.
+- Blink + log over both consoles; confirm the secondary USB-Serial/JTAG
+  console setting so the same build logs on the FireBeetle.
+- **Status 2026-11-16:** scaffold written and built for the DevKitC
+  (`build.ps1`; `-Board firebeetle` for the deploy board). App image 182 KB
+  of a 1920 KB slot.
+- **Done 2026-11-25 on the DevKitC** (MAC `AC:EB:E6:D2:94:0C`, recorded in
+  `flash.ps1`; QFN40, 8 MB flash, chip rev v0.2). 4 MB image boots from
+  `ota_0`; LED blinks; boot log and heartbeat appear on both ports — UART
+  bridge (CP210x, COM10 on this PC) and native USB-Serial/JTAG (COM9).
+
+### M2 — Sensors, awake (DevKitC)
+- BME280 over I2C (forced mode). Dew point and heat index ported from the
+  old handler.
+  Board is the Adafruit BME280 (STEMMA QT version, photo 2026-11-27):
+  wired to VIN, GND, SCK, SDI only, so SDO floats on the board's pull-up →
+  **I2C address 0x77**, not 0x76. VIN takes 3–5 V through the board's own
+  LDO and level shifters. It was on the old board's VCC (Mark,
+  2026-11-27), which there was battery-or-USB; on the C6 VCC is the solar
+  input only, so it moves to 3V3. At 3.3 V in, the LDO drops out
+  and the sensor sees ~3.1 V: still in spec.
+- ADC oneshot with calibration (curve fitting) for: wind direction, MUX
+  (LDR + UV1–3, select via SEL0/SEL1, EN low), battery (DevKitC stub).
+  Port the resample/tolerance logic from `ADCHandler` only if readings are
+  noisy on the C6 — don't port it blindly.
+- Wind-direction thresholds: start from the old table, then recalibrate —
+  the C6 ADC's range/attenuation differs from the original ESP32.
+- Moisture digital read: shares the vane's switched power. GPIO1 high, wait
+  ~1 ms, read GPIO18, GPIO1 low. Never leave GPIO1 on between samples: DC on
+  wet traces corrodes them.
+- **Image-size check:** record the app binary size in this file. Matters for
+  OTA slot sizing.
+
+- **Status 2026-12-05 (station firmware 0.2.0; flashed and reporting 2026-12-06, now 0.3.1 — see M4 B1):**
+  `main/sensors.c` reads everything with the old station's conversions
+  (UV index, LDR lux, vane table converted to mV, dew point, NOAA heat index);
+  `main/bme280.c` is the bench-tested driver. Mux channel order from the old
+  code: 3 = LDR, 0 = UV1, 2 = UV2, 1 = UV3. Vane and moisture get GPIO1 power
+  only during the read. Image 0x0AB910 = 702 KB (36 % of a slot).
+  The report (`main/station.c`) is printed to the console as `REPORT {json}`
+  until M4 exists. Fields: temperature, humidity, pressure, dew_point,
+  heat_index, wind_speed/wind_gust (kn), wind_direction(+_label), vane_mv
+  (for roof calibration), rain (in this interval), rain_tips, moisture, ldr,
+  uv, uv1-3, battery, charging_enabled, low_battery_mode, interval,
+  firmware_version, reset_reason, uptime, rloc16, parent_rssi.
+  Also done: cold-charge cutoff (4/7 °C, `main/charge.c`), low-battery mode
+  (3.55 V → 3600 s), GPIO pulse counting with the 2 s rain lockout
+  (`main/pulses.c`, awake only until M3). The station also runs the M4a
+  probes once after joining (`CONFIG_WS_REACH_AT_BOOT`), so flashing it
+  answers M4a too.
+
+### M3 — LP-core pulse counting (DevKitC)
+- LP core program in C, based on `gpio_intr_pulse_counter`:
+  - Wind (GPIO4): count falling edges; record the **shortest interval**
+    between edges since last read (LP timer timestamps) for gust, matching
+    the old `wind_low_tick_cnt` approach (Decision 9).
+  - **Gust factor:** the old code had two fudge factors. `ULP.h`'s
+    `GUSTFACTOR 2.3` turned ULP loop ticks (`ULPSLEEP` 40 µs) into real time —
+    it corrected the old ULP loop's actual period, so **drop it**: LP timer
+    timestamps are already real µs. Keep `WindRain.h`'s `GUSTFACTOR .225`
+    (one pulse → rev/s) as the starting value, then check gusts against the
+    old station side by side in M8 and retune.
+    **Wrong, corrected 2026-12-07 (0.7.5):** the old ULP timed how long a
+    pulse stayed *low*; both factors together turned that into a speed. The
+    LP core times the gap between falling edges — a full pulse period — so
+    gust = 1/(20 × gap) rev/s with **no factor** (GUST_FACTOR 1). With .225
+    every gust was 22.5 % of the real value and came out below the average
+    on the roof (0.7.4: gust 1.51 vs mean 2.57 kn). Still check against the
+    old station in M8.
+    **Superseded the same night (0.7.6, Mark: "switch to the three-second
+    standard"):** gust is now the WMO/NWS definition, the highest 3-second
+    average in the report period. The LP core counts pulses in 1-s slots
+    (LP timer / ticks_per_s) and keeps the most pulses in any 3 consecutive
+    slots (`wind_max3s`, cleared by the HP core each report); gust =
+    max3s / 3 s / 20 × 3.4017 kn. No glitch filter (a 3-s average doesn't
+    need the old 7×-mean one). The single-gap peak is still reported as
+    `diag.peak_kn`. **Measured on the roof:** mean 0.96 / gust 3.40 / peak
+    4.67 kn, then 2.60 / 5.84 / 8.43 kn (mean < 3-s gust < peak, as
+    expected).
+  - Rain (GPIO5): count rising edges. **Lockout 2 s from the last counted
+    edge** (measured 2026-12-05: two reed closures per tip, 50–100 ms apart;
+    at 10 in/h a 0.0204 in bucket tips only every ~7 s). One count = one tip.
+    Old code: `RAINFACTOR 0.0102` per pulse with `0.0204` commented out —
+    consistent with it counting both closures. With the lockout, use 0.0204
+    in per count (confirm against the old station in M8).
+  - **Debounce in ms, not µs.** The example's debounce is ~0.6 µs; reed
+    switches bounce for milliseconds. Ignore edges within N ms of the last
+    counted edge (start ~5 ms rain, ~1–2 ms wind; tune on hardware). At
+    20 pulses/rev a strong wind is a few hundred Hz — make sure the wind
+    debounce window doesn't eat real pulses.
+  - Shared counters read and reset atomically by the HP core each report.
+- Verify counting continues across **both** light sleep and deep sleep.
+- **Built 2026-12-06 (0.5.0, OTA'd via the HA trigger):** `main/ulp/main.c`
+  on the LP core, one LP IO interrupt for both pins (status read before
+  clear), LP-timer timestamps; lockouts 1 ms wind / 2 s rain
+  (`main/pulse_pins.h`); monotonic totals the HP core differences in
+  `pulses.c`. **Measured:** LP timer 157,616 ticks/s (≈6.3 µs/tick; the
+  estimate was ~136 kHz). **Wind tested 2026-12-06 (0.6.5):** a hand spin
+  between reports, with the HP core in light sleep, reported 1.66 kn /
+  gust 6.43 kn. Rain (tip the bucket) not yet tested on the LP core.
+- Bench test with a function generator or a second board toggling pins.
+
+### M4a — Transport reachability test (do this first, before any M4 code)
+**Why:** in MiniSplit, a direct MQTT client from a Thread-only C6 to mosquitto
+was built and never connected (see `../MiniSplit/PLAN.md`, "Architecture
+change, 2026-09-07"): esp-tls/lwIP did a DNS lookup even for IP literals
+(`getaddrinfo()` returned `EAI_FAIL`), and OTBR's DNS64 only resolves public
+names. Both failures were in the **name-lookup step**, not the network path.
+This test checks whether the network path works when that step is skipped.
+
+**Test:** a minimal ESP-IDF app on the DevKitC that joins `WilkieMatterNet`
+(dataset from `ot-ctl dataset active -x` in the `otbr` container, written to
+NVS, never committed). It uses **raw lwIP sockets** only — `sockaddr_in6`
+filled by `inet6_aton`, no `getaddrinfo`, no esp-tls — and tries, against
+each target address below:
+- **TCP:** `connect()` to port **1883** (mosquitto). Success = connection
+  established; then send a hand-built MQTT CONNECT packet and check for a
+  CONNACK (that also proves the broker credentials).
+- **UDP:** one datagram to a test port, plus a reply back to the device.
+
+Target addresses, in this order:
+1. **wyse's own IPv6 address** on the LAN/infrastructure link (`ip -6 addr`
+   on wyse; prefer a stable ULA or another address routable from the
+   Thread mesh). Try this first — it needs no NAT64.
+2. The NAT64-embedded form of `192.168.15.30` (`c0a8:0f1e` appended to the
+   NAT64 /96 prefix). The prefix is **not** the well-known `64:ff9b::/96` —
+   otbr-agent computes it and `setup-nat64-jool.sh` re-publishes it; read the
+   live value with `docker exec otbr sh -c "ot-ctl netdata show"`. Note this
+   translates back to wyse itself (hairpin); whether Jool delivers that
+   locally is unverified — that's what the test finds out.
+3. The OpenThread CLI `ping` to both addresses, as a control.
+
+On wyse: watch `docker logs mosquitto` (or `mosquitto_sub -v -t '#'`) for
+the TCP/MQTT test, `nc -u -l -6 <port>` for UDP. Mosquitto must be listening
+on IPv6 for target 1 — check its listener config in `setup-mosquitto.sh`
+before concluding a failure is a routing problem.
+
+**Built 2026-12-05** (`.uild.ps1 -Board firebeetle -Reach`, `main/reach_test.c`;
+not run yet — the board was unplugged). Targets, all read from wyse that day:
+wyse's mesh-local EID `fd1f:fc7c:a447:8dcd:2cbb:d195:a14c:25ef`, its OMR
+address `fde9:1db9:683f:1:f4f1:dd5b:9a71:81aa` (wyse is the border router, so
+it sits on the mesh's routable prefix — no NAT64 needed), and NAT64
+`fde9:1db9:683f:2::c0a8:f1e`. mosquitto (docker-proxy) and the dashboard
+server (8085) both listen on `[::]`. Each target gets MQTT CONNECT on 1883
+(no credentials: a "not authorized" CONNACK still proves the path), UDP to
+47001 (needs a responder on wyse during the test) and HTTP GET on 8085 (the
+OTA download path). Dataset in gitignored `sdkconfig.defaults.secrets`.
+Image with OpenThread: 0x98580 = 624 KB, 32 % of a 1.875 MB slot — two-slot
+OTA fits.
+
+**Result, measured 2026-12-06** (station 0.2.0 on the FireBeetle, on USB on
+the bench, parent RLOC 0xe400, parent RSSI −43; probes run once after
+joining):
+
+| Target | MQTT 1883 | UDP 47001 | HTTP 8085 |
+|---|---|---|---|
+| 1. mesh-local EID `fd1f:…:25ef` | ok (CONNACK 5, not authorized) | FAIL* | ok (200) |
+| 2. OMR `fde9:1db9:683f:1:…:81aa` | ok (CONNACK 5, not authorized) | ok | ok (200) |
+| 3. NAT64 `fde9:1db9:683f:2::c0a8:f1e` | FAIL (connect timeout 15 s) | ok | FAIL (timeout) |
+
+\* The echo responder on wyse started a few seconds after this probe; target
+2's UDP proves the path, so this FAIL isn't a real result.
+The name-lookup step is skipped (raw sockets, IPv6 literals), and **TCP to
+mosquitto works directly from the mesh**. TCP through NAT64 hairpin doesn't,
+and doesn't need to. **→ Option B1 (direct MQTT to the OMR address).** The
+OTA check that followed fetched the manifest over Thread and got HTTP 404,
+as expected (nothing published yet).
+
+Picking the transport from the result:
+- **TCP to 1883 works (either address) →** M4 Option B1: direct MQTT with a
+  custom esp-mqtt transport. Preferred.
+- **TCP fails but UDP works →** M4 Option B2: UDP relay on wyse.
+- **Neither works →** stop and tell Mark; default to M4 Option A (Matter),
+  the proven route in this house.
+
+### M4 shared requirements (B1 and B2)
+- **Thread:** OpenThread SED on `WilkieMatterNet`.
+- **Home Assistant:** ~~MQTT discovery. Retained config at
+  `homeassistant/sensor/weatherstation/<id>/config`~~ (superseded
+  2026-12-06: YAML MQTT sensors in `homeassistant-config`, config as code)
+  for every field, with device class and units (wind in **knots**, rain in **inches**, pressure,
+  temperature, humidity, lux, UV index, battery V, charge cutoff), grouped
+  under one HA device. State on `weatherstation/state` as one JSON object.
+  Set `expire_after` so stale data shows unavailable. Republish discovery
+  config on boot and when the firmware version changes, not every cycle.
+- **Payload:** the fields from the old `/weather`, `/wind`, `/rain`, `/admin`
+  posts minus PMS and cap/boost fields, plus battery voltage,
+  charge-cutoff state, firmware version, reset reason, Thread
+  RSSI/LQI and parent RLOC16.
+- **Report interval:** `CYCLETIME` configurable via Kconfig and overridable
+  remotely (B1: retained `weatherstation/cmd/config`, see M4c; relay reply in
+  B2). **Default 120 s** (Decision 8).
+- **Night interval (Decision 8):** 22:00–06:00 local, report every
+  **600 s**. The device has no reliable clock (no SNTP: same name-lookup
+  problem as MQTT), so **Home Assistant owns the schedule**: an automation
+  publishes the retained config at the night start/end times (HA helpers,
+  default 22:00/06:00, M4c), and once at HA start for whichever period it is. B2: the relay applies the
+  same schedule in its reply. Matter fallback: HA writes the interval
+  attribute instead. The device just uses the latest interval it was given.
+- **Low-battery mode (Decision 10):** below a battery-voltage threshold
+  (old firmware: 3.55 V → 1.5 h sleep), stretch the report interval; start
+  with 3.55 V / 3600 s, hysteresis back to normal ~0.1 V higher, both
+  Kconfig. The interval used is the **longest** of the remote (day/night)
+  interval and the low-battery interval. LP-core counting continues regardless, so no wind/rain pulses
+  are lost — they're reported in the next (longer) cycle. Report the mode.
+- **Credentials:** dedicated mosquitto user for the station (see
+  `setup-mosquitto.sh`; password from wyse's `.env`, never the repo or a
+  placeholder). Stored in NVS or a gitignored sdkconfig fragment.
+
+### M4 Option B1 — Direct MQTT, custom transport (preferred)
+- Use `esp-mqtt`, but **not** its built-in `mqtt://` transport (that path
+  goes through esp-tls → `getaddrinfo()` → the MiniSplit failure).
+- Create a custom transport: `esp_transport_init()`, then
+  `esp_transport_set_func()` with your own connect/read/write/poll/close
+  callbacks. `connect` opens an `AF_INET6` socket and `connect()`s straight
+  to the M4a-proven IPv6 literal (kept in Kconfig/NVS), no name lookup.
+  Pass the handle in `esp_mqtt_client_config_t.network.transport`.
+  Note: the client takes ownership and destroys it in
+  `esp_mqtt_client_destroy()` — don't free it yourself. Verify the exact
+  callback signatures against the ESP-IDF version in use.
+- Per report cycle: connect → publish state (QoS 1) → read retained
+  `weatherstation/cmd/config` (settings + OTA, M4c) → disconnect → sleep. Don't hold
+  the TCP session across SED sleep. Measure how long the connect/publish
+  cycle keeps the radio awake (it's several round trips over a sleepy
+  link — temporarily raise the SED poll rate during the exchange if it's
+  slow).
+- ~~Device publishes its own HA discovery config.~~ Superseded 2026-12-06:
+  HA sensors are YAML (config as code), see status below. No new service on wyse.
+
+**Status 2026-12-06 (station 0.3.0):** `main/mqtt_report.c` does the
+custom transport (raw `AF_INET6` socket to `CONFIG_WS_MQTT_HOST`, wyse's OMR
+address) under esp-mqtt, `disable_auto_reconnect`, and per report:
+connect → publish `weatherstation/state` (QoS 1, retained) → PUBACK →
+disconnect. A new OTA image is confirmed once it has delivered a report.
+Credentials: mosquitto user `weatherstation`, added by
+`setup-mosquitto.sh --users-only` (password generated on wyse into
+mosquitto's `config/users.env`, copied into the gitignored
+`sdkconfig.defaults.secrets`). **Measured 2026-12-06** (FireBeetle on USB,
+bench, parent RSSI ≈ −43): reports arrive on wyse every 120 s; one
+connect → publish → PUBACK → disconnect takes **794 ms** (radio always on,
+no SED polling yet). Image with esp-mqtt: 0xCC210 = 836 KB, 43 % of a slot.
+Wind/rain counts from an undelivered report carry into the next one
+(0.3.1). Not done yet: the retained `weatherstation/cmd/#` topics
+(interval, OTA). **HA entities: config as code (Mark, 2026-12-06)** — MQTT
+sensors defined in YAML in `Wyse5070DebSetup/homeassistant-config`, deployed
+with its `deploy.sh`; the station publishes **no** discovery config
+(replaces "Device publishes its own HA discovery config" above).
+  **Deployed 2026-12-06:** `packages/weather_station.yaml` (33 entities,
+  `sensor.weather_station_*`; rain total that skips the retained replay,
+  rain rate, daily/monthly/yearly rain meters, online sensor) and the Weather
+  dashboard (`dashboards/weather.yaml`, /dashboard-weather); device in the Roof
+  area. All entities confirmed live via the HA API. The old SmartThings
+  station (`sensor.roof_weather_device_*`) still feeds Home and the MiniSplit
+  outdoor temperature until M8.
+
+### M4c — Station settings and OTA trigger from HA (Mark, 2026-12-06)
+Replaces `weatherstation/cmd/interval` above: every setting that controls
+when the station reports or sleeps is set in Home Assistant, and the OTA
+trigger rides on the same message. Built together.
+
+**HA side** (`packages/weather_station.yaml`, config as code; the helper
+*values* are HA state, not code, covered by the nightly HA backup per
+`homeassistant-config/README.md`):
+- Helpers, shown on the Weather dashboard:
+  - `input_number`: day interval (default 120 s), night interval (600 s),
+    low-battery threshold (3.55 V), low-battery interval (3600 s), and the
+    SED poll period (default 30 s, Decisions).
+  - `input_datetime` (time only): night start (22:00), night end (06:00).
+  - OTA: the version to install (text), set when an image is published.
+- One automation computes the settings that apply *now* and publishes them
+  as one retained JSON message to `weatherstation/cmd/config`, e.g.
+  `{"interval":600,"low_batt_mv":3550,"low_batt_interval":3600,"ota":"0.3.2"}`.
+  Triggers: night start, night end, any helper change, HA start.
+
+**Station side:**
+- Each report's MQTT session subscribes to `weatherstation/cmd/config`
+  (QoS 1) after the publish, waits briefly for the retained message, then
+  disconnects. **Verify first:** that esp-mqtt reliably delivers the
+  retained message inside this short session, and what the subscribe adds
+  to the 794 ms cycle — measure both and record them here.
+- **Clamp every value** to safe limits (intervals 60–3600 s, threshold
+  3.3–3.9 V; bad or missing fields keep the previous value) so a typo in HA
+  can't drain the battery. Report the values in use (`interval` already is;
+  add the others) so the dashboard shows what the station actually applied.
+- Keep the last values received in RAM (NVS optional, decide when built);
+  Kconfig defaults only after a reboot with no broker.
+- Interval used = the **longest** of the remote interval and the station's
+  own low-battery interval. Low-battery detection stays on the station
+  (only it knows its voltage); HA only sets the thresholds.
+- OTA: when `ota` differs from the running version, read the manifest and
+  update (as today). **Backstop:** also check the manifest after every
+  Thread join and once a day (the 30 min poll goes away), so a broken
+  command path can't strand the station (Decisions: OTA trigger).
+- Changes take effect at the next report: up to the current interval
+  (10 min at night, 1 h in low-battery mode).
+
+**Built 2026-12-06 (0.4.0/0.4.1):** `main/settings.c` (clamps: intervals
+60–3600 s, threshold 3300–3900 mV, poll 5–300 s; RAM only), subscription
+in `main/mqtt_report.c` (waits ≤ 1.5 s after the SUBACK), OTA trigger in
+`station.c` (`ota_maybe_check`: HA request once per version, backstop after
+every Thread join and every `CONFIG_WS_OTA_BACKSTOP_H` = 24 h). HA:
+helpers, `binary_sensor.weather_station_night_schedule`, automation
+`weather_station_publish_settings`, "applied" sensors and a Settings
+section on the Weather dashboard; initial helper values set once
+(`history/weather-station-settings-2026-12-06.md`). `publish-ota.ps1` sets
+the OTA helper after publishing.
+**OTA rule fixed in 0.4.1:** install only a manifest version that is
+*newer* than the running one, or exactly the version HA requested (so a
+downgrade has to be asked for). 0.4.0 updated on any *different* version
+and, flashed over USB, downgraded itself to the 0.3.1 still in the
+manifest on its first Thread join (observed 2026-12-06).
+
+ In light
+sleep as a Thread SED the station stays attached; its parent holds frames
+for it and delivers them at the next data poll. So a packet sent to the
+station's IPv6 address (e.g. UDP from wyse) would reach a small listener
+on the station within one poll period, and could trigger "report now" or
+"apply config now". Unverified: wyse → station traffic (M4a only tested
+station → wyse), and the cost of keeping a listener. Not possible if M5
+picks deep sleep (detached between wakes). Revisit if the next-report
+delay turns out to matter.
+
+### M4 Option B2 — UDP relay (fallback if only UDP works)
+- **Device:** each report cycle, send one JSON datagram (raw lwIP socket,
+  IPv6 literal from M4a), wait briefly for the relay's reply, retry up to N
+  times, then sleep. Keep the payload within one datagram — measure it.
+- **Relay on wyse:** small service (Python, pinned versions) that receives
+  the datagram, validates an HMAC in the payload (the relay port is on the
+  LAN), publishes to mosquitto (including HA discovery), and replies with an
+  ack + interval + "update available" flag.
+- Deploy per repo `CLAUDE.md`: compose file written by a checked-in setup
+  script, `restart: unless-stopped`, dashboard card and a port-table row in
+  the same change; show logs before calling it live.
+
+### M4 Option A — Matter over Thread (fallback if M4a fails)
+- Commission with `Wyse5070DebSetup/commission-thread-device.sh`, not the
+  phone (repo `CLAUDE.md`).
+- Standard clusters: Temperature, Relative Humidity, Pressure, Illuminance
+  Measurement, Power Source (battery).
+- No standard clusters for wind speed, wind direction, rain or UV (as far as
+  the M0 research found — re-verify against the current Matter spec). Ask
+  Mark how to carry them before building: e.g. the MiniSplit trick of
+  borrowing a writable numeric cluster per value, or HA template sensors.
+- Check image size immediately; this decides whether OTA fits (OTA section).
+
+### M5 — Sleep strategy and power (DevKitC, relative numbers)
+- Default: light sleep + automatic power management with the LP core
+  counting, per Espressif's guidance that a standard SED should use light
+  sleep (deep sleep forces a reboot and Thread re-attach every wake).
+- Measure average current on J5 for: light-sleep SED, and deep sleep with
+  re-attach every cycle. Pick the lower one that keeps reports reliable.
+  Record both numbers here.
+- **Built 2026-12-06 (0.6.0–0.6.3, OTA'd):** SED (`mode 0x04`, rx-on:no) with
+  the poll period from HA (default 30 s; **measured** idle polls every 30 s),
+  100 ms fast polling during the MQTT session and OTA; automatic light sleep
+  (`CONFIG_PM_ENABLE`, tickless idle, peripheral power-down, 802.15.4 sleep,
+  flash power-down, 1000 Hz tick — as ESP-IDF's ot_sleepy_device example);
+  no-light-sleep lock around the sensor read (MUX settle waits); I2C
+  `allow_pd`; one long wait between reports. **Measured:** MQTT session
+  1.6–1.9 s (was 1.3 s rx-on); OTA download 352 s (was 237 s rx-on).
+  **Observed:** the USB console drops between reports even with
+  `USJ_NO_AUTO_LS_ON_CONNECTION`, which suggests the chip light-sleeps with USB
+  attached too (unverified; the console reconnects at each wake). Not yet
+  measured: sleep current (needs the meter on battery, M7); deep sleep
+  alternative.
+- **Bug, 2026-12-06 (0.6.0–0.6.3, the sleep builds; 0.5.0 was fine):** with
+  peripheral power-down, the ADC set up once at boot read full scale after
+  a sleep: in HA, battery 8.19 V (meter: 4.16 V) and illuminance 100000 lux.
+  **From HA history:** in each version the first report after boot was right
+  and every later one wrong, consistent with the first light sleep breaking
+  it (cause inferred, not traced in the driver). Fixed in 0.6.4: the ADC
+  is set up before each sensor read and released after (sensors.c
+  `adc_open`/`adc_close`). **Confirmed** (OTA'd 22:45 UTC): four reports in
+  a row, three of them after sleeping, read 4.15–4.17 V and 23–26 lux.
+
+### M6 — OTA (DevKitC)
+- Implement per the OTA section (image served by an existing web server on wyse). Test: update, bad image rollback,
+  power loss mid-download.
+
+- **Status 2026-12-05:** OTA engine written (`main/ota.c`): HTTP GET over a
+  raw IPv6 socket to `CONFIG_WS_OTA_HOST` (an IPv6 literal, never a name),
+  streams into `esp_ota_write`, checks size and SHA-256 from the manifest,
+  `esp_ota_end` validates the image, then reboots into it. Trigger: the
+  station polls `http://[wyse]:8085/firmware/weatherstation/manifest.json`
+  right after joining and every 15 reports (~30 min) and updates when the
+  version differs. A new image is confirmed once it has joined Thread and
+  read the manifest (stand-in for "delivered one report" until M4); if it
+  can't within 10 min it reboots and the bootloader rolls back. Serving:
+  the dashboard's nginx already serves `/mnt/data/appdata/dashboard/html`,
+  so a `firmware/weatherstation/` folder there needs no config change
+  (`setup-dashboard.sh` only copies index.html, so redeploys keep it).
+  `publish-ota.ps1` copies the image + manifest there.
+  **Update 2026-12-06:** confirmation is now "delivered one report over
+  MQTT"; `publish-ota.ps1` approved and run; update 0.3.0 → 0.3.1 tested on
+  the FireBeetle (Decisions: "OTA tested end to end"). Still to test: bad
+  image rollback, power loss mid-download.
+  **Tested 2026-12-06:** (1) bad image: 0.6.2 built with the test hook
+  (gitignored `main/ota_test_break.h`, never reports) installed, rebooted
+  after 10 min, the bootloader rolled back to 0.6.1, and 0.6.1 refused to
+  reinstall 0.6.2 ("rolled back earlier") although HA still requested it.
+  (2) reset mid-download: esptool reset ~100 s into the 0.6.3 download
+  (~28 %); the board restarted (uptime reset), downloaded 0.6.3 again from
+  0 % after rejoining (join backstop) and confirmed it. The console missed
+  the boot right after the reset (USB re-enumerating), so "it booted the
+  old image" is inferred from the restart and the fresh download. A real
+  power cut wasn't tried (needs unplugging); a reset leaves flash in the
+  same state.
+  (3) power loss mid-download, by accident (2026-12-06, 0.6.3 → 0.6.4):
+  the 0.6.4 download started 22:35:23 UTC (nginx log); Mark unplugged USB
+  at ~22:39 and the board restarted (uptime 0, still 0.6.3), downloaded
+  again from 22:39:36 and booted 0.6.4 at 22:45. **Observed once:**
+  unplugging USB with the battery attached reset the board, where it should
+  have carried on from the battery. Not yet known why (power-path dip at
+  the switchover?); worth repeating with the meter on VCC.
+
+### M7 — Port to FireBeetle
+- Build with `sdkconfig.defaults.firebeetle`. Verify battery ADC on GPIO0
+  against a multimeter and calibrate the divider factor.
+  **Measured 2026-12-06:** meter 4.16 V on the battery; the station
+  reported 4.16–4.17 V before the sleep bug (M5), with the default x2 and
+  `WS_BATTERY_CAL_PERMILLE` 1000. That's within one 10 mV step, so no
+  calibration needed (an assumption: the meter and the reports weren't
+  taken at the same moment, and the reading is one point near full).
+  **Sleep floor, measured 2026-12-06 (0.6.4):** **2 mA** between reports
+  (µCurrent Gold 1mV/mA range + DMM, and the bench supply's own meter
+  agree). Setup: bench supply 4.0 V into the battery connector (P4), USB
+  unplugged, sensor board attached. ~10x the ~0.2 mA the Power estimate
+  assumed (light sleep 180 µA, datasheet): ~48 mAh/day from the floor
+  alone, ~2 weeks on 800 mAh with no sun (calculated). Cause not known yet;
+  candidates: chip not light-sleeping (a held PM lock or periodic wake),
+  the BME280 board's regulator, the FireBeetle's regulator or charger.
+  Report-time current not measured (too short for the DMM).
+  Setup problems on the way, for next time: with **5 V** into the battery
+  connector the board reset about every 30 s and read "battery 5.0 V";
+  at 4.0 V it stayed up. Earlier, pulling USB with the battery connected
+  through the µCurrent also reset it (cause not pinned down).
+  **Where the 2 mA goes (same setup, by elimination).** Update, same
+  evening: **anemometer measured alone** (µCurrent in its brown 3V3
+  lead): **0.1 mA idle, ~1.2 mA when the cups stop in an "on" position.**
+  So it's confirmed as the position-dependent part. **Floor with the
+  anemometer lead open: 0.4 mA (measured)** — board 0.3 + the rest of the
+  sensor side ~0.1 (BME280 board LDO etc.). So there's no second drain; the
+  earlier 1–2 mA totals were rough (partly read in V on auto-range).
+  **Sleep floor = 0.4 mA + anemometer 0.1–1.2 mA = 0.5–1.6 mA.**
+  Anemometer moved to GPIO6 power (0.6.5): floor moves with cup position
+  again (Mark), and a spin between reports came through as wind 1.66 kn,
+  gust 6.43 kn (23:50 UTC report) — **wind counting on the LP core across
+  light sleep confirmed**, with real pulses (M3).
+  **HA switch tested (0.6.6, 2026-12-07 00:13–00:20 UTC):** helper off →
+  the next report still on (applied after it), the one after showed
+  "anemometer": false and no wind speed/gust (HA: unknown); helper on →
+  same one-report lag, then wind values again. The report carries
+  `"anemometer"` (applied state); wind is left out whenever it was off for
+  any part of the span, and turning it on restarts the wind span. Not
+  measured: the floor while off (expected ~0.4 mA). Earlier steps:
+  - Sensor board's 3V3 disconnected: floor ~0.3 mA (FireBeetle + chip in
+    light sleep; close to the 257 µA estimate's chip + board part).
+  - BME280 unplugged: still ~2 mA, so not the BME280.
+  - GPIO22/23 (MUX SEL) 0 V, SDA/SCL 3.3 V, GPIO21 (MUX EN) 3.3 V, GPIO1
+    (vane power) 0 V during sleep: all in their intended states.
+  - Turning the anemometer cups moves the floor between ~1 and ~2 mA.
+    So the anemometer draws ~1 mA extra in some rest positions (inferred:
+    an internal pull-up or LED on its NPN output; our 1M pull-up only
+    passes ~3 µA), and probably most of the remaining ~0.7 mA all the time
+    (inferred, not separated: measure with the µCurrent in its 3V3 lead).
+  - Cost (calculated): floor 1–2 mA → 24–48 mAh/day, ~2.5–5 weeks on
+    800 mAh with no sun, instead of ~6.
+- Wire the power path: panel → PlusRoc (5 V) → charge switch → VCC (P1
+  pin 1); LiPo on battery connector (P4); sensors on 3V3.
+- **Measure average current on battery** with a meter in series. This is the
+  number that counts. Record it here.
+- Confirm console via USB-Serial/JTAG reconnects after wake (or accept no
+  console and rely on reported diagnostics).
+- Weatherproof enclosure; reuse the existing sensor wiring harness where
+  possible (see wiring section of the old readme).
+- **Drawings:** schematic `docs/wiring/schematic.html` (https://claude.ai/artifact/V2VC1sKuLB2ycN9ddvPRSK) and protoboard layout `docs/wiring/protoboard.html` (https://claude.ai/artifact/3dSLxHkozqiZrfZhQFSF1c). The FireBeetle plugs into sockets on the protoboard as a backpack (2026-11-28):
+  P2 socket in row b, P1 socket in row i, both straight female headers.
+  Measured from Mark's photo of the FireBeetle on the board (2026-11-28): pin
+  rows about 23.1 mm apart, board rows b to i about 22.4 mm (center gap about
+  2.8 holes). The ~0.7 mm left over is taken up by leg play in the holes:
+  plug the headers onto the FireBeetle, push the P1 legs outward, and tack
+  before soldering. (DFRobot's dimension drawing shows 24.1 mm, but its pads
+  overlap the board edge; the real board doesn't match it.)
+  Rails (2026-11-28): both inner rails GND, both outer rails 3V3, each fed
+  from the FireBeetle pin next to it through the strip's free hole outside
+  the FireBeetle (row a/j). Pull resistors go straight from those holes to
+  a rail. The three that cross the inner GND rail to reach 3V3 (a8, j17,
+  j11) lie flat over Kapton tape on that rail (as built, Mark 2026-11-28):
+  resistor coatings aren't rated insulation and the bare leads pass close
+  to the rail. The harness comes in from underneath and lands straight in the
+  FireBeetle strips (five of them under the FireBeetle, soldered with it
+  unplugged), so only the charge gate (GPIO7) needs a jumper under the
+  FireBeetle; the PlusRoc yellow goes straight into the VCC strip (j5).
+- **Rewire list** (old FireBeetle ESP32 DFR0478 → FireBeetle 2 C6). Colors
+  are from the old readme; confirm each one with a meter before moving it,
+  and tag every wire with its old GPIO before pulling it off the header.
+  The old board's header is labelled D/A numbers, not GPIOs (Arduino
+  variant `firebeetle32`): D2=25, D3=26, D4=27, D7=13, D8=5, D9=2, A0=36,
+  A1=39, A2=34, A3=35.
+
+  | Wire (old readme) | Old | New | Change |
+  |---|---|---|---|
+  | BME280 Blue (SDA) | 21 | 19 | |
+  | BME280 Blue/White (SCL) | 22 | 20 | |
+  | BME280 Orange / Orange-White | VCC / GND | 3V3 / GND | Mark, 2026-11-27: was on the old board's VCC (battery-or-USB rail, 3.5–5 V), not 3.3 V as the readme says. Must move: the C6 board's VCC is the 5 V input only, 0 V on battery |
+  | Anemometer Blue (NPN pulse) | 14 | 4 | Brown 3V3 (confirmed on the 3.3 V rail, Mark 2026-11-27), Black GND unchanged; Green unused |
+  | Rain White (pulse) | 26 | 5 | Swap the 10K pull-down on the perma-proto for 1M |
+  | Vane Yellow (signal) | 36 | 2 | |
+  | Vane Blue (3.3 V, confirmed Mark 2026-11-27) | 3V3 | 1 (`PIN_VANE_PWR`) | Add an external pull-down (100K) |
+  | Moisture White | 13 | 18 | 1M pull-down stays |
+  | Moisture power | 3V3 | 1 (`PIN_VANE_PWR`) | No wire of its own: spliced to the vane Blue in the harness, so it already switches with the vane (bench test, Mark 2026-12-05; this is the old readme's "+ splice"). Nothing lands in d13 |
+  | Sensor box Black (MUX EN) | 27 | 21 | Add 100K pull-up to 3V3 (none in the old wiring) |
+  | Sensor box White (SEL0) / Yellow (SEL1) | 2 / 5 | 22 / 23 | White is on header label D9 = GPIO2 = old `MUX_SEL_0` (Mark, 2026-11-27); so Yellow is D8 = GPIO5 = SEL1 |
+  | Sensor box Blue (MUX out) | 34 | 3 | |
+  | Sensor box Red (power) | 3V3 | 3V3 | Already on 3.3 V (Mark, 2026-11-27; readme's "VIN" is wrong). No change |
+  | Cap divider 10K/10K → 39 | 39 | — | Remove (caps gone) |
+  | VCC divider 2K4/3K3 → 35 | 35 | — | Remove; C6 board has its own on GPIO0 (and the 2K4/3K3 divider draws ~0.7 mA) |
+  | PMS5003 Brown, Green, Green/White | 5V, 16, 25 | — | Remove |
+  | MiniBoost EN | 12 | — | Remove with the MiniBoost |
+  | Charge switch gate | — | 7 | New (power §5) |
+
+- **Bench test (2026-12-05).** `.uild.ps1 -Board firebeetle -Bench`, then
+  `.lash.ps1 -Board firebeetle` (first flash reads the factory image back for
+  `-Rollback`). `main/bench_test.c` prints one line a second (input levels,
+  wind/rain counts raw and after a lockout, vane/mux/battery mV, BME280) and
+  takes keys: `v` GPIO1 vane+moisture power, `e` mux enable, `0`-`3` mux
+  channel, `c` charge switch, `t` auto charge toggle, `s` I2C scan, `r` reset
+  counts, `p` pause. With no USB host at boot it toggles the charge switch
+  every 10 s by itself, LED = switch state. Order:
+  1. Unpowered: 3V3 and VCC must not beep to GND. PlusRoc and battery off.
+  2. FireBeetle on USB in its sockets. Idle line: vpwr=0, wind in=1 (1M
+     pull-up), rain in=0, moist=0, mux off, chg on. Both 3V3 rails ~3.3 V.
+  3. `s`: device at 0x77; BME280 values near room.
+  4. Spin the anemometer: wind count rises, stops with the cups.
+  5. Rain, board side: tap a jumper from 3V3 to GPIO5's strip, one count per
+     tap. Gauge side (no FireBeetle): meter beep across Red/White, one beep
+     per tip. Then beep White to GPIO5's strip once.
+  6. `v` on, turn the vane through each direction: record the mV table
+     (start of the C6 calibration, M2). `v` off: near 0 mV.
+  7. Moisture: wet it with `v` off. moist=1 means always-on power (Mark
+     suspects this, 2026-12-05); moist=1 only after `v` means switched.
+  8. `e` on, `0`-`3`, cover / light each sensor: each channel moves alone;
+     `e` off drops all to ~0.
+  9. Charge switch last: meter VCC (j5) on USB alone first (unknown whether
+     USB 5 V reaches VCC). PlusRoc no-load ≤ 6.0 V. On: charge LED, record
+     FET Vds. Off: charge LED out, board runs on. Battery mV vs meter.
+  Record results here.
+  **First run (2026-12-05 evening, FireBeetle MAC 10:BD:A3:A2:02:F0, on USB,
+  sensors outdoors):**
+  - Mux works: EN on, ch0-2 (UV) 1-5 mV (dark), ch3 (LDR; old code SEL0=SEL1
+    high) 1614 mV; EN off floats. ch3 differing proves SEL0 and SEL1 both work.
+  - Anemometer counts in real wind; raw edges ~1.4x counted (edges <1 ms
+    apart): noise or bounce on the 1M pull-up — look at it in M3.
+  - Battery reading 4230 mV (uncalibrated x2).
+  - BME280: no answer. SDA=0 SCL=0 with internal pull-ups off, so the
+    Adafruit board's own pull-ups aren't there: board unpowered or not
+    connected.
+    Fixed by Mark the same evening: found at 0x77 (chip id 0x60), SDA=SCL=1
+    before the driver; 16.5 C, 1020.8 hPa, 93 %RH.
+  - Vane: 560-940 mV drifting, no change with GPIO1 on/off: GPIO2 floating
+    (Yellow not reaching it, or the vane not connected).
+  - Moisture: moist=1 throughout, GPIO1 on or off. Old readme: the sensor
+    has only Black (signal, 1M pull-down) and White, its top end on a
+    "splice" in the vane cable — so its power shares another wire. Not yet
+    proven which; check after the vane is fixed.
+    Later that evening Mark fixed the vane wiring; vane and moisture both
+    work. The moisture sensor is spliced to the vane Blue (GPIO1), so it is
+    switched as planned; Mark: leave it that way.
+  - Rain: board side works — Mark shorted the gauge's leads by hand, 20
+    counts with the 50 ms lockout (raw edges far higher, as expected from a
+    hand-made contact). The gauge's reed switch is bad: Mark is replacing it
+    (2026-12-05). Retest with a real tip after, and check raw vs counted
+    per tip to set the M3 debounce.
+    Retest with the new reed (same evening): every tip closes it **twice**,
+    the second closure 50–100 ms after the first (logged gaps 99, 53, 50, 68,
+    67 ms). With a 50 ms lockout some tips counted double (5 tips → 8). With
+    a **2 s lockout from the last counted edge**: 5 tips → 5 counts, raw 10.
+    Mark: firmware fix, lockout can be huge since tips are very slow.
+  - Charge switch (2026-12-05, PlusRoc on a supply + battery + USB).
+    First try: FET gate not connected to GPIO7 (h28 read 0.5 V either way);
+    Mark fixed it. Then toggling GPIO7 every 10 s: VCC 5 V with the FET on,
+    4.1 V with it off — so the FET does switch the PlusRoc. But with the
+    battery unplugged and the FET off, the battery sense still read 4.216 V:
+    **USB feeds the charger** through an on-board diode (the 4.1 V on VCC is
+    most likely USB minus that diode, not battery back-feed). So with USB
+    attached, charging never stops; not yet shown that it stops without USB.
+    Test: USB out, PlusRoc + battery in, RST (no host → 10 s auto toggle,
+    LED = switch), meter VCC: ~5 V on, ≤ battery off.
+    Still to measure: FET Vds while actually charging — M5.
+  - Battery sense: 4.204–4.232 V (x2, uncalibrated) with a full battery, and
+    4.216 V with the battery unplugged (charger output on USB). Compare
+    with a meter on the battery connector to calibrate (M7).
+
+### M8 — Deploy and retire the old station
+- Run side-by-side with the old station for a few days if possible; compare
+  temp, wind and rain.
+- Then remove the SmartThings Edge weather driver usage, and move the old
+  Arduino project to an `archive/` note or delete it — **ask Mark first.**
+- **On the roof since 2026-12-07 ~00:05 UTC** (panel + battery; Mark).
+  **Measured link** (parent RSSI in reports): bench -39 to -54 dBm on
+  router 0xe409; roof -48 to -74 dBm (mostly ~-70) after switching to
+  router 0x2801 at 00:38. Reports all arrive. Which device 0x2801 is: not
+  checked.
+- **OTA on the roof:** the 0.7.0 download (00:34) broke when the station
+  switched parents mid-download (rloc 0xe409 → 0x2801, RSSI -69/-74), and
+  0.6.6's one-try-per-version rule left it. **0.7.1** allows up to 3
+  attempts per HA-requested version (one per report) after a failed
+  download or no server; a version not offered / rolled back still isn't
+  retried. 0.7.1 then installed in one go (00:46–00:52, RSSI -66/-67).
+- **Wind counter not running on the roof (2026-12-07), fixed in 0.7.4:**
+  wind read 0 since the move although the cups turned (Mark). 0.7.2 added
+  report diagnostics (`diag`: pulse counts, LP-core running flag, pin
+  levels): `lp_running` false, wind pin toggling 1/0, anemometer power pin
+  1 — so the anemometer and wiring were fine and the LP core had never
+  started. 0.7.3 (stop the LP core before loading, self-restart when found
+  stopped) still failed: 4 restarts, none ran. 0.7.4 holds the
+  no-light-sleep PM lock while the LP core is loaded/started (pulses_init,
+  and pulses_take's self-restart): it started on the first try and counted
+  1875 and 945 pulses in the next two reports, across light sleep.
+  **Cause inferred, not traced:** automatic light sleep (on since
+  power_init, before pulses_init) powered the peripheral domain down during
+  pulses_init's short waits and the LP core start didn't take. 0.6.5's
+  start worked by chance. Wind wasn't counted from ~00:05 to 02:40 UTC.
+  Kept in 0.7.4+: the `diag` object in each report, the self-restart (count
+  in `diag.lp_restarts`), and the boot log on `weatherstation/log`
+  (retained, last ~1.5 KB; OpenThread lines left out from 0.7.5).
+- **LDR and UV read 0 on the roof (2026-12-07), diagnosing in 0.7.7:** the
+  first daylight on the roof (10:00 local, sun 15° up) still gave 0 lux and
+  UV 0 on all three sensors; same since the move (measured, HA history).
+  Lux 0 means the LDR channel read < ~170 mV (daylight should be ~1.5-3 V),
+  UV 0 means < 100 mV: all four mux channels near 0 V. The mux code is
+  unchanged since 0.6.4, which read 23-26 lux indoors, so the shared path
+  (sensor-box cable: Black EN/power, White/Yellow SEL, Blue out) is the
+  suspect (guess, not checked). 0.7.7 adds to `diag`: `ldr_mv`, `uv_mv`
+  [UV1, UV2, UV3], and the LDR channel re-read with the internal pull-up
+  (`mux_pu_mv`) and pull-down (`mux_pd_mv`). Reading them: ~3300 / ~0 = the
+  line isn't driven (Blue open, or mux output open); both low = mux
+  unpowered and clamping the line (EN/power); both near `ldr_mv` = the mux
+  drives the line and the sensors themselves read ~0.
+  **Result (0.7.7 installed 10:17 local, measured, two reports):** ldr_mv
+  1-3, uv_mv 39-72, mux_pu_mv 764-779, mux_pd_mv 1-2. The pull-up only gets
+  the line to ~0.77 V, so something loads it: either an unpowered mux
+  clamping through its input diodes (~one diode drop), or a powered mux
+  with the LDR's 10K bottom resistor and no supply at the LDR's top
+  (10K vs the ~45K internal pull-up gives ~0.6 V). Both mean the sensor box
+  has no supply when EN is low: the PNP switch, its supply, or the Black EN
+  wire (inferred; needs a meter on the sensor-box supply with EN low).
+  Not a dead sensor and not an open Blue wire.
+  Later (11:40-11:52, measured): UV1 0.10-0.17, UV3 up to 0.07 (uv_mv
+  98-115, just over the formula's 100 mV offset; 40-70 mV in the morning)
+  while ldr_mv stayed 2 and mux_pu_mv 776.
+- **Sensor box test (0.7.8 + HA, 2026-12-07):** Weather dashboard ->
+  "Sensor box test" tab. Same plumbing and limits as vane calibration mode
+  (shared 15-min session, starts at the next report; `mux_live` in the
+  settings): the station holds EN low (box powered) for the whole session
+  so the supply can be metered, and publishes `{"ldr_mv","uv_mv",
+  "mux_pu_mv","mux_pd_mv","lux","uv"}` to `weatherstation/mux` every second
+  (20 ms settle per channel instead of 100). EN is released when the
+  session ends and after every report regardless.
+- **Known:** the first report after a boot uses the old direction table:
+  the calibration only arrives with the first settings message (RAM-only
+  settings). Store it in NVS to fix.
+- **Vane calibration mode (0.7.0/0.7.1 + HA, 2026-12-07):** Weather
+  dashboard → "Vane calibration" tab. The switch arrives with the settings
+  at a report; the station then keeps that MQTT session open and publishes
+  `{"mv","deg","dir","calibrated"}` to `weatherstation/vane` every second
+  (max 15 min per go, not again until HA sends it off; HA also turns it
+  off after 15 min). "Save <dir>" buttons store the live mV in
+  `input_number.weather_station_vane_cal_<dir>`; all eight go to the
+  station as `"vane_cal"` and apply at once (nearest recorded value wins;
+  no mounting offset once calibrated; any 0 = old table + offset).
+  **Tested:** streaming started within seconds of turning it on at 00:53
+  (2277–2295 mV, vane parked at "S" on the old table).
+  **Calibrated on the roof 2026-12-07 ~00:55–01:06 UTC (Mark, phone
+  compass, vane tip toward each point), measured mV:** N 1084, NE 1192,
+  E 1643, SE 2176, S 2342, SW 2525, W 562, NW 854 — rising W→SW, closest
+  pair N/NE 108 mV apart. First report after: 1766 mV → E (90°). Kept as
+  HA helper values (`input_number.weather_station_vane_cal_*`, in HA's
+  backup), sent to the station with every settings message.
+  Lessons, fixed in HA the same evening: the mode had been switched on at
+  00:42 (before 0.7.1), so HA's 15-min auto-off fired at 00:57 mid-session;
+  the live sensor then kept its last value and four points were saved with
+  a stale 815 mV. Saves now need a sample from the last 5 s (else a phone
+  notification). Not yet checked: the old 8-point table never had a
+  roof-measured basis; whether the vane gives 8 or 16 positions (only the
+  eight points were recorded).
+
+---
+
+## Parts to buy
+
+- [x] PlusRoc PR4A063 12/24 V → 5 V converter (arrived 2026-11-27)
+- [x] RFP30N06LE N-FET, TO-220 (charge switch, power §5): in Mark's kit.
+      Replaces the AO3401 + 2N7002 and their SOT-23 adapters (2026-11-28)
+- [ ] 100K resistors ×3: charge switch gate pull-up, vane power pull-down,
+      MUX EN pull-up
+- [ ] 1M resistors ×3: rain pull-down (replaces the 10K), moisture
+      pull-down, anemometer pull-up
+- [ ] EPLZON half-size breadboard PCB (have one, photo 2026-11-27)
+- [ ] Female headers for the FireBeetle backpack: 1×18 (top row, P2, in
+      protoboard row b) and 1×14 (bottom row, P1, in row i), standard. Only
+      18 of the 32 pins are used, so short header can be cut into five
+      pieces, 19 sockets in all (`docs/wiring/firebeetle_pins.html`,
+      https://claude.ai/artifact/XX64qCr28vprrVwP6kd8xd, 2026-11-28):
+      P2 cols 13–6 (8) and 4–2 (3); P1 col 17 (1), 13–10 (4) and
+      7–5 (3), printed board columns. Each cut loses one socket. Plus
+      male headers on the FireBeetle if not already fitted (2× 20-pin come
+      with it).
+- [ ] Stainless screws for the enclosures. Lids thread into brass inserts;
+      size and count still to be measured from the existing screws.
+
+---
+
+## Decisions (Mark, 2026-11-16)
+
+1. **Transport:** originally "plain Thread + MQTT". Revised the same day
+   after reviewing MiniSplit's failed direct-MQTT attempt: M4a reachability
+   test decides. Order of preference (Mark, 2026-11-16): direct MQTT with a
+   custom esp-mqtt transport that connects to an IPv6 literal (skips the
+   failing lookup) → UDP relay → Matter.
+2. **Units:** wind in knots, rain in inches (`RAINFACTOR 0.0102` per tip).
+3. **Hardware:** same anemometer, wind vane and rain gauge as the old
+   station. Their quiescent current, 3.3 V operation and the vane resistor
+   table still have to be **measured** in M2/M3. Record the results here.
+4. **Cold-charge cutoff: add it.** N-FET charge switch (RFP30N06LE in the
+   PlusRoc's negative lead since 2026-11-28) on held LP IO GPIO7
+   after the PlusRoc converter (Power §3, §5; was buck EN until the
+   converter choice on 2026-11-25).
+   Firmware-only cutoff accepted, no hardware cutoff. **Revised
+   2026-11-25:** battery thermistor cut; the cutoff uses the BME280 air
+   temperature with extra margin (off < 4 °C, on > 7 °C).
+5. **Sensors:** keep all three GY-8511 UV sensors (report each, plus the
+   max as `uv`) and the moisture sensor.
+6. **OTA images:** served by an existing web server on wyse (was open item B).
+7. **Thread network:** OTBR's `WilkieMatterNet`, the one HA uses (was open
+   item D). The SmartThings hub's `ST-3011356111` is not an option.
+
+8. **Report interval:** 120 s by day; less often 22:00–06:00 (600 s, set by
+   an HA automation) and on low battery (Decision 10); the longest applies.
+   Was open item A; if the measured battery draw in M7 is too high, raise
+   the day value.
+9. **Gust:** keep the old shortest-pulse method (Mark: "it's working pretty
+   good now"); recalibrate the factor per M3. Was open item E.
+   **Changed 2026-12-07:** WMO/NWS 3-second gust instead (Mark: "Switch to
+   the three-second standard"); the old peak stays in `diag.peak_kn` (M3).
+10. **Low-battery mode:** yes, longer report interval below a threshold (M4
+    shared requirements). Was open item F.
+- **Publishing OTA images (2026-12-06, Mark):** copy them to wyse with scp
+  (`publish-ota.ps1`). The git-only rule covers source and config; binaries
+  may be copied.
+- **OTA tested end to end, measured 2026-12-06:** 0.3.0 → 0.3.1 over Thread
+  (FireBeetle on USB, bench, parent RSSI ≈ −43). Manifest read, 836,208 B
+  downloaded into ota_1 in **243 s (≈3.4 KB/s)**, SHA-256 OK, rebooted into
+  ota_1, first report delivered 1.75 s after boot, image confirmed. Not yet
+  tested: rollback of a bad image (one that never delivers a report).
+- **Wind units: knots (Mark, 2026-12-06).** Firmware reports knots from
+  1.75 m/s per rev/s (3.40 kn); the old `WindRain.h` WINDFACTOR 3.91 was mph.
+- **OTA trigger (Mark, 2026-12-06):** both. The manifest on wyse stays the
+  description of the image (version, path, size, SHA-256). The trigger is a
+  retained `weatherstation/cmd/ota` topic, read with `weatherstation/cmd/#`
+  in the same subscription as the interval (built together with the cmd
+  topics). Backstop so a broken MQTT command path can't strand the station:
+  check the manifest after every Thread join and once a day; the 30 min poll
+  goes away. Measured before deciding: one manifest check ≈ 0.8 s, about one
+  report cycle. Unverified until built: esp-mqtt delivering retained
+  messages within the short per-report session, and the subscribe's cost.
+- **SED poll period: 30 s default (Mark, 2026-12-06),** Kconfig, and settable
+  from HA via M4c. Power estimate: ~19 µA at 30 s (Power §2).
+
+## Still open
+- **Anemometer sleep current (2026-12-06, M7):** measured 0.1–1.2 mA
+  depending on where the cups stop; the rest of the floor is 0.4 mA.
+  **Now on GPIO6 (0.6.5), switchable from HA (0.6.6, 2026-12-06):**
+  "Anemometer power" on the Weather dashboard (`input_boolean.
+  weather_station_anemometer`, sent as `"anemometer"` in the settings JSON,
+  applied after the next report). Still to decide: when to switch it off
+  (night, low-battery mode — HA automations could do either), or replace
+  it with a reed-switch anemometer.
+  Options: accept it (capacity isn't the constraint, Power §2); replace it
+  with a reed-switch anemometer (no rest current, LP core counts it the
+  same way); or switch it off at night or in low-battery mode (loses wind
+  then). Mark to decide.
+
+
+New questions go here — ask Mark, don't guess.
