@@ -248,6 +248,24 @@ mqtt:
     entity_category: diagnostic
     device: *dev
 
+
+  # Vane calibration mode (firmware 0.7.0+): the station streams the vane
+  # every second to weatherstation/vane while "Vane calibration mode" is on.
+  - name: Vane live reading
+    unique_id: weather_station_vane_live_mv
+    state_topic: weatherstation/vane
+    value_template: "{{ value_json.mv }}"
+    device_class: voltage
+    unit_of_measurement: mV
+    icon: mdi:sine-wave
+    device: *dev
+  - name: Vane live direction
+    unique_id: weather_station_vane_live_dir
+    state_topic: weatherstation/vane
+    value_template: "{{ value_json.dir ~ (' (calibrated)' if value_json.calibrated else ' (old table)') }}"
+    icon: mdi:compass-rose
+    device: *dev
+
   binary_sensor:
   - name: Raining
     unique_id: weather_station_moisture
@@ -389,6 +407,73 @@ input_number:
     unit_of_measurement: s
     mode: box
     icon: mdi:battery-clock-outline
+# Vane calibration (firmware 0.7.0+): the vane's mV pointing at each compass
+# point, saved with the buttons below while calibration mode streams the live
+# reading. All 8 set (non-zero) = the station uses them; any 0 = old table.
+  weather_station_vane_cal_n:
+    name: Weather station vane N
+    min: 0
+    max: 3300
+    step: 1
+    unit_of_measurement: mV
+    mode: box
+    icon: mdi:compass-outline
+  weather_station_vane_cal_ne:
+    name: Weather station vane NE
+    min: 0
+    max: 3300
+    step: 1
+    unit_of_measurement: mV
+    mode: box
+    icon: mdi:compass-outline
+  weather_station_vane_cal_e:
+    name: Weather station vane E
+    min: 0
+    max: 3300
+    step: 1
+    unit_of_measurement: mV
+    mode: box
+    icon: mdi:compass-outline
+  weather_station_vane_cal_se:
+    name: Weather station vane SE
+    min: 0
+    max: 3300
+    step: 1
+    unit_of_measurement: mV
+    mode: box
+    icon: mdi:compass-outline
+  weather_station_vane_cal_s:
+    name: Weather station vane S
+    min: 0
+    max: 3300
+    step: 1
+    unit_of_measurement: mV
+    mode: box
+    icon: mdi:compass-outline
+  weather_station_vane_cal_sw:
+    name: Weather station vane SW
+    min: 0
+    max: 3300
+    step: 1
+    unit_of_measurement: mV
+    mode: box
+    icon: mdi:compass-outline
+  weather_station_vane_cal_w:
+    name: Weather station vane W
+    min: 0
+    max: 3300
+    step: 1
+    unit_of_measurement: mV
+    mode: box
+    icon: mdi:compass-outline
+  weather_station_vane_cal_nw:
+    name: Weather station vane NW
+    min: 0
+    max: 3300
+    step: 1
+    unit_of_measurement: mV
+    mode: box
+    icon: mdi:compass-outline
   weather_station_poll_period:
     name: Weather station Thread poll period
     min: 5
@@ -416,6 +501,37 @@ input_boolean:
   weather_station_anemometer:
     name: Weather station anemometer
     icon: mdi:weather-windy
+  # Starts at the station's next report; HA turns it off after 15 min (the
+  # station also stops by itself after 15 min).
+  weather_station_vane_calibration:
+    name: Weather station vane calibration mode
+    icon: mdi:compass-rose
+
+input_button:
+  weather_station_vane_save_n:
+    name: Save vane N
+    icon: mdi:content-save
+  weather_station_vane_save_ne:
+    name: Save vane NE
+    icon: mdi:content-save
+  weather_station_vane_save_e:
+    name: Save vane E
+    icon: mdi:content-save
+  weather_station_vane_save_se:
+    name: Save vane SE
+    icon: mdi:content-save
+  weather_station_vane_save_s:
+    name: Save vane S
+    icon: mdi:content-save
+  weather_station_vane_save_sw:
+    name: Save vane SW
+    icon: mdi:content-save
+  weather_station_vane_save_w:
+    name: Save vane W
+    icon: mdi:content-save
+  weather_station_vane_save_nw:
+    name: Save vane NW
+    icon: mdi:content-save
 
 input_text:
   # Version for the station to install: publish the image and manifest
@@ -447,6 +563,15 @@ automation:
     - input_number.weather_station_poll_period
     - input_text.weather_station_ota_version
     - input_boolean.weather_station_anemometer
+    - input_boolean.weather_station_vane_calibration
+    - input_number.weather_station_vane_cal_n
+    - input_number.weather_station_vane_cal_ne
+    - input_number.weather_station_vane_cal_e
+    - input_number.weather_station_vane_cal_se
+    - input_number.weather_station_vane_cal_s
+    - input_number.weather_station_vane_cal_sw
+    - input_number.weather_station_vane_cal_w
+    - input_number.weather_station_vane_cal_nw
   actions:
   - action: mqtt.publish
     data:
@@ -461,5 +586,53 @@ automation:
           'low_batt_interval': states('input_number.weather_station_low_batt_interval') | float(3600) | int,
           'poll_period': states('input_number.weather_station_poll_period') | float(30) | int,
           'anemometer': not is_state('input_boolean.weather_station_anemometer', 'off'),
+          'vane_live': is_state('input_boolean.weather_station_vane_calibration', 'on'),
+          'vane_cal': [states('input_number.weather_station_vane_cal_n') | float(0) | int, states('input_number.weather_station_vane_cal_ne') | float(0) | int, states('input_number.weather_station_vane_cal_e') | float(0) | int, states('input_number.weather_station_vane_cal_se') | float(0) | int, states('input_number.weather_station_vane_cal_s') | float(0) | int, states('input_number.weather_station_vane_cal_sw') | float(0) | int, states('input_number.weather_station_vane_cal_w') | float(0) | int, states('input_number.weather_station_vane_cal_nw') | float(0) | int],
           'ota': states('input_text.weather_station_ota_version') if states('input_text.weather_station_ota_version') not in ['unknown', 'unavailable'] else ''
         } | to_json }}
+
+- id: weather_station_vane_save
+  alias: Weather station save vane calibration point
+  description: >-
+    A "Save vane <dir>" button stores the current live vane reading as that
+    direction's calibration value (the settings automation then sends it).
+  mode: queued
+  triggers:
+  - trigger: state
+    entity_id: input_button.weather_station_vane_save_n
+  - trigger: state
+    entity_id: input_button.weather_station_vane_save_ne
+  - trigger: state
+    entity_id: input_button.weather_station_vane_save_e
+  - trigger: state
+    entity_id: input_button.weather_station_vane_save_se
+  - trigger: state
+    entity_id: input_button.weather_station_vane_save_s
+  - trigger: state
+    entity_id: input_button.weather_station_vane_save_sw
+  - trigger: state
+    entity_id: input_button.weather_station_vane_save_w
+  - trigger: state
+    entity_id: input_button.weather_station_vane_save_nw
+  conditions:
+  - condition: template
+    value_template: "{{ states('sensor.weather_station_vane_live_reading') | is_number }}"
+  actions:
+  - action: input_number.set_value
+    target:
+      entity_id: "{{ trigger.entity_id | replace('input_button.weather_station_vane_save_', 'input_number.weather_station_vane_cal_') }}"
+    data:
+      value: "{{ states('sensor.weather_station_vane_live_reading') | int }}"
+
+- id: weather_station_vane_calibration_timeout
+  alias: Weather station vane calibration timeout
+  description: Turns calibration mode off after 15 minutes so the station goes back to sleeping.
+  triggers:
+  - trigger: state
+    entity_id: input_boolean.weather_station_vane_calibration
+    to: "on"
+    for: "00:15:00"
+  actions:
+  - action: input_boolean.turn_off
+    target:
+      entity_id: input_boolean.weather_station_vane_calibration

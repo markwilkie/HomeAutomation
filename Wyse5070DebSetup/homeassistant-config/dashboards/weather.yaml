@@ -302,3 +302,82 @@ views:
         name: Firmware requested
       - entity: sensor.weather_station_firmware
         name: Firmware running
+
+# Vane calibration on the roof, from a phone (firmware 0.7.0+). Turn the mode
+# on, wait for the live reading to start updating (up to one report interval),
+# point the vane's tip at each compass point and press its Save button.
+- title: Vane calibration
+  path: vane-calibration
+  icon: mdi:compass-rose
+  type: sections
+  max_columns: 1
+  sections:
+  - type: grid
+    cards:
+    - type: heading
+      heading: Vane calibration
+      icon: mdi:compass-rose
+    - type: markdown
+      content: |
+        1. Turn **calibration mode** on. The live reading starts at the station's next report (up to one report interval), then updates every second. It stops by itself after 15 minutes.
+        2. Using the phone's compass, point the vane's tip at **N**, let the live reading settle, press **Save N**. Then NE, E, SE, S, SW, W, NW.
+        3. With all eight saved, the live direction says "(calibrated)" and should follow the vane. Turn calibration mode off.
+    - type: entities
+      entities:
+      - entity: input_boolean.weather_station_vane_calibration
+        name: Calibration mode
+      - entity: sensor.weather_station_vane_live_reading
+        name: Live reading
+      - entity: sensor.weather_station_vane_live_direction
+        name: Live direction
+    - type: entities
+      title: Save each direction
+      entities:
+      - type: button
+        entity: input_button.weather_station_vane_save_n
+        name: Save N
+        action_name: Save
+      - entity: input_number.weather_station_vane_cal_n
+        name: "N saved"
+      - type: button
+        entity: input_button.weather_station_vane_save_ne
+        name: Save NE
+        action_name: Save
+      - entity: input_number.weather_station_vane_cal_ne
+        name: "NE saved"
+      - type: button
+        entity: input_button.weather_station_vane_save_e
+        name: Save E
+        action_name: Save
+      - entity: input_number.weather_station_vane_cal_e
+        name: "E saved"
+      - type: button
+        entity: input_button.weather_station_vane_save_se
+        name: Save SE
+        action_name: Save
+      - entity: input_number.weather_station_vane_cal_se
+        name: "SE saved"
+      - type: button
+        entity: input_button.weather_station_vane_save_s
+        name: Save S
+        action_name: Save
+      - entity: input_number.weather_station_vane_cal_s
+        name: "S saved"
+      - type: button
+        entity: input_button.weather_station_vane_save_sw
+        name: Save SW
+        action_name: Save
+      - entity: input_number.weather_station_vane_cal_sw
+        name: "SW saved"
+      - type: button
+        entity: input_button.weather_station_vane_save_w
+        name: Save W
+        action_name: Save
+      - entity: input_number.weather_station_vane_cal_w
+        name: "W saved"
+      - type: button
+        entity: input_button.weather_station_vane_save_nw
+        name: Save NW
+        action_name: Save
+      - entity: input_number.weather_station_vane_cal_nw
+        name: "NW saved"
