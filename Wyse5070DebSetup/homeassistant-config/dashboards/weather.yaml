@@ -290,15 +290,15 @@ views:
         name: Night schedule now
       - entity: sensor.weather_station_report_interval
         name: Report interval
-      - entity: sensor.weather_station_applied_low_battery_threshold
+      - entity: sensor.roof_weather_station_applied_low_battery_threshold
         name: Low-battery threshold
-      - entity: sensor.weather_station_applied_low_battery_interval
+      - entity: sensor.roof_weather_station_applied_low_battery_interval
         name: Low-battery interval
-      - entity: sensor.weather_station_applied_poll_period
+      - entity: sensor.roof_weather_station_applied_poll_period
         name: Thread poll period
-      - entity: binary_sensor.weather_station_anemometer_powered
+      - entity: binary_sensor.roof_weather_station_anemometer_powered
         name: Anemometer powered
-      - entity: sensor.weather_station_ota_requested
+      - entity: sensor.roof_weather_station_ota_requested
         name: Firmware requested
       - entity: sensor.weather_station_firmware
         name: Firmware running

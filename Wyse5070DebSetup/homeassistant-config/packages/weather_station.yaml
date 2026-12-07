@@ -214,6 +214,8 @@ mqtt:
     device: *dev
 
   # Settings the station actually applied (M4c), echoed in every report.
+  # These were created after the device got its Roof area, so HA named them
+  # sensor.roof_weather_station_* (dashboards/weather.yaml uses those ids).
   - name: Applied low-battery threshold
     unique_id: weather_station_applied_low_batt_mv
     state_topic: weatherstation/state
