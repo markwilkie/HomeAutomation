@@ -143,6 +143,19 @@ static esp_transport_handle_t v6_transport_new(void)
 
 // ---- One report -------------------------------------------------------------
 
+static const char *s_live_topic;
+static int s_live_period_ms;
+static mqtt_live_keep_fn s_live_keep;
+static mqtt_live_sample_fn s_live_sample;
+
+void mqtt_report_set_live(const char *topic, int period_ms, mqtt_live_keep_fn keep_going, mqtt_live_sample_fn sample)
+{
+    s_live_topic = topic;
+    s_live_period_ms = period_ms;
+    s_live_keep = keep_going;
+    s_live_sample = sample;
+}
+
 #define BIT_CONNECTED  BIT0
 #define BIT_PUBLISHED  BIT1
 #define BIT_FAILED     BIT2
@@ -273,6 +286,24 @@ bool mqtt_report_send(const char *json)
                 }
             } else {
                 ESP_LOGW(TAG, "subscribe to %s failed", CONFIG_WS_MQTT_CMD_TOPIC);
+            }
+            // Live mode: keep the session, stream samples, take settings
+            // changes as they come.
+            if ((sb & BIT_SUBSCRIBED) && s_live_keep && s_live_sample && s_live_keep()) {
+                ESP_LOGI(TAG, "live mode: streaming to %s", s_live_topic);
+                xEventGroupClearBits(r->bits, BIT_CMD);
+                char buf[160];
+                int n = 0;
+                while (s_live_keep()) {
+                    s_live_sample(buf, sizeof buf);
+                    esp_mqtt_client_publish(client, s_live_topic, buf, 0, 0, 0);
+                    n++;
+                    EventBits_t lb = xEventGroupWaitBits(r->bits, BIT_CMD | BIT_FAILED, pdTRUE, pdFALSE,
+                                                         pdMS_TO_TICKS(s_live_period_ms));
+                    if (lb & BIT_FAILED) { ESP_LOGW(TAG, "live mode: connection lost"); break; }
+                    if (lb & BIT_CMD) settings_apply_json(r->cmd, r->cmd_len);
+                }
+                ESP_LOGI(TAG, "live mode: ended after %d samples", n);
             }
         }
         esp_mqtt_client_disconnect(client);

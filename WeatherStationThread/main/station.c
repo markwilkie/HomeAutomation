@@ -70,14 +70,19 @@ static int report_interval(const ws_settings_t *st, bool low_batt)
 // OTA trigger (PLAN.md M4c): HA asks for a version through the settings
 // message; backstop after every Thread join and every CONFIG_WS_OTA_BACKSTOP_H
 // hours, so a broken MQTT command path can't strand the station. An HA
-// request is checked once per version (a version that can't be installed,
-// or that the manifest doesn't offer, waits for the next backstop check
-// instead of retrying every report and draining the battery).
+// request gets up to OTA_TRIES attempts per version, one per report, when
+// the download fails or the server can't be reached (on 2026-12-07 a parent
+// switch on the roof broke the 0.7.0 download and the old one-try rule left
+// it there). A version the manifest doesn't offer or that was rolled back
+// (UP_TO_DATE) isn't retried: it waits for the next backstop check instead
+// of draining the battery.
+#define OTA_TRIES 3
 static void ota_maybe_check(bool attached)
 {
     static bool was_attached;
     static int64_t last_check_us;
     static char tried[sizeof ((ws_settings_t *)0)->ota_version];
+    static int tries;
     const ws_settings_t *st = settings_get();
     const char *running = esp_app_get_description()->version;
     int64_t now = esp_timer_get_time();
@@ -85,13 +90,14 @@ static void ota_maybe_check(bool attached)
     if (attached && !was_attached) why = "joined Thread";
     else if (attached && now - last_check_us >= CONFIG_WS_OTA_BACKSTOP_H * 3600LL * 1000000) why = "daily backstop";
     else if (attached && st->ota_version[0] && strcmp(st->ota_version, running) != 0 &&
-             strcmp(st->ota_version, tried) != 0) why = "requested by HA";
+             (strcmp(st->ota_version, tried) != 0 || tries < OTA_TRIES)) why = "requested by HA";
     was_attached = attached;
     if (!why) return;
-    ESP_LOGI(TAG, "OTA check (%s)", why);
+    if (strcmp(st->ota_version, tried) != 0) { strcpy(tried, st->ota_version); tries = 0; }
+    ESP_LOGI(TAG, "OTA check (%s, attempt %d)", why, tries + 1);
     last_check_us = now;
-    strcpy(tried, st->ota_version);
-    ota_check(st->ota_version);               // reboots on a successful update
+    ota_result_t r = ota_check(st->ota_version);   // reboots on a successful update
+    tries = r == OTA_UP_TO_DATE ? OTA_TRIES : tries + 1;
 }
 
 // Power management (PLAN.md M5): automatic light sleep whenever every task
@@ -122,6 +128,42 @@ static void stay_awake(bool on)
 
 static double r2(double v) { return isfinite(v) ? round(v * 100) / 100 : 0; }
 
+// ---- Vane calibration mode (HA, PLAN.md M8) ----
+// HA's "Vane calibration mode" switch arrives with the settings at a report;
+// the station then keeps that MQTT session open and publishes the vane
+// reading every second to weatherstation/vane, so the roof calibration
+// takes seconds per direction instead of a report interval. At most
+// VANE_LIVE_MAX_S per go, and not again until HA has sent the switch off
+// (HA also turns it off after 15 min), so a switch left on can't keep the
+// station awake.
+#define VANE_LIVE_TOPIC   "weatherstation/vane"
+#define VANE_LIVE_MAX_S   (15 * 60)
+static int64_t s_live_started;
+static bool s_live_spent;        // a session ran; wait for the switch to go off first
+
+static bool vane_live_keep(void)
+{
+    if (!settings_get()->vane_live) { s_live_spent = false; s_live_started = 0; return false; }
+    if (s_live_spent && !s_live_started) return false;
+    if (!s_live_started) { s_live_started = esp_timer_get_time(); s_live_spent = true; }
+    if (esp_timer_get_time() - s_live_started > (int64_t)VANE_LIVE_MAX_S * 1000000) {
+        ESP_LOGW(TAG, "vane calibration mode: %d min limit reached", VANE_LIVE_MAX_S / 60);
+        s_live_started = 0;
+        return false;
+    }
+    return true;
+}
+
+static void vane_live_sample(char *buf, int len)
+{
+    int mv, deg; const char *label;
+    stay_awake(true);
+    sensors_read_vane(&mv, &deg, &label);
+    stay_awake(false);
+    snprintf(buf, len, "{\"mv\":%d,\"deg\":%d,\"dir\":\"%s\",\"calibrated\":%s}",
+             mv, deg, label, sensors_vane_calibrated() ? "true" : "false");
+}
+
 static bool report_send(const char *json, bool attached)
 {
     printf("REPORT %s\n", json);
@@ -137,6 +179,7 @@ void station_run(void)
     sensors_init();
     pulses_init();
     thread_net_start(true, settings_get()->poll_period_s * 1000u);
+    mqtt_report_set_live(VANE_LIVE_TOPIC, 1000, vane_live_keep, vane_live_sample);
 
     bool low_batt = false;
     int64_t boot_us = esp_timer_get_time();
@@ -194,6 +237,7 @@ void station_run(void)
             cJSON_AddNumberToObject(j, "wind_gust", r2(gust));
         }
         cJSON_AddBoolToObject(j, "anemometer", pulses_anemometer_on());
+        cJSON_AddBoolToObject(j, "vane_calibrated", sensors_vane_calibrated());
         cJSON_AddNumberToObject(j, "wind_direction", s.wind_dir_deg);
         cJSON_AddStringToObject(j, "wind_direction_label", s.wind_dir_label);
         cJSON_AddNumberToObject(j, "vane_mv", s.vane_mv);

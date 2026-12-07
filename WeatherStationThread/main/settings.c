@@ -75,6 +75,20 @@ bool settings_apply_json(const char *json, int len)
     changed |= take_int(j, "low_batt_interval", &s.low_batt_interval_s, INTERVAL_MIN_S, INTERVAL_MAX_S);
     changed |= take_int(j, "poll_period", &s.poll_period_s, POLL_MIN_S, POLL_MAX_S);
     changed |= take_bool(j, "anemometer", &s.anemometer);
+    changed |= take_bool(j, "vane_live", &s.vane_live);
+    const cJSON *vc = cJSON_GetObjectItem(j, "vane_cal");
+    if (cJSON_IsArray(vc) && cJSON_GetArraySize(vc) == 8) {
+        int v[8];
+        for (int i = 0; i < 8; i++) {
+            const cJSON *e = cJSON_GetArrayItem(vc, i);
+            v[i] = cJSON_IsNumber(e) ? clamp((int)e->valuedouble, 0, 3300) : 0;
+        }
+        if (memcmp(v, s.vane_cal, sizeof v) != 0) {
+            memcpy(s.vane_cal, v, sizeof v);
+            ESP_LOGI(TAG, "vane_cal N..NW %d %d %d %d %d %d %d %d", v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]);
+            changed = true;
+        }
+    }
     const cJSON *o = cJSON_GetObjectItem(j, "ota");
     if (cJSON_IsString(o)) {
         if (!version_ok(o->valuestring)) {

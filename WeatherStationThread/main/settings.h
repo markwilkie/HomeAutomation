@@ -14,6 +14,8 @@ typedef struct {
     int poll_period_s;         // Thread SED poll period between reports
     char ota_version[32];      // firmware version HA wants installed, "" = none
     bool anemometer;           // power the anemometer (GPIO6); off = no wind speed, saves 0.1-1.2 mA
+    int vane_cal[8];           // vane mV pointing N, NE, ... NW (HA calibration); any 0 = use the old table
+    bool vane_live;            // HA's calibration mode: stream the vane reading every second (see station.c)
 } ws_settings_t;
 
 const ws_settings_t *settings_get(void);

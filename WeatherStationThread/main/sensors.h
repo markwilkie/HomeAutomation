@@ -10,7 +10,7 @@ typedef struct {
     float temp_c, humidity_pct, pressure_hpa, dew_point_c, heat_index_c;
 
     int vane_mv;                 // raw, for calibration on the roof
-    int wind_dir_deg;            // after CONFIG_WS_WIND_DIR_OFFSET
+    int wind_dir_deg;            // from HA's calibration, else old table + CONFIG_WS_WIND_DIR_OFFSET
     const char *wind_dir_label;  // N, NE, ...
 
     int ldr_mv, uv_mv[3];
@@ -22,3 +22,7 @@ typedef struct {
 
 void sensors_init(void);
 void sensors_read(sensor_data_t *d);
+// Vane only, for HA's live calibration mode: raw mV and the direction it maps to.
+void sensors_read_vane(int *mv, int *deg, const char **label);
+// True when HA's 8-point calibration is complete and in use.
+bool sensors_vane_calibrated(void);

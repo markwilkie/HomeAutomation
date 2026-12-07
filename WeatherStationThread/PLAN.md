@@ -1006,6 +1006,28 @@ delay turns out to matter.
   temp, wind and rain.
 - Then remove the SmartThings Edge weather driver usage, and move the old
   Arduino project to an `archive/` note or delete it — **ask Mark first.**
+- **On the roof since 2026-12-07 ~00:05 UTC** (panel + battery; Mark).
+  **Measured link** (parent RSSI in reports): bench -39 to -54 dBm on
+  router 0xe409; roof -48 to -74 dBm (mostly ~-70) after switching to
+  router 0x2801 at 00:38. Reports all arrive. Which device 0x2801 is: not
+  checked.
+- **OTA on the roof:** the 0.7.0 download (00:34) broke when the station
+  switched parents mid-download (rloc 0xe409 → 0x2801, RSSI -69/-74), and
+  0.6.6's one-try-per-version rule left it. **0.7.1** allows up to 3
+  attempts per HA-requested version (one per report) after a failed
+  download or no server; a version not offered / rolled back still isn't
+  retried. 0.7.1 then installed in one go (00:46–00:52, RSSI -66/-67).
+- **Vane calibration mode (0.7.0/0.7.1 + HA, 2026-12-07):** Weather
+  dashboard → "Vane calibration" tab. The switch arrives with the settings
+  at a report; the station then keeps that MQTT session open and publishes
+  `{"mv","deg","dir","calibrated"}` to `weatherstation/vane` every second
+  (max 15 min per go, not again until HA sends it off; HA also turns it
+  off after 15 min). "Save <dir>" buttons store the live mV in
+  `input_number.weather_station_vane_cal_<dir>`; all eight go to the
+  station as `"vane_cal"` and apply at once (nearest recorded value wins;
+  no mounting offset once calibrated; any 0 = old table + offset).
+  **Tested:** streaming started within seconds of turning it on at 00:53
+  (2277–2295 mV, vane parked at "S" on the old table).
 
 ---
 

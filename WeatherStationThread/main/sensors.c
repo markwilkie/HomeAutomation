@@ -1,6 +1,7 @@
 // Station sensors, see sensors.h. Wiring checked on the FireBeetle bench
 // 2026-12-05 (PLAN.md M7 "Bench test").
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -14,6 +15,7 @@
 #include "board.h"
 #include "bme280.h"
 #include "sensors.h"
+#include "settings.h"
 
 static const char *TAG = "sensors";
 static i2c_master_bus_handle_t s_bus;
@@ -131,6 +133,30 @@ static int vane_degrees(int mv)
     return 0;
 }
 
+bool sensors_vane_calibrated(void)
+{
+    const int *c = settings_get()->vane_cal;
+    for (int i = 0; i < 8; i++) if (c[i] <= 0) return false;
+    return true;
+}
+
+// Direction from mV: with HA's calibration (vane mV recorded pointing N, NE,
+// ... NW on the roof), the nearest recorded value wins; that needs no
+// assumption about the order of the values. The calibration is taken with
+// real compass points, so it includes north: no mounting offset. Without it,
+// the old table plus CONFIG_WS_WIND_DIR_OFFSET.
+static int vane_direction(int mv)
+{
+    if (sensors_vane_calibrated()) {
+        const int *c = settings_get()->vane_cal;
+        int best = 0;
+        for (int i = 1; i < 8; i++) if (abs(mv - c[i]) < abs(mv - c[best])) best = i;
+        return best * 45;
+    }
+    int deg = (vane_degrees(mv) + CONFIG_WS_WIND_DIR_OFFSET) % 360;
+    return deg < 0 ? deg + 360 : deg;
+}
+
 static const char *dir_label(int deg)
 {
     static const char *L[] = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
@@ -185,8 +211,7 @@ void sensors_read(sensor_data_t *d)
     d->vane_mv = adc_mv(A_VANE);
     d->wet = gpio_get_level(PIN_MOISTURE);
     out_set(PIN_VANE_PWR, 0);
-    int deg = (vane_degrees(d->vane_mv) + CONFIG_WS_WIND_DIR_OFFSET) % 360;
-    d->wind_dir_deg = deg < 0 ? deg + 360 : deg;
+    d->wind_dir_deg = vane_direction(d->vane_mv);
     d->wind_dir_label = dir_label(d->wind_dir_deg);
 
     // Mux: EN low powers the UV/LDR sensors (PNP). Channel = SEL1:SEL0; the
@@ -215,4 +240,16 @@ void sensors_read(sensor_data_t *d)
     adc_close();
     ESP_LOGD(TAG, "vane %d mV, ldr %d mV, uv %d/%d/%d mV", d->vane_mv, d->ldr_mv,
              d->uv_mv[0], d->uv_mv[1], d->uv_mv[2]);
+}
+
+void sensors_read_vane(int *mv, int *deg, const char **label)
+{
+    out_set(PIN_VANE_PWR, 1);
+    vTaskDelay(pdMS_TO_TICKS(5));
+    adc_open();
+    *mv = adc_mv(A_VANE);
+    adc_close();
+    out_set(PIN_VANE_PWR, 0);
+    *deg = vane_direction(*mv);
+    *label = dir_label(*deg);
 }

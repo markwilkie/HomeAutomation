@@ -6,3 +6,12 @@
 // One report cycle: connect, publish json to CONFIG_WS_MQTT_TOPIC (QoS 1),
 // wait for the PUBACK, disconnect. True once the broker has acknowledged it.
 bool mqtt_report_send(const char *json);
+
+// Live mode (HA's vane calibration): after the report, while keep_going()
+// says so, stay connected, publish what sample() writes to `topic` every
+// period_ms (QoS 0, not retained) and apply settings messages as they
+// arrive (that's how HA ends it, and how saved calibration points apply at
+// once). Set before mqtt_report_send(); NULL = plain report.
+typedef bool (*mqtt_live_keep_fn)(void);
+typedef void (*mqtt_live_sample_fn)(char *buf, int len);
+void mqtt_report_set_live(const char *topic, int period_ms, mqtt_live_keep_fn keep_going, mqtt_live_sample_fn sample);
