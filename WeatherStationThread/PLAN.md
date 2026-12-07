@@ -1028,6 +1028,19 @@ delay turns out to matter.
   no mounting offset once calibrated; any 0 = old table + offset).
   **Tested:** streaming started within seconds of turning it on at 00:53
   (2277–2295 mV, vane parked at "S" on the old table).
+  **Calibrated on the roof 2026-12-07 ~00:55–01:06 UTC (Mark, phone
+  compass, vane tip toward each point), measured mV:** N 1084, NE 1192,
+  E 1643, SE 2176, S 2342, SW 2525, W 562, NW 854 — rising W→SW, closest
+  pair N/NE 108 mV apart. First report after: 1766 mV → E (90°). Kept as
+  HA helper values (`input_number.weather_station_vane_cal_*`, in HA's
+  backup), sent to the station with every settings message.
+  Lessons, fixed in HA the same evening: the mode had been switched on at
+  00:42 (before 0.7.1), so HA's 15-min auto-off fired at 00:57 mid-session;
+  the live sensor then kept its last value and four points were saved with
+  a stale 815 mV. Saves now need a sample from the last 5 s (else a phone
+  notification). Not yet checked: the old 8-point table never had a
+  roof-measured basis; whether the vane gives 8 or 16 positions (only the
+  eight points were recorded).
 
 ---
 
