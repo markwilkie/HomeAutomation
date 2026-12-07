@@ -372,6 +372,7 @@ views:
       - input_number.weather_end_shades_raise_uv
       - input_number.weather_high_wind_alert_gust
       - input_number.weather_storm_alert_pressure
+      - input_number.weather_station_vane_offset
 - title: Vane calibration
   path: vane-calibration
   icon: mdi:compass-rose

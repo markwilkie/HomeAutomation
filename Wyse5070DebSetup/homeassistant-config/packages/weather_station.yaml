@@ -82,10 +82,18 @@ mqtt:
     unit_of_measurement: kn
     suggested_display_precision: 1
     device: *dev
+  # Direction = the station's (from the roof vane calibration) + HA's vane
+  # offset (input_number.weather_station_vane_offset). 2026-12-07: the
+  # calibration read ~65-70 deg anticlockwise of true: station E while the
+  # airports, Lake Forest Park and Kenmore stations all had SSE, and the old
+  # table + its -70 offset put the 8 calibration points ~70 deg further round
+  # on average (measured/fitted; +-20 deg, the vane has 8 positions). Set the
+  # offset to 0 before recalibrating the vane.
   - name: Wind direction
     unique_id: weather_station_wind_direction
     state_topic: weatherstation/state
-    value_template: "{{ value_json.wind_direction }}"
+    value_template: >-
+      {{ (value_json.wind_direction | int + states('input_number.weather_station_vane_offset') | float(0) | int) % 360 }}
     device_class: wind_direction
     state_class: measurement_angle
     unit_of_measurement: "°"
@@ -93,7 +101,9 @@ mqtt:
   - name: Wind from
     unique_id: weather_station_wind_direction_label
     state_topic: weatherstation/state
-    value_template: "{{ value_json.wind_direction_label }}"
+    value_template: >-
+      {% set d = (value_json.wind_direction | int + states('input_number.weather_station_vane_offset') | float(0) | int) % 360 %}
+      {{ ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'][((d + 11.25) % 360 / 22.5) | int] }}
     icon: mdi:compass-outline
     device: *dev
   - name: Rain this report
@@ -448,6 +458,14 @@ utility_meter:
 # The station clamps everything again (intervals 60-3600 s, threshold
 # 3.3-3.9 V, poll 5-300 s), so a bad value here can't drain its battery.
 input_number:
+  weather_station_vane_offset:
+    name: Weather station vane offset
+    min: -180
+    max: 180
+    step: 1
+    unit_of_measurement: "°"
+    mode: box
+    icon: mdi:compass-rose
   weather_station_day_interval:
     name: Weather station day interval
     min: 60
