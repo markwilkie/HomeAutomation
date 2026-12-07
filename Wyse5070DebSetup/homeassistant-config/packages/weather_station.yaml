@@ -279,6 +279,47 @@ mqtt:
     icon: mdi:compass-rose
     device: *dev
 
+  # Sensor-box test (firmware 0.7.8+): the station holds the UV/LDR box
+  # powered and streams its raw mux readings every second to
+  # weatherstation/mux while "Sensor box test" is on (PLAN.md M8).
+  - name: Sensor box LDR
+    unique_id: weather_station_mux_live_ldr
+    state_topic: weatherstation/mux
+    value_template: "{{ value_json.ldr_mv }}"
+    force_update: true
+    device_class: voltage
+    unit_of_measurement: mV
+    icon: mdi:brightness-5
+    device: *dev
+  - name: Sensor box UV1
+    unique_id: weather_station_mux_live_uv1
+    state_topic: weatherstation/mux
+    value_template: "{{ value_json.uv_mv[0] }}"
+    device_class: voltage
+    unit_of_measurement: mV
+    device: *dev
+  - name: Sensor box UV2
+    unique_id: weather_station_mux_live_uv2
+    state_topic: weatherstation/mux
+    value_template: "{{ value_json.uv_mv[1] }}"
+    device_class: voltage
+    unit_of_measurement: mV
+    device: *dev
+  - name: Sensor box UV3
+    unique_id: weather_station_mux_live_uv3
+    state_topic: weatherstation/mux
+    value_template: "{{ value_json.uv_mv[2] }}"
+    device_class: voltage
+    unit_of_measurement: mV
+    device: *dev
+  - name: Sensor box line pull-up test
+    unique_id: weather_station_mux_live_pu
+    state_topic: weatherstation/mux
+    value_template: "{{ value_json.mux_pu_mv }}"
+    device_class: voltage
+    unit_of_measurement: mV
+    device: *dev
+
   binary_sensor:
   - name: Raining
     unique_id: weather_station_moisture
@@ -597,6 +638,11 @@ input_boolean:
   weather_station_vane_calibration:
     name: Weather station vane calibration mode
     icon: mdi:compass-rose
+  # Firmware 0.7.8+: holds the UV/LDR sensor box powered for metering. Same
+  # rules as calibration mode: starts at the next report, off after 15 min.
+  weather_station_sensor_box_test:
+    name: Weather station sensor box test
+    icon: mdi:flash
 
 input_button:
   weather_station_vane_save_n:
@@ -655,6 +701,7 @@ automation:
     - input_text.weather_station_ota_version
     - input_boolean.weather_station_anemometer
     - input_boolean.weather_station_vane_calibration
+    - input_boolean.weather_station_sensor_box_test
     - input_number.weather_station_vane_cal_n
     - input_number.weather_station_vane_cal_ne
     - input_number.weather_station_vane_cal_e
@@ -678,6 +725,7 @@ automation:
           'poll_period': states('input_number.weather_station_poll_period') | float(30) | int,
           'anemometer': not is_state('input_boolean.weather_station_anemometer', 'off'),
           'vane_live': is_state('input_boolean.weather_station_vane_calibration', 'on'),
+          'mux_live': is_state('input_boolean.weather_station_sensor_box_test', 'on'),
           'vane_cal': [states('input_number.weather_station_vane_cal_n') | float(0) | int, states('input_number.weather_station_vane_cal_ne') | float(0) | int, states('input_number.weather_station_vane_cal_e') | float(0) | int, states('input_number.weather_station_vane_cal_se') | float(0) | int, states('input_number.weather_station_vane_cal_s') | float(0) | int, states('input_number.weather_station_vane_cal_sw') | float(0) | int, states('input_number.weather_station_vane_cal_w') | float(0) | int, states('input_number.weather_station_vane_cal_nw') | float(0) | int],
           'ota': states('input_text.weather_station_ota_version') if states('input_text.weather_station_ota_version') not in ['unknown', 'unavailable'] else ''
         } | to_json }}
@@ -741,3 +789,16 @@ automation:
   - action: input_boolean.turn_off
     target:
       entity_id: input_boolean.weather_station_vane_calibration
+
+- id: weather_station_sensor_box_test_timeout
+  alias: Weather station sensor box test timeout
+  description: Turns the sensor box test off after 15 minutes so the station goes back to sleeping.
+  triggers:
+  - trigger: state
+    entity_id: input_boolean.weather_station_sensor_box_test
+    to: "on"
+    for: "00:15:00"
+  actions:
+  - action: input_boolean.turn_off
+    target:
+      entity_id: input_boolean.weather_station_sensor_box_test

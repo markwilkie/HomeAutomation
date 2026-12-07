@@ -16,6 +16,7 @@ typedef struct {
     bool anemometer;           // power the anemometer (GPIO6); off = no wind speed, saves 0.1-1.2 mA
     int vane_cal[8];           // vane mV pointing N, NE, ... NW (HA calibration); any 0 = use the old table
     bool vane_live;            // HA's calibration mode: stream the vane reading every second (see station.c)
+    bool mux_live;             // HA's sensor-box test: hold the UV/LDR box powered and stream its readings (station.c)
 } ws_settings_t;
 
 const ws_settings_t *settings_get(void);

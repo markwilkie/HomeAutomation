@@ -143,27 +143,51 @@ static double r2(double v) { return isfinite(v) ? round(v * 100) / 100 : 0; }
 static int64_t s_live_started;
 static bool s_live_spent;        // a session ran; wait for the switch to go off first
 
-static bool vane_live_keep(void)
+// The sensor-box test (HA "Sensor box test", 0.7.8) uses the same session
+// and limits: the UV/LDR box is held powered (EN low) for the whole session
+// so its supply can be metered, and its raw readings go to
+// weatherstation/mux every second. Found 2026-12-07: all four mux channels
+// read ~0 V on the roof (PLAN.md M8).
+#define MUX_LIVE_TOPIC    "weatherstation/mux"
+
+static bool live_keep_inner(void)
 {
-    if (!settings_get()->vane_live) { s_live_spent = false; s_live_started = 0; return false; }
+    const ws_settings_t *st = settings_get();
+    if (!st->vane_live && !st->mux_live) { s_live_spent = false; s_live_started = 0; return false; }
     if (s_live_spent && !s_live_started) return false;
     if (!s_live_started) { s_live_started = esp_timer_get_time(); s_live_spent = true; }
     if (esp_timer_get_time() - s_live_started > (int64_t)VANE_LIVE_MAX_S * 1000000) {
-        ESP_LOGW(TAG, "vane calibration mode: %d min limit reached", VANE_LIVE_MAX_S / 60);
+        ESP_LOGW(TAG, "live mode: %d min limit reached", VANE_LIVE_MAX_S / 60);
         s_live_started = 0;
         return false;
     }
     return true;
 }
 
-static void vane_live_sample(char *buf, int len)
+static bool live_keep(void)
 {
-    int mv, deg; const char *label;
+    bool keep = live_keep_inner();
+    sensors_mux_hold(keep && settings_get()->mux_live);
+    return keep;
+}
+
+static const char *live_sample(char *buf, int len)
+{
     stay_awake(true);
+    if (settings_get()->mux_live) {
+        sensor_data_t d;
+        sensors_read_mux(&d);
+        stay_awake(false);
+        snprintf(buf, len, "{\"ldr_mv\":%d,\"uv_mv\":[%d,%d,%d],\"mux_pu_mv\":%d,\"mux_pd_mv\":%d,\"lux\":%.0f,\"uv\":%.2f}",
+                 d.ldr_mv, d.uv_mv[0], d.uv_mv[1], d.uv_mv[2], d.mux_pu_mv, d.mux_pd_mv, d.lux, d.uv_index_max);
+        return MUX_LIVE_TOPIC;
+    }
+    int mv, deg; const char *label;
     sensors_read_vane(&mv, &deg, &label);
     stay_awake(false);
     snprintf(buf, len, "{\"mv\":%d,\"deg\":%d,\"dir\":\"%s\",\"calibrated\":%s}",
              mv, deg, label, sensors_vane_calibrated() ? "true" : "false");
+    return VANE_LIVE_TOPIC;
 }
 
 static bool report_send(const char *json, bool attached)
@@ -187,7 +211,7 @@ void station_run(void)
     pulses_init();
     stay_awake(false);
     thread_net_start(true, settings_get()->poll_period_s * 1000u);
-    mqtt_report_set_live(VANE_LIVE_TOPIC, 1000, vane_live_keep, vane_live_sample);
+    mqtt_report_set_live(VANE_LIVE_TOPIC, 1000, live_keep, live_sample);
 
     bool low_batt = false;
     int64_t boot_us = esp_timer_get_time();
@@ -309,6 +333,7 @@ void station_run(void)
         }
         thread_net_fast_poll(true);           // the exchange, then back to the slow poll
         bool delivered = report_send(json, attached);
+        sensors_mux_hold(false);   // any live session is over: never leave the box powered
         if (delivered && !log_sent) { log_sent = true; mqtt_report_set_extra(NULL, NULL); }
         carry = delivered ? (pulse_counts_t){ 0 } : pc;
         cJSON_free(json);

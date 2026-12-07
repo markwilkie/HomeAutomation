@@ -187,6 +187,42 @@ static float heat_index(float t, float rh)
     return (hi - 32) * 5 / 9;
 }
 
+static bool s_mux_hold;
+
+// Mux channels, ADC open and EN already low. Ends on the LDR channel.
+static void mux_read(sensor_data_t *d, int settle_ms)
+{
+    // Mux: EN low powers the UV/LDR sensors (PNP). Channel = SEL1:SEL0; the
+    // old code's order: 3 (both high) = LDR, 0 = UV1, 2 = UV2, 1 = UV3.
+    // settle_ms per channel (100 in reports, as the old code did).
+    static const int UV_CH[3] = { 0, 2, 1 };
+    for (int i = 0; i < 4; i++) {
+        int ch = i < 3 ? UV_CH[i] : 3;
+        gpio_set_level(PIN_MUX_SEL0, ch & 1);
+        gpio_set_level(PIN_MUX_SEL1, ch >> 1);
+        vTaskDelay(pdMS_TO_TICKS(settle_ms));
+        int mv = adc_mv(A_MUX);
+        if (i < 3) d->uv_mv[i] = mv; else d->ldr_mv = mv;
+    }
+    // Still on the LDR channel: is anything driving the line? (0.7.7, all
+    // four channels read ~0 on the roof, 2026-12-07.) The internal pulls
+    // (~45K) shift a driven reading a little; an undriven line goes to the rail.
+    gpio_pullup_en(PIN_MUX_COMMON);
+    vTaskDelay(pdMS_TO_TICKS(10));
+    d->mux_pu_mv = adc_mv(A_MUX);
+    gpio_pullup_dis(PIN_MUX_COMMON);
+    gpio_pulldown_en(PIN_MUX_COMMON);
+    vTaskDelay(pdMS_TO_TICKS(10));
+    d->mux_pd_mv = adc_mv(A_MUX);
+    gpio_pulldown_dis(PIN_MUX_COMMON);
+    d->uv_index_max = 0;
+    for (int i = 0; i < 3; i++) {
+        d->uv_index[i] = uv_index(d->uv_mv[i]);
+        if (d->uv_index[i] > d->uv_index_max) d->uv_index_max = d->uv_index[i];
+    }
+    d->lux = ldr_lux(d->ldr_mv);
+}
+
 void sensors_read(sensor_data_t *d)
 {
     memset(d, 0, sizeof *d);
@@ -214,36 +250,9 @@ void sensors_read(sensor_data_t *d)
     d->wind_dir_deg = vane_direction(d->vane_mv);
     d->wind_dir_label = dir_label(d->wind_dir_deg);
 
-    // Mux: EN low powers the UV/LDR sensors (PNP). Channel = SEL1:SEL0; the
-    // old code's order: 3 (both high) = LDR, 0 = UV1, 2 = UV2, 1 = UV3.
-    // 100 ms settle per channel, as the old code did.
     out_set(PIN_MUX_EN, 0);
-    static const int UV_CH[3] = { 0, 2, 1 };
-    for (int i = 0; i < 4; i++) {
-        int ch = i < 3 ? UV_CH[i] : 3;
-        gpio_set_level(PIN_MUX_SEL0, ch & 1);
-        gpio_set_level(PIN_MUX_SEL1, ch >> 1);
-        vTaskDelay(pdMS_TO_TICKS(100));
-        int mv = adc_mv(A_MUX);
-        if (i < 3) d->uv_mv[i] = mv; else d->ldr_mv = mv;
-    }
-    // Still on the LDR channel: is anything driving the line? (0.7.7, all
-    // four channels read ~0 on the roof, 2026-12-07.) The internal pulls
-    // (~45K) shift a driven reading a little; an undriven line goes to the rail.
-    gpio_pullup_en(PIN_MUX_COMMON);
-    vTaskDelay(pdMS_TO_TICKS(10));
-    d->mux_pu_mv = adc_mv(A_MUX);
-    gpio_pullup_dis(PIN_MUX_COMMON);
-    gpio_pulldown_en(PIN_MUX_COMMON);
-    vTaskDelay(pdMS_TO_TICKS(10));
-    d->mux_pd_mv = adc_mv(A_MUX);
-    gpio_pulldown_dis(PIN_MUX_COMMON);
-    out_set(PIN_MUX_EN, 1);
-    for (int i = 0; i < 3; i++) {
-        d->uv_index[i] = uv_index(d->uv_mv[i]);
-        if (d->uv_index[i] > d->uv_index_max) d->uv_index_max = d->uv_index[i];
-    }
-    d->lux = ldr_lux(d->ldr_mv);
+    mux_read(d, 100);
+    out_set(PIN_MUX_EN, s_mux_hold ? 0 : 1);
 
 #if HAS_BATTERY_SENSE
     d->battery_v = adc_mv(A_BAT) * 2 / 1000.0f * CONFIG_WS_BATTERY_CAL_PERMILLE / 1000.0f;
@@ -263,4 +272,21 @@ void sensors_read_vane(int *mv, int *deg, const char **label)
     out_set(PIN_VANE_PWR, 0);
     *deg = vane_direction(*mv);
     *label = dir_label(*deg);
+}
+
+void sensors_mux_hold(bool on)
+{
+    if (on == s_mux_hold) return;
+    s_mux_hold = on;
+    out_set(PIN_MUX_EN, on ? 0 : 1);
+    ESP_LOGI(TAG, "sensor box %s", on ? "held on (test)" : "released");
+}
+
+void sensors_read_mux(sensor_data_t *d)
+{
+    adc_open();
+    out_set(PIN_MUX_EN, 0);
+    mux_read(d, 20);
+    out_set(PIN_MUX_EN, s_mux_hold ? 0 : 1);
+    adc_close();
 }

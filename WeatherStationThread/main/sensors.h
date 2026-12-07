@@ -28,5 +28,10 @@ void sensors_init(void);
 void sensors_read(sensor_data_t *d);
 // Vane only, for HA's live calibration mode: raw mV and the direction it maps to.
 void sensors_read_vane(int *mv, int *deg, const char **label);
+// Sensor-box test (HA, 0.7.8): hold the mux/UV/LDR supply on (EN low)
+// between reads so it can be metered, or release it (EN high).
+void sensors_mux_hold(bool on);
+// The mux channels only (ldr_mv, uv_mv, mux_pu_mv, mux_pd_mv, lux, uv_index*).
+void sensors_read_mux(sensor_data_t *d);
 // True when HA's 8-point calibration is complete and in use.
 bool sensors_vane_calibrated(void);

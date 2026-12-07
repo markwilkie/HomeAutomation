@@ -302,11 +302,11 @@ bool mqtt_report_send(const char *json)
             if ((sb & BIT_SUBSCRIBED) && s_live_keep && s_live_sample && s_live_keep()) {
                 ESP_LOGI(TAG, "live mode: streaming to %s", s_live_topic);
                 xEventGroupClearBits(r->bits, BIT_CMD);
-                char buf[160];
+                char buf[200];
                 int n = 0;
                 while (s_live_keep()) {
-                    s_live_sample(buf, sizeof buf);
-                    esp_mqtt_client_publish(client, s_live_topic, buf, 0, 0, 0);
+                    const char *t = s_live_sample(buf, sizeof buf);
+                    esp_mqtt_client_publish(client, t ? t : s_live_topic, buf, 0, 0, 0);
                     n++;
                     EventBits_t lb = xEventGroupWaitBits(r->bits, BIT_CMD | BIT_FAILED, pdTRUE, pdFALSE,
                                                          pdMS_TO_TICKS(s_live_period_ms));

@@ -448,3 +448,35 @@ views:
         action_name: Save
       - entity: input_number.weather_station_vane_cal_nw
         name: "NW saved"
+- title: Sensor box test
+  path: sensor-box-test
+  icon: mdi:flash
+  type: sections
+  max_columns: 1
+  sections:
+  - type: grid
+    cards:
+    - type: heading
+      heading: Sensor box test
+      icon: mdi:flash
+    - type: markdown
+      content: |
+        For metering the UV/light sensor box. Turn the **test** on: at the station's next report (up to 2 min) it switches the box on and keeps it on, and the readings below update every second. It stops by itself after 15 minutes.
+
+        - **GPIO21 / Black wire at the box:** ~0 V while the test runs (box enabled).
+        - **Switched supply on the box's board** (after the 2N2907): ~3.3 V.
+        - **Working box:** LDR ~1500-3000 mV in daylight; pull-up test close to the LDR value. **No supply:** LDR ~0, pull-up test ~770 mV. **Blue wire open:** pull-up test ~3300 mV.
+    - type: entities
+      entities:
+      - entity: input_boolean.weather_station_sensor_box_test
+        name: Test (box held on)
+      - entity: sensor.roof_weather_station_sensor_box_ldr
+        name: LDR
+      - entity: sensor.roof_weather_station_sensor_box_line_pull_up_test
+        name: Pull-up test
+      - entity: sensor.roof_weather_station_sensor_box_uv1
+        name: UV1
+      - entity: sensor.roof_weather_station_sensor_box_uv2
+        name: UV2
+      - entity: sensor.roof_weather_station_sensor_box_uv3
+        name: UV3
