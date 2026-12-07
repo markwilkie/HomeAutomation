@@ -855,7 +855,14 @@ delay turns out to matter.
   Anemometer moved to GPIO6 power (0.6.5): floor moves with cup position
   again (Mark), and a spin between reports came through as wind 1.66 kn,
   gust 6.43 kn (23:50 UTC report) — **wind counting on the LP core across
-  light sleep confirmed**, with real pulses (M3). Earlier steps:
+  light sleep confirmed**, with real pulses (M3).
+  **HA switch tested (0.6.6, 2026-12-07 00:13–00:20 UTC):** helper off →
+  the next report still on (applied after it), the one after showed
+  "anemometer": false and no wind speed/gust (HA: unknown); helper on →
+  same one-report lag, then wind values again. The report carries
+  `"anemometer"` (applied state); wind is left out whenever it was off for
+  any part of the span, and turning it on restarts the wind span. Not
+  measured: the floor while off (expected ~0.4 mA). Earlier steps:
   - Sensor board's 3V3 disconnected: floor ~0.3 mA (FireBeetle + chip in
     light sleep; close to the 257 µA estimate's chip + board part).
   - BME280 unplugged: still ~2 mA, so not the BME280.
@@ -1083,9 +1090,12 @@ delay turns out to matter.
 ## Still open
 - **Anemometer sleep current (2026-12-06, M7):** measured 0.1–1.2 mA
   depending on where the cups stop; the rest of the floor is 0.4 mA.
-  **Now on GPIO6 (0.6.5, 2026-12-06)**, always on; switching it off is
-  possible in firmware. Still to decide: whether to (night, low-battery
-  mode), or replace it with a reed-switch anemometer.
+  **Now on GPIO6 (0.6.5), switchable from HA (0.6.6, 2026-12-06):**
+  "Anemometer power" on the Weather dashboard (`input_boolean.
+  weather_station_anemometer`, sent as `"anemometer"` in the settings JSON,
+  applied after the next report). Still to decide: when to switch it off
+  (night, low-battery mode — HA automations could do either), or replace
+  it with a reed-switch anemometer.
   Options: accept it (capacity isn't the constraint, Power §2); replace it
   with a reed-switch anemometer (no rest current, LP core counts it the
   same way); or switch it off at night or in low-battery mode (loses wind

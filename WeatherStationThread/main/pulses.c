@@ -25,6 +25,7 @@ extern const uint8_t ulp_main_bin_end[] asm("_binary_ulp_main_bin_end");
 static const char *TAG = "pulses";
 static uint32_t s_wind_prev, s_rain_prev;
 static int64_t s_taken_at;
+static bool s_anemo_on, s_wind_valid;
 
 static void lp_input(gpio_num_t pin)
 {
@@ -36,9 +37,9 @@ static void lp_input(gpio_num_t pin)
     ESP_ERROR_CHECK(rtc_gpio_pulldown_dis(pin));
 }
 
-// The anemometer runs from GPIO6, not the 3V3 rail, so it can be switched
-// off later (PLAN.md Still open). For now it's always on. Powered before the
-// counter starts, so any power-up glitch on its output isn't counted.
+// The anemometer runs from GPIO6, not the 3V3 rail, so HA can switch it off
+// (it draws 0.1-1.2 mA in sleep, PLAN.md M7). On at boot, before the counter
+// starts, so any power-up glitch on its output isn't counted.
 static void anemometer_power(int on)
 {
     gpio_hold_dis(PIN_ANEMO_PWR);
@@ -52,6 +53,7 @@ void pulses_init(void)
     gpio_config_t o = { .pin_bit_mask = BIT64(PIN_ANEMO_PWR), .mode = GPIO_MODE_OUTPUT };
     ESP_ERROR_CHECK(gpio_config(&o));
     anemometer_power(1);
+    s_anemo_on = s_wind_valid = true;
     vTaskDelay(pdMS_TO_TICKS(20));
 
     lp_input(PIN_WIND_PULSE);
@@ -84,4 +86,27 @@ void pulses_take(pulse_counts_t *c)
     c->wind_shortest_us = shortest ? (uint32_t)((uint64_t)shortest * 1000000 / tps) : 0;
     c->elapsed_ms = (uint32_t)((now - s_taken_at) / 1000);
     s_taken_at = now;
+    c->wind_valid = s_wind_valid;
+    s_wind_valid = s_anemo_on;
 }
+
+void pulses_set_anemometer(bool on)
+{
+    if (on == s_anemo_on) return;
+    anemometer_power(on);
+    s_anemo_on = on;
+    if (on) {
+        // Start the wind span now: skip anything counted while it was off
+        // or while it powers up.
+        vTaskDelay(pdMS_TO_TICKS(20));
+        s_wind_prev = ulp_wind_count;
+        ulp_wind_shortest_ticks = 0;
+        s_taken_at = esp_timer_get_time();
+        s_wind_valid = true;
+    } else {
+        s_wind_valid = false;
+    }
+    ESP_LOGI(TAG, "anemometer %s", on ? "on" : "off");
+}
+
+bool pulses_anemometer_on(void) { return s_anemo_on; }

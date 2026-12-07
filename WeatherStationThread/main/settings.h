@@ -13,6 +13,7 @@ typedef struct {
     int low_batt_interval_s;   // report interval in low-battery mode
     int poll_period_s;         // Thread SED poll period between reports
     char ota_version[32];      // firmware version HA wants installed, "" = none
+    bool anemometer;           // power the anemometer (GPIO6); off = no wind speed, saves 0.1-1.2 mA
 } ws_settings_t;
 
 const ws_settings_t *settings_get(void);

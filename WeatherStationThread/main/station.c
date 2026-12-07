@@ -158,6 +158,7 @@ void station_run(void)
         pc.elapsed_ms += carry.elapsed_ms;
         if (carry.wind_shortest_us && (!pc.wind_shortest_us || carry.wind_shortest_us < pc.wind_shortest_us))
             pc.wind_shortest_us = carry.wind_shortest_us;
+        if (carry.elapsed_ms && !carry.wind_valid) pc.wind_valid = false;
         charge_update(s.bme_ok, s.temp_c);
 
         float secs = pc.elapsed_ms / 1000.0f;
@@ -186,8 +187,13 @@ void station_run(void)
             cJSON_AddNumberToObject(j, "dew_point", r2(s.dew_point_c));
             cJSON_AddNumberToObject(j, "heat_index", r2(s.heat_index_c));
         }
-        cJSON_AddNumberToObject(j, "wind_speed", r2(wind));
-        cJSON_AddNumberToObject(j, "wind_gust", r2(gust));
+        // Anemometer off for any of this span (HA setting): no wind speed,
+        // rather than a false 0.
+        if (pc.wind_valid) {
+            cJSON_AddNumberToObject(j, "wind_speed", r2(wind));
+            cJSON_AddNumberToObject(j, "wind_gust", r2(gust));
+        }
+        cJSON_AddBoolToObject(j, "anemometer", pulses_anemometer_on());
         cJSON_AddNumberToObject(j, "wind_direction", s.wind_dir_deg);
         cJSON_AddStringToObject(j, "wind_direction_label", s.wind_dir_label);
         cJSON_AddNumberToObject(j, "vane_mv", s.vane_mv);
@@ -235,6 +241,7 @@ void station_run(void)
         ota_maybe_check(attached);
         thread_net_fast_poll(false);
         thread_net_set_poll_period(settings_get()->poll_period_s * 1000u);
+        pulses_set_anemometer(settings_get()->anemometer);
 
         // The report session may have brought new settings from HA: wait
         // with those.

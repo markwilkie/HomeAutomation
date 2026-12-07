@@ -23,6 +23,7 @@ static ws_settings_t s = {
     .low_batt_interval_s = CONFIG_WS_LOW_BATT_INTERVAL_S,
     .poll_period_s = CONFIG_WS_SED_POLL_PERIOD_S,
     .ota_version = "",
+    .anemometer = true,
 };
 
 const ws_settings_t *settings_get(void) { return &s; }
@@ -38,6 +39,17 @@ static bool take_int(const cJSON *j, const char *key, int *dst, int lo, int hi)
     if (v != (int)f->valuedouble) ESP_LOGW(TAG, "%s %g out of range, using %d", key, f->valuedouble, v);
     if (v == *dst) return false;
     ESP_LOGI(TAG, "%s %d -> %d", key, *dst, v);
+    *dst = v;
+    return true;
+}
+
+static bool take_bool(const cJSON *j, const char *key, bool *dst)
+{
+    const cJSON *f = cJSON_GetObjectItem(j, key);
+    if (!cJSON_IsBool(f)) return false;
+    bool v = cJSON_IsTrue(f);
+    if (v == *dst) return false;
+    ESP_LOGI(TAG, "%s %s -> %s", key, *dst ? "on" : "off", v ? "on" : "off");
     *dst = v;
     return true;
 }
@@ -62,6 +74,7 @@ bool settings_apply_json(const char *json, int len)
     changed |= take_int(j, "low_batt_mv", &s.low_batt_mv, LOW_BATT_MIN_MV, LOW_BATT_MAX_MV);
     changed |= take_int(j, "low_batt_interval", &s.low_batt_interval_s, INTERVAL_MIN_S, INTERVAL_MAX_S);
     changed |= take_int(j, "poll_period", &s.poll_period_s, POLL_MIN_S, POLL_MAX_S);
+    changed |= take_bool(j, "anemometer", &s.anemometer);
     const cJSON *o = cJSON_GetObjectItem(j, "ota");
     if (cJSON_IsString(o)) {
         if (!version_ok(o->valuestring)) {
