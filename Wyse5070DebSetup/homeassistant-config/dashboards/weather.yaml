@@ -93,38 +93,83 @@ views:
       entities:
       - entity: sensor.weather_station_rain_total
         name: Rain
+  # History: one row per quantity, last 24 hours (5-minute statistics) next
+  # to last 7 days (hourly). The station's statistics start 2026-12-06, so
+  # the 7-day graphs fill out by about 2026-12-13.
   - type: grid
     column_span: 3
     cards:
     - type: heading
-      heading: Last 24 hours
+      heading: History
       icon: mdi:chart-line
     - type: statistics-graph
-      title: Temperature
+      title: Temperature, last 24 hours (5-minute)
       period: 5minute
       days_to_show: 1
       stat_types: [mean]
       grid_options:
-        columns: 12
+        columns: 6
       entities:
       - entity: sensor.weather_station_temperature
         name: Temperature
       - entity: sensor.weather_station_dew_point
         name: Dew point
     - type: statistics-graph
-      title: Wind
+      title: Temperature, last 7 days (hourly min / mean / max)
+      period: hour
+      days_to_show: 7
+      stat_types: [min, mean, max]
+      grid_options:
+        columns: 6
+      entities:
+      - entity: sensor.weather_station_temperature
+        name: Temperature
+    - type: statistics-graph
+      title: Wind, last 24 hours (5-minute mean / max gust)
       period: 5minute
       days_to_show: 1
       stat_types: [mean, max]
       grid_options:
-        columns: 12
+        columns: 6
       entities:
       - entity: sensor.weather_station_wind_speed
         name: Wind
       - entity: sensor.weather_station_wind_gust
         name: Gust
     - type: statistics-graph
-      title: Humidity
+      title: Wind, last 7 days (hourly mean / max gust)
+      period: hour
+      days_to_show: 7
+      stat_types: [mean, max]
+      grid_options:
+        columns: 6
+      entities:
+      - entity: sensor.weather_station_wind_speed
+        name: Wind
+      - entity: sensor.weather_station_wind_gust
+        name: Gust
+    - type: statistics-graph
+      title: Pressure, last 24 hours (5-minute)
+      period: 5minute
+      days_to_show: 1
+      stat_types: [mean]
+      grid_options:
+        columns: 6
+      entities:
+      - entity: sensor.weather_station_pressure
+        name: Pressure
+    - type: statistics-graph
+      title: Pressure, last 7 days (hourly)
+      period: hour
+      days_to_show: 7
+      stat_types: [mean]
+      grid_options:
+        columns: 6
+      entities:
+      - entity: sensor.weather_station_pressure
+        name: Pressure
+    - type: statistics-graph
+      title: Humidity, last 24 hours (5-minute)
       period: 5minute
       days_to_show: 1
       stat_types: [mean]
@@ -134,17 +179,7 @@ views:
       - entity: sensor.weather_station_humidity
         name: Humidity
     - type: statistics-graph
-      title: Pressure
-      period: 5minute
-      days_to_show: 1
-      stat_types: [mean]
-      grid_options:
-        columns: 6
-      entities:
-      - entity: sensor.weather_station_pressure
-        name: Pressure
-    - type: statistics-graph
-      title: UV
+      title: UV, last 24 hours (5-minute max)
       period: 5minute
       days_to_show: 1
       stat_types: [max]
@@ -154,7 +189,7 @@ views:
       - entity: sensor.weather_station_uv_index
         name: UV
     - type: statistics-graph
-      title: Light
+      title: Light, last 24 hours (5-minute)
       period: 5minute
       days_to_show: 1
       stat_types: [mean]
@@ -164,53 +199,15 @@ views:
       - entity: sensor.weather_station_illuminance
         name: Light
     - type: history-graph
-      title: Rain
+      title: Rain, last 24 hours
       hours_to_show: 24
       grid_options:
-        columns: 12
+        columns: 6
       entities:
       - entity: sensor.weather_station_rain_rate
         name: Rain rate
       - entity: binary_sensor.weather_station_raining
         name: Rain sensor
-  - type: grid
-    column_span: 3
-    cards:
-    - type: heading
-      heading: Last 7 days
-      icon: mdi:calendar-week
-    - type: statistics-graph
-      title: Temperature (hourly min / mean / max)
-      period: hour
-      days_to_show: 7
-      stat_types: [min, mean, max]
-      grid_options:
-        columns: 12
-      entities:
-      - entity: sensor.weather_station_temperature
-        name: Temperature
-    - type: statistics-graph
-      title: Pressure
-      period: hour
-      days_to_show: 7
-      stat_types: [mean]
-      grid_options:
-        columns: 12
-      entities:
-      - entity: sensor.weather_station_pressure
-        name: Pressure
-    - type: statistics-graph
-      title: Wind (hourly mean / max gust)
-      period: hour
-      days_to_show: 7
-      stat_types: [mean, max]
-      grid_options:
-        columns: 12
-      entities:
-      - entity: sensor.weather_station_wind_speed
-        name: Wind
-      - entity: sensor.weather_station_wind_gust
-        name: Gust
 
 # Weather automations (packages/weather_automations.yaml): what each wants
 # right now and why. Thresholds are on the Settings tab.
