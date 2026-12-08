@@ -74,7 +74,7 @@ views:
       entity: sensor.weather_station_rain_today
       name: Today
     - type: tile
-      entity: sensor.weather_station_rain_rate_now
+      entity: sensor.roof_weather_station_rain_rate_now
       name: Rate (now)
     - type: tile
       entity: sensor.weather_station_rain_rate
@@ -207,7 +207,7 @@ views:
       grid_options:
         columns: 6
       entities:
-      - entity: sensor.weather_station_rain_rate_now
+      - entity: sensor.roof_weather_station_rain_rate_now
         name: Rain rate (now)
       - entity: sensor.weather_station_rain_rate
         name: Rain rate (last 60 min)
