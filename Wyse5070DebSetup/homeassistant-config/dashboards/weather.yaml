@@ -56,8 +56,8 @@ views:
       entity: sensor.weather_station_wind_speed
       name: Speed
     - type: tile
-      entity: sensor.weather_station_wind_gust
-      name: Gust
+      entity: sensor.weather_station_gust_10_min
+      name: Gust (10 min)
     - type: tile
       entity: sensor.weather_station_wind_from
       name: From
@@ -129,8 +129,10 @@ views:
       entities:
       - entity: sensor.weather_station_wind_speed
         name: Wind
+      - entity: sensor.weather_station_gust_10_min
+        name: Gust (10 min)
       - entity: sensor.weather_station_wind_gust
-        name: Gust
+        name: Gust (report)
     - type: history-graph
       hours_to_show: 24
       grid_options:

@@ -41,6 +41,22 @@ sensor:
     hours: 12
   sampling_size: 2000
   precision: 1
+# ASOS-style gust (Mark, 2026-12-07): the highest 5-s gust in the last 10
+# minutes. By day that's the max of the last 5 reports (each the highest
+# 5-s average in its 2 min); at night one report already covers 10 min.
+# keep_last_sample: a 10-min night report would otherwise age out just as
+# the next one arrives. For display; automations use the raw gust and the
+# 12 h max.
+- platform: statistics
+  name: Weather station gust 10 min
+  unique_id: weather_station_gust_10min
+  entity_id: sensor.weather_station_wind_gust
+  state_characteristic: value_max
+  max_age:
+    minutes: 10
+  keep_last_sample: true
+  sampling_size: 50
+  precision: 1
 
 input_number:
   weather_awning_lower_max_gust:
