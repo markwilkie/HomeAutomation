@@ -34,7 +34,7 @@ typedef struct {
     int lp_load_err, lp_run_err; // esp_err_t of the last load / run
     int wind_pin, anemo_pwr_pin;
     uint32_t wind_rejected;      // edges ignored by the 1 ms lockout, ever
-    uint32_t wind_pin_high;      // counted pulses where the pin read high (should be ~0 for falling edges only), ever
+    uint32_t wind_pin_high;      // rising edges skipped (the chip interrupts on both edges), ever
 } pulse_diag_t;
 void pulses_diag(pulse_diag_t *d);
 // Wind live (0.7.9): start/stop logging every wind gap on the LP core.

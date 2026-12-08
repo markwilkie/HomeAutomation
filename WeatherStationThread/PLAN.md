@@ -503,7 +503,7 @@ Done 2026-11-16 (see Decisions). M1 can start.
     need the old 7×-mean one). The single-gap peak is still reported as
     `diag.peak_kn`. **Measured on the roof:** mean 0.96 / gust 3.40 / peak
     4.67 kn, then 2.60 / 5.84 / 8.43 kn (mean < 3-s gust < peak, as
-    expected).
+    expected). (All 2x: both edges were counted until 0.8.1, see M8.)
   - Rain (GPIO5): count rising edges. **Lockout 2 s from the last counted
     edge** (measured 2026-12-05: two reed closures per tip, 50–100 ms apart;
     at 10 in/h a 0.0204 in bucket tips only every ~7 s). One count = one tip.
@@ -1089,7 +1089,8 @@ delay turns out to matter.
   "mux_pu_mv","mux_pd_mv","lux","uv"}` to `weatherstation/mux` every second
   (20 ms settle per channel instead of 100). EN is released when the
   session ends and after every report regardless.
-- **Gusts look too high (Mark, 2026-12-07), diagnosing in 0.7.9:** over
+- **Gusts look too high (Mark, 2026-12-07), diagnosing in 0.7.9** (all wind
+  values in this entry are 2x; see the 0.8.1 entry below): over
   the first day the 3-s gust ran 2.3-3.4x the report's mean (median per
   wind band, measured from HA history), e.g. 2-min reports with mean 6.3-8.6
   kn and gust 19-24 kn (diag: 4553-6189 pulses, max3s 341-422, peak 31-44
@@ -1135,6 +1136,23 @@ delay turns out to matter.
   counted pulses where the pin already read high again (~0 if only
   falling edges count; ~half if both edges do). Gap ring cut to 256
   (LP memory: 464 B left for the LP stack).
+- **Both edges counted: every wind speed was 2x (0.5.0-0.8.0), fixed in
+  0.8.1 (measured 2026-12-07 16:40):** 0.8.0's `wind_pin_high` found the
+  pin already high at exactly half the counted pulses (2182 of 4364, 6763
+  of 13527): the C6's LP IO interrupt fired on rising edges too despite
+  LP_IO_INTR_NEGEDGE. 0.8.1 skips any wind edge that finds the pin high
+  (`wind_pin_high` now counts the skipped rising edges). **All wind speeds,
+  gusts and peaks in HA history and in the notes above from 0.5.0 to 0.8.0
+  are double the true value**, including the M3 roof numbers, the 25.3 kn
+  gust of 2026-12-06 20:52 (really ~12.6 kn) and the wind live capture.
+  The gust-to-average ratios are unaffected (both halve). The long/short
+  gap alternation was the low/high halves of the square wave (~40/60).
+  Rain unchanged (Mark: don't adjust it twice): it counts rising edges
+  with a 2 s lockout and 0.0204 in per count; a falling edge 50-100 ms
+  after a closing one falls inside the lockout. Open question, not acted
+  on: the bench's "two reed closures per tip, 50-100 ms apart" may have
+  been the close and open edges of one closure; the per-tip value still
+  needs checking in real rain (M8).
 - **Known:** the first report after a boot uses the old direction table:
   the calibration only arrives with the first settings message (RAM-only
   settings). Store it in NVS to fix.

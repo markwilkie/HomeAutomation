@@ -38,7 +38,7 @@ volatile uint32_t bin_no[BIN_N];
 volatile uint16_t bin_cnt[BIN_N];
 volatile uint32_t ticks_per_s;           // LP timer ticks per second, for the HP core's conversion
 volatile uint32_t running;               // set once the counters are live
-volatile uint32_t wind_pin_high;         // counted wind pulses where the pin already read high again (0.8.0: is it counting rising edges too?)
+volatile uint32_t wind_pin_high;         // wind edges skipped because the pin read high (rising edges; 0.8.1), ever
 volatile uint32_t wind_rejected;         // wind edges ignored by the lockout, ever (0.7.9 diagnostics)
 // Gap log (HA "Wind live", 0.7.9): while gap_log_on, every counted wind gap
 // (LP timer ticks, capped at 0xFFFF) goes into a ring the HP core drains
@@ -64,6 +64,15 @@ void LP_CORE_ISR_ATTR ulp_lp_core_lp_io_intr_handler(void)
     ulp_lp_core_gpio_clear_intr_status();
     uint64_t now = ulp_lp_core_lp_timer_get_cycle_count();
 
+    // Only falling edges count: with LP_IO_INTR_NEGEDGE the C6 still
+    // interrupted on rising edges too (0.8.0: exactly half the counted
+    // pulses found the pin high), so every wind speed up to 0.8.0 was 2x.
+    // An edge that finds the pin high is a rising one: skip it (counted in
+    // wind_pin_high for diagnostics).
+    if ((st & (1u << WS_WIND_PIN)) && ulp_lp_core_gpio_get_level(WS_WIND_PIN)) {
+        wind_pin_high++;
+        st &= ~(1u << WS_WIND_PIN);
+    }
     if (st & (1u << WS_WIND_PIN)) {
         uint64_t gap = now - wind_last;
         if (wind_last == 0 || gap >= wind_lockout) {
@@ -74,7 +83,6 @@ void LP_CORE_ISR_ATTR ulp_lp_core_lp_io_intr_handler(void)
             }
             wind_count++;
             wind_last = now;
-            if (ulp_lp_core_gpio_get_level(WS_WIND_PIN)) wind_pin_high++;
             uint64_t slot = now / ticks_per_s;
             if (slot != slot_cur) {
                 uint64_t d = slot - slot_cur;
