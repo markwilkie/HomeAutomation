@@ -27,6 +27,10 @@
 
 volatile uint32_t wind_count;            // counted wind pulses, ever
 volatile uint32_t rain_count;            // counted rain tips, ever
+// Rain timing (0.8.2, HA "Rate (now)"): LP timer in ms at the last two
+// counted tips. Written before rain_count goes up; the HP core reads all
+// three twice and uses them only if both reads agree.
+volatile uint32_t rain_last_ms, rain_prev_ms;
 volatile uint32_t wind_shortest_ticks;   // shortest gap between counted wind pulses since the HP core cleared it (0 = none)
 volatile uint32_t wind_max3s;            // most wind pulses in any 3 consecutive 1-s slots since the HP core cleared it (WMO-style 3-s gust)
 volatile uint32_t wind_max5s;            // most wind pulses in any 5 consecutive 1-s slots since the HP core cleared it (ASOS-style 5-s gust, 0.8.0)
@@ -105,6 +109,8 @@ void LP_CORE_ISR_ATTR ulp_lp_core_lp_io_intr_handler(void)
     }
     if (st & (1u << WS_RAIN_PIN)) {
         if (rain_last == 0 || now - rain_last >= rain_lockout) {
+            rain_prev_ms = rain_last_ms;
+            rain_last_ms = (uint32_t)(now * 1000 / ticks_per_s);
             rain_count++;
             rain_last = now;
         }

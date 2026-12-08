@@ -46,6 +46,12 @@ static const char *TAG = "station";
 #define GUST_WINDOW_S    5.0f   // ASOS 5-s gust (0.8.0); the 3-s one stays in diag
 // Rain: one count per tip (2 s lockout), 0.0204 in per tip (PLAN.md M3).
 #define RAIN_IN_PER_TIP  0.0204f
+// Rain rate now (0.8.2, Mark 2026-12-08): one tip's rain over the time
+// between the last two tips, or over the time since the last tip once the
+// next one is overdue (the rate can only have dropped). 0 when the last tip
+// is 30 min old, and when the gap before it was over 30 min (the first tip of
+// a shower can't be timed: the bucket may have been part full).
+#define RAIN_NOW_MAX_MS  (30u * 60u * 1000u)
 
 static const char *reset_reason(void)
 {
@@ -348,6 +354,16 @@ void station_run(void)
         cJSON_AddNumberToObject(j, "vane_mv", s.vane_mv);
         cJSON_AddNumberToObject(j, "rain", r2(pc.rain_tips * RAIN_IN_PER_TIP));
         cJSON_AddNumberToObject(j, "rain_tips", pc.rain_tips);
+        {
+            uint32_t gap_ms, age_ms;
+            uint32_t ntips = pulses_rain_timing(&gap_ms, &age_ms);
+            float now_in_h = 0;
+            if (ntips >= 2 && gap_ms > 0 && gap_ms <= RAIN_NOW_MAX_MS && age_ms < RAIN_NOW_MAX_MS)
+                now_in_h = RAIN_IN_PER_TIP * 3600000.0f / (float)(gap_ms > age_ms ? gap_ms : age_ms);
+            cJSON_AddNumberToObject(j, "rain_rate_now", r2(now_in_h));
+            cJSON_AddNumberToObject(j, "rain_gap_s", ntips >= 2 ? round(gap_ms / 100.0) / 10.0 : -1);
+            cJSON_AddNumberToObject(j, "rain_age_s", ntips >= 1 ? round(age_ms / 1000.0) : -1);
+        }
         cJSON_AddStringToObject(j, "moisture", s.wet ? "wet" : "dry");
         cJSON_AddNumberToObject(j, "ldr", round(s.lux));
         cJSON_AddNumberToObject(j, "uv", r2(s.uv_index_max));

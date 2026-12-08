@@ -1157,6 +1157,26 @@ delay turns out to matter.
   counted pulses (3010 vs 2996 in one report; 6291 vs 6294 in total), LP
   counter running; first full reports: mean 4.0 / 4.8 kn, 5-s gust 12.6 /
   11.6 kn, 3-s 14.1 / 11.5, peak 19.1 / 15.8.
+- **Rain per tip checked against airports (2026-12-08, measured):** 8
+  tips 09:03-10:08 = 0.16 in at 0.0204 in/tip; Boeing Field / Renton /
+  Sea-Tac / Paine 0.18 / 0.23 / 0.28 / 0.14 in over 08:53-10:53
+  (api.weather.gov hourly precip). At 0.0102 it would read 0.08 in, below
+  all four, so 0.0204 per counted tip looks right (one event; the open
+  question above is answered for now).
+- **Rain rate (2026-12-08, Mark):** the HA per-report rate (rain x 3600 /
+  120 s) could only read 0 or multiples of 0.61 in/h (one tip per 2-min
+  report); real rates that morning were ~0.15 in/h (hour) to ~0.5 in/h
+  (5 tips in 12 min). Replaced in HA by **"Rate (last 60 min)"** (sum of
+  the last hour's reports, a trigger-template list). **0.8.2 adds "Rate
+  (now)"**: the LP core keeps the LP-timer ms of the last two counted tips
+  (`rain_last_ms`/`rain_prev_ms`, written before `rain_count` goes up; the
+  HP core reads all three until two reads agree); the report sends
+  `rain_rate_now` = 0.0204 in x 3600 / max(gap between the last two tips,
+  time since the last), 0 when the last tip is 30 min old or the gap before
+  it was over 30 min (first tip of a shower: bucket may have been part
+  full), plus `rain_gap_s` / `rain_age_s` (-1 = not enough tips). The 2 s
+  lockout caps it at ~36 in/h. LP memory after 0.8.2: .bss ends 0x50000E60,
+  400 B left for the LP stack (was ~464).
 - **Known:** the first report after a boot uses the old direction table:
   the calibration only arrives with the first settings message (RAM-only
   settings). Store it in NVS to fix.

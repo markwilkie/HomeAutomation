@@ -42,5 +42,9 @@ void pulses_gap_log(bool on);
 // Drain logged gaps (LP ticks) into out (up to max). *lost = gaps
 // overwritten or not drained. *ticks_per_s = LP timer rate.
 int pulses_gap_drain(uint16_t *out, int max, uint32_t *lost, uint32_t *ticks_per_s);
+// Rain timing (0.8.2): *gap_ms = between the last two tips (valid if the
+// return is >= 2), *age_ms = since the last tip (valid if >= 1). Returns the
+// tips counted since the LP core started.
+uint32_t pulses_rain_timing(uint32_t *gap_ms, uint32_t *age_ms);
 uint32_t pulses_wind_total(void);
 uint32_t pulses_wind_rejected(void);

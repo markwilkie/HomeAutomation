@@ -216,5 +216,22 @@ int pulses_gap_drain(uint16_t *out, int max, uint32_t *lost, uint32_t *ticks_per
     return n;
 }
 
+uint32_t pulses_rain_timing(uint32_t *gap_ms, uint32_t *age_ms)
+{
+    // Three LP words that change together (at most every 2 s): read them
+    // until two reads in a row agree, so a tip landing mid-read can't mix
+    // old and new values.
+    uint32_t n, last, prev;
+    for (;;) {
+        n = ulp_rain_count; last = ulp_rain_last_ms; prev = ulp_rain_prev_ms;
+        if (n == ulp_rain_count && last == ulp_rain_last_ms && prev == ulp_rain_prev_ms) break;
+    }
+    uint32_t tps = ulp_ticks_per_s ? ulp_ticks_per_s : 1;
+    uint32_t now = (uint32_t)(ulp_lp_core_lp_timer_get_cycle_count() * 1000 / tps);
+    *gap_ms = n >= 2 ? last - prev : 0;      // unsigned: correct across the ~49-day ms wrap
+    *age_ms = n >= 1 ? now - last : 0;
+    return n;
+}
+
 uint32_t pulses_wind_total(void) { return ulp_wind_count; }
 uint32_t pulses_wind_rejected(void) { return ulp_wind_rejected; }
