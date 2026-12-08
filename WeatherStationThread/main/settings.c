@@ -77,6 +77,7 @@ bool settings_apply_json(const char *json, int len)
     changed |= take_bool(j, "anemometer", &s.anemometer);
     changed |= take_bool(j, "vane_live", &s.vane_live);
     changed |= take_bool(j, "mux_live", &s.mux_live);
+    changed |= take_bool(j, "wind_live", &s.wind_live);
     const cJSON *vc = cJSON_GetObjectItem(j, "vane_cal");
     if (cJSON_IsArray(vc) && cJSON_GetArraySize(vc) == 8) {
         int v[8];

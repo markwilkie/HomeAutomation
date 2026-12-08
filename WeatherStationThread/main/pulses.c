@@ -163,4 +163,34 @@ void pulses_diag(pulse_diag_t *d)
     d->lp_run_err = s_lp_run_err;
     d->wind_pin = rtc_gpio_get_level(PIN_WIND_PULSE);
     d->anemo_pwr_pin = gpio_get_level(PIN_ANEMO_PWR);
+    d->wind_rejected = ulp_wind_rejected;
 }
+
+static uint32_t s_gap_tail;
+
+void pulses_gap_log(bool on)
+{
+    if (on == (ulp_gap_log_on != 0)) return;
+    if (on) s_gap_tail = ulp_gap_head;
+    ulp_gap_log_on = on;
+    ESP_LOGI(TAG, "wind gap log %s", on ? "on" : "off");
+}
+
+int pulses_gap_drain(uint16_t *out, int max, uint32_t *lost, uint32_t *ticks_per_s)
+{
+    // The LP core writes an entry before bumping gap_head, so everything
+    // below head is complete; entries more than a ring behind were overwritten.
+    const volatile uint16_t *ring = (const volatile uint16_t *)&ulp_gap_log;
+    const uint32_t N = 384;               // GAP_LOG_N in ulp/main.c
+    uint32_t head = ulp_gap_head;
+    *lost = 0;
+    if (head - s_gap_tail > N) { *lost = head - s_gap_tail - N; s_gap_tail = head - N; }
+    int n = 0;
+    while (s_gap_tail != head && n < max) out[n++] = ring[s_gap_tail++ % N];
+    if (s_gap_tail != head) { *lost += head - s_gap_tail; s_gap_tail = head; }
+    *ticks_per_s = ulp_ticks_per_s;
+    return n;
+}
+
+uint32_t pulses_wind_total(void) { return ulp_wind_count; }
+uint32_t pulses_wind_rejected(void) { return ulp_wind_rejected; }

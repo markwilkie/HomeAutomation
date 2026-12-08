@@ -31,6 +31,14 @@ volatile uint32_t wind_shortest_ticks;   // shortest gap between counted wind pu
 volatile uint32_t wind_max3s;            // most wind pulses in any 3 consecutive 1-s slots since the HP core cleared it (WMO-style 3-s gust)
 volatile uint32_t ticks_per_s;           // LP timer ticks per second, for the HP core's conversion
 volatile uint32_t running;               // set once the counters are live
+volatile uint32_t wind_rejected;         // wind edges ignored by the lockout, ever (0.7.9 diagnostics)
+// Gap log (HA "Wind live", 0.7.9): while gap_log_on, every counted wind gap
+// (LP timer ticks, capped at 0xFFFF) goes into a ring the HP core drains
+// every second, so single pulses, revolutions and glitches can be analysed.
+#define GAP_LOG_N 384                    // 768 B: what fits in the 4 KB LP memory; drained every second, so up to ~384 Hz (~65 kn)
+volatile uint32_t gap_log_on;
+volatile uint32_t gap_head;              // total gaps written (index = gap_head % GAP_LOG_N)
+volatile uint16_t gap_log[GAP_LOG_N];
 
 static uint64_t wind_lockout, rain_lockout;
 static uint64_t wind_last, rain_last;    // LP timer value at the last counted edge (0 = none yet)
@@ -53,6 +61,7 @@ void LP_CORE_ISR_ATTR ulp_lp_core_lp_io_intr_handler(void)
             if (wind_last != 0) {
                 uint32_t g = gap > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)gap;
                 if (wind_shortest_ticks == 0 || g < wind_shortest_ticks) wind_shortest_ticks = g;
+                if (gap_log_on) { gap_log[gap_head % GAP_LOG_N] = g > 0xFFFFu ? 0xFFFFu : (uint16_t)g; gap_head++; }
             }
             wind_count++;
             wind_last = now;
@@ -67,6 +76,8 @@ void LP_CORE_ISR_ATTR ulp_lp_core_lp_io_intr_handler(void)
             slot_n[0]++;
             uint32_t sum = slot_n[0] + slot_n[1] + slot_n[2];
             if (sum > wind_max3s) wind_max3s = sum;
+        } else {
+            wind_rejected++;
         }
     }
     if (st & (1u << WS_RAIN_PIN)) {

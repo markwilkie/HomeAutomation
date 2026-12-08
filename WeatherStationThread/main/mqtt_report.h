@@ -13,7 +13,7 @@ bool mqtt_report_send(const char *json);
 // arrive (that's how HA ends it, and how saved calibration points apply at
 // once). Set before mqtt_report_send(); NULL = plain report.
 typedef bool (*mqtt_live_keep_fn)(void);
-// sample() returns the topic for this sample, or NULL for `topic`.
+// buf holds 1800 bytes. sample() returns the topic for this sample, or NULL for `topic`.
 typedef const char *(*mqtt_live_sample_fn)(char *buf, int len);
 // One extra retained message to publish (QoS 0) right after the next report,
 // e.g. the boot log. NULL = none. The caller keeps `payload` alive until

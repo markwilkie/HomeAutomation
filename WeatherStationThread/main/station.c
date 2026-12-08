@@ -25,6 +25,7 @@
 #include "ota.h"
 #include "settings.h"
 #include "logbuf.h"
+#include "mbedtls/base64.h"
 #include "reach_test.h"
 #include "pulses.h"
 #include "sensors.h"
@@ -153,7 +154,7 @@ static bool s_live_spent;        // a session ran; wait for the switch to go off
 static bool live_keep_inner(void)
 {
     const ws_settings_t *st = settings_get();
-    if (!st->vane_live && !st->mux_live) { s_live_spent = false; s_live_started = 0; return false; }
+    if (!st->vane_live && !st->mux_live && !st->wind_live) { s_live_spent = false; s_live_started = 0; return false; }
     if (s_live_spent && !s_live_started) return false;
     if (!s_live_started) { s_live_started = esp_timer_get_time(); s_live_spent = true; }
     if (esp_timer_get_time() - s_live_started > (int64_t)VANE_LIVE_MAX_S * 1000000) {
@@ -168,11 +169,45 @@ static bool live_keep(void)
 {
     bool keep = live_keep_inner();
     sensors_mux_hold(keep && settings_get()->mux_live);
+    pulses_gap_log(keep && settings_get()->wind_live && !settings_get()->mux_live);
     return keep;
+}
+
+// Wind live (HA, 0.7.9): every second, the pulses counted, the edges the
+// lockout ignored, and every gap between counted pulses (LP ticks, uint16
+// little-endian, base64) to weatherstation/windlive. Enough to rebuild the
+// pulse train: per-second counts, any window (3 s, one revolution = 20
+// pulses), glitches (alternating short/long gaps), and the pulses per
+// revolution (a gap pattern repeating every N pulses).
+#define WIND_LIVE_TOPIC    "weatherstation/windlive"
+#define WIND_LIVE_MAX_GAPS 600
+
+static const char *wind_live_sample(char *buf, int len)
+{
+    static uint32_t prev_total, prev_rej, seq;
+    static int64_t prev_t;
+    static uint16_t gaps[WIND_LIVE_MAX_GAPS];
+    uint32_t lost, tps;
+    int n = pulses_gap_drain(gaps, WIND_LIVE_MAX_GAPS, &lost, &tps);
+    uint32_t total = pulses_wind_total(), rej = pulses_wind_rejected();
+    int64_t now = esp_timer_get_time();
+    bool first = prev_t == 0 || now - prev_t > 5000000;
+    int ms = first ? 0 : (int)((now - prev_t) / 1000);
+    unsigned dn = first ? 0 : (unsigned)(total - prev_total), dr = first ? 0 : (unsigned)(rej - prev_rej);
+    prev_total = total; prev_rej = rej; prev_t = now;
+    int h = snprintf(buf, len, "{\"seq\":%lu,\"ms\":%d,\"n\":%u,\"rej\":%u,\"lost\":%lu,\"tps\":%lu,\"g\":\"",
+                     (unsigned long)seq++, ms, dn, dr, (unsigned long)lost, (unsigned long)tps);
+    size_t olen = 0;
+    if (h > 0 && h < len - 3) {
+        mbedtls_base64_encode((unsigned char *)buf + h, len - h - 3, &olen, (const unsigned char *)gaps, n * 2);
+        snprintf(buf + h + olen, len - h - olen, "\"}");
+    }
+    return WIND_LIVE_TOPIC;
 }
 
 static const char *live_sample(char *buf, int len)
 {
+    if (settings_get()->wind_live && !settings_get()->mux_live) return wind_live_sample(buf, len);
     stay_awake(true);
     if (settings_get()->mux_live) {
         sensor_data_t d;
@@ -287,6 +322,7 @@ void station_run(void)
             cJSON_AddNumberToObject(dg, "lp_run_err", pd.lp_run_err);
             cJSON_AddNumberToObject(dg, "wind_pin", pd.wind_pin);
             cJSON_AddNumberToObject(dg, "anemo_pwr_pin", pd.anemo_pwr_pin);
+            cJSON_AddNumberToObject(dg, "wind_rejected", pd.wind_rejected);
             // Raw mux readings (0.7.7): LDR, UV1-3, LDR with pull-up / pull-down.
             cJSON_AddNumberToObject(dg, "ldr_mv", s.ldr_mv);
             cJSON *uvm = cJSON_AddArrayToObject(dg, "uv_mv");
@@ -334,6 +370,7 @@ void station_run(void)
         thread_net_fast_poll(true);           // the exchange, then back to the slow poll
         bool delivered = report_send(json, attached);
         sensors_mux_hold(false);   // any live session is over: never leave the box powered
+        pulses_gap_log(false);
         if (delivered && !log_sent) { log_sent = true; mqtt_report_set_extra(NULL, NULL); }
         carry = delivered ? (pulse_counts_t){ 0 } : pc;
         cJSON_free(json);

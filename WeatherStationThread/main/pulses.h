@@ -30,5 +30,13 @@ typedef struct {
     int lp_mode;                 // 0 not running, 1 started on the first try, 2 on the second
     int lp_load_err, lp_run_err; // esp_err_t of the last load / run
     int wind_pin, anemo_pwr_pin;
+    uint32_t wind_rejected;      // edges ignored by the 1 ms lockout, ever
 } pulse_diag_t;
 void pulses_diag(pulse_diag_t *d);
+// Wind live (0.7.9): start/stop logging every wind gap on the LP core.
+void pulses_gap_log(bool on);
+// Drain logged gaps (LP ticks) into out (up to max). *lost = gaps
+// overwritten or not drained. *ticks_per_s = LP timer rate.
+int pulses_gap_drain(uint16_t *out, int max, uint32_t *lost, uint32_t *ticks_per_s);
+uint32_t pulses_wind_total(void);
+uint32_t pulses_wind_rejected(void);

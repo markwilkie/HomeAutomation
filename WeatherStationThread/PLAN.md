@@ -1089,6 +1089,30 @@ delay turns out to matter.
   "mux_pu_mv","mux_pd_mv","lux","uv"}` to `weatherstation/mux` every second
   (20 ms settle per channel instead of 100). EN is released when the
   session ends and after every report regardless.
+- **Gusts look too high (Mark, 2026-12-07), diagnosing in 0.7.9:** over
+  the first day the 3-s gust ran 2.3-3.4x the report's mean (median per
+  wind band, measured from HA history), e.g. 2-min reports with mean 6.3-8.6
+  kn and gust 19-24 kn (diag: 4553-6189 pulses, max3s 341-422, peak 31-44
+  kn). Open exposed sites are usually ~1.4-2x (general figure, not
+  measured here). Mount (Mark): on a pole on the chimney, cups ~6 ft above
+  it, highest point for 200+ ft, so rooftop turbulence is unlikely. Same
+  scaling as the old station (20 pulses/rev, 1.75 m/s per rev/s: Makerfabs
+  demo comment; the wiki datasheet link is dead); the ratio doesn't depend
+  on it. Ruled out: slot length (LP timer tracks wall time within 0.4%,
+  from the last-boot drift), contact bounce (shortest gaps 4.6-6.7 ms).
+  Not ruled out: dropped pulses (low mean), spurious pulse bursts (bench:
+  raw edges ~1.4x counted on the 1M pull-up). Mean at 15:48 was about half
+  of KWALAKEF40's.
+  **0.7.9 adds "Wind live"** (HA switch on the Weather dashboard's Sensor
+  box test tab; same 15-min live session): the LP core logs every counted
+  gap (LP ticks, uint16, 384-entry ring = what fits in the 4 KB LP memory)
+  and the HP core sends them every second to `weatherstation/windlive` as
+  `{"seq","ms","n","rej","lost","tps","g"}` (`g` = base64 uint16 LE gaps,
+  `rej` = edges the 1 ms lockout ignored, `lost` = ring overruns). Every
+  report's `diag` also gets `wind_rejected` (lockout rejects, ever). From the
+  gaps: per-second counts, 3-s and one-revolution (20-gap) gusts, glitch
+  patterns (alternating short/long gaps), and the true pulses per
+  revolution (a gap pattern repeating every N pulses).
 - **Known:** the first report after a boot uses the old direction table:
   the calibration only arrives with the first settings message (RAM-only
   settings). Store it in NVS to fix.

@@ -256,6 +256,7 @@ bool mqtt_report_send(const char *json)
             .authentication.password = CONFIG_WS_MQTT_PASSWORD,
         },
         .session.keepalive = 60,
+        .buffer.size = 2048,                // wind live messages reach ~1.3 KB (0.7.9)
         .network = {
             .transport = t,                 // the client owns it from here (destroys it)
             .timeout_ms = 15000,            // several round trips over the mesh
@@ -302,7 +303,7 @@ bool mqtt_report_send(const char *json)
             if ((sb & BIT_SUBSCRIBED) && s_live_keep && s_live_sample && s_live_keep()) {
                 ESP_LOGI(TAG, "live mode: streaming to %s", s_live_topic);
                 xEventGroupClearBits(r->bits, BIT_CMD);
-                char buf[200];
+                static char buf[1800];   // wind live: up to 600 gaps in base64 plus a header
                 int n = 0;
                 while (s_live_keep()) {
                     const char *t = s_live_sample(buf, sizeof buf);

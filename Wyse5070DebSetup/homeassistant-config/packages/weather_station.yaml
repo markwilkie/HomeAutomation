@@ -282,6 +282,13 @@ mqtt:
   # Sensor-box test (firmware 0.7.8+): the station holds the UV/LDR box
   # powered and streams its raw mux readings every second to
   # weatherstation/mux while "Sensor box test" is on (PLAN.md M8).
+  - name: Wind live pulses per second
+    unique_id: weather_station_wind_live_pps
+    state_topic: weatherstation/windlive
+    value_template: "{{ (value_json.n * 1000 / value_json.ms) | round(0) if value_json.ms > 0 else 0 }}"
+    unit_of_measurement: "Hz"
+    icon: mdi:weather-windy-variant
+    device: *dev
   - name: Sensor box LDR
     unique_id: weather_station_mux_live_ldr
     state_topic: weatherstation/mux
@@ -643,6 +650,12 @@ input_boolean:
   weather_station_sensor_box_test:
     name: Weather station sensor box test
     icon: mdi:flash
+  # Firmware 0.7.9+: streams every wind pulse gap to weatherstation/windlive
+  # for analysis (gust checks, pulses per revolution). Same rules: starts at
+  # the next report, off after 15 min.
+  weather_station_wind_live:
+    name: Weather station wind live
+    icon: mdi:weather-windy-variant
 
 input_button:
   weather_station_vane_save_n:
@@ -702,6 +715,7 @@ automation:
     - input_boolean.weather_station_anemometer
     - input_boolean.weather_station_vane_calibration
     - input_boolean.weather_station_sensor_box_test
+    - input_boolean.weather_station_wind_live
     - input_number.weather_station_vane_cal_n
     - input_number.weather_station_vane_cal_ne
     - input_number.weather_station_vane_cal_e
@@ -726,6 +740,7 @@ automation:
           'anemometer': not is_state('input_boolean.weather_station_anemometer', 'off'),
           'vane_live': is_state('input_boolean.weather_station_vane_calibration', 'on'),
           'mux_live': is_state('input_boolean.weather_station_sensor_box_test', 'on'),
+          'wind_live': is_state('input_boolean.weather_station_wind_live', 'on'),
           'vane_cal': [states('input_number.weather_station_vane_cal_n') | float(0) | int, states('input_number.weather_station_vane_cal_ne') | float(0) | int, states('input_number.weather_station_vane_cal_e') | float(0) | int, states('input_number.weather_station_vane_cal_se') | float(0) | int, states('input_number.weather_station_vane_cal_s') | float(0) | int, states('input_number.weather_station_vane_cal_sw') | float(0) | int, states('input_number.weather_station_vane_cal_w') | float(0) | int, states('input_number.weather_station_vane_cal_nw') | float(0) | int],
           'ota': states('input_text.weather_station_ota_version') if states('input_text.weather_station_ota_version') not in ['unknown', 'unavailable'] else ''
         } | to_json }}
@@ -789,6 +804,19 @@ automation:
   - action: input_boolean.turn_off
     target:
       entity_id: input_boolean.weather_station_vane_calibration
+
+- id: weather_station_wind_live_timeout
+  alias: Weather station wind live timeout
+  description: Turns wind live off after 15 minutes so the station goes back to sleeping.
+  triggers:
+  - trigger: state
+    entity_id: input_boolean.weather_station_wind_live
+    to: "on"
+    for: "00:15:00"
+  actions:
+  - action: input_boolean.turn_off
+    target:
+      entity_id: input_boolean.weather_station_wind_live
 
 - id: weather_station_sensor_box_test_timeout
   alias: Weather station sensor box test timeout

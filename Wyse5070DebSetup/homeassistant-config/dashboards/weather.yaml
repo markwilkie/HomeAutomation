@@ -480,3 +480,17 @@ views:
         name: UV2
       - entity: sensor.roof_weather_station_sensor_box_uv3
         name: UV3
+  - type: grid
+    cards:
+    - type: heading
+      heading: Wind live
+      icon: mdi:weather-windy-variant
+    - type: markdown
+      content: |
+        Streams every anemometer pulse gap for analysis (gusts, pulses per revolution). Starts at the station's next report, stops by itself after 15 minutes.
+    - type: entities
+      entities:
+      - entity: input_boolean.weather_station_wind_live
+        name: Wind live
+      - entity: sensor.roof_weather_station_wind_live_pulses_per_second
+        name: Pulses per second
