@@ -1113,6 +1113,28 @@ delay turns out to matter.
   gaps: per-second counts, 3-s and one-revolution (20-gap) gusts, glitch
   patterns (alternating short/long gaps), and the true pulses per
   revolution (a gap pattern repeating every N pulses).
+  **First wind live capture (0.7.9, 2026-12-07 16:12-16:16, measured):**
+  12,774 gaps over 251 s, mean 8.4 kn. Counting is clean: no isolated
+  short gaps, 1 gap ~2x its neighbours (a dropped pulse) in 12k, 2 lockout
+  rejects. Gusts are real changes in rotation: max over 2 / 10 / 20 / 100
+  pulses = 31.1 / 30.0 / 29.7 / 28.0 kn (a noise spike would only show in
+  the shortest windows). 120-s windows: 3-s gust 2.2-2.6x mean, 5-s gust
+  2.1-2.4x, 1-rev gust 2.7-2.9x. **Gaps alternate long/short** (~1.5:1;
+  autocorrelation lag 1 = -0.80, lag 2 = +0.94): the signature of counting
+  both edges of an uneven square wave, i.e. 40 counts per revolution and
+  every speed 2x too high (inference). The old station counted edges and
+  halved them (ULP.cpp `/ 2`); this code asks for falling edges only
+  (LP_IO_INTR_NEGEDGE = 2, written straight to the pin's int_type), so if
+  so, it's the chip. One ring overrun (402 gaps lost at one sample).
+- **0.8.0 (2026-12-07, Mark: ASOS method, every gust shown, no filter):**
+  gust = highest 5-s average in the report period (LP core: 5 x 1-s slots,
+  `wind_max5s`); average = the last 2 minutes (LP core: 12 x 10-s bins
+  tagged with their bin number, read against the LP timer from the HP
+  core; whole-period average if unavailable). diag adds `gust3_kn`,
+  `mean_period_kn`, `mean2_ms`, `max5s_pulses`, and **`wind_pin_high`**:
+  counted pulses where the pin already read high again (~0 if only
+  falling edges count; ~half if both edges do). Gap ring cut to 256
+  (LP memory: 464 B left for the LP stack).
 - **Known:** the first report after a boot uses the old direction table:
   the calibration only arrives with the first settings message (RAM-only
   settings). Store it in NVS to fix.

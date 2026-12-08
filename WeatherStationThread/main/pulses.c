@@ -11,6 +11,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "ulp_lp_core.h"
+#include "ulp_lp_core_lp_timer_shared.h"
 #include "ulp_main.h"
 #include "board.h"
 #include "pulse_pins.h"
@@ -118,6 +119,27 @@ void pulses_take(pulse_counts_t *c)
     ulp_wind_shortest_ticks = 0;
     c->wind_max3s = ulp_wind_max3s;
     ulp_wind_max3s = 0;
+    c->wind_max5s = ulp_wind_max5s;
+    ulp_wind_max5s = 0;
+    // Last 2 minutes (ASOS average): bins cur-11 .. cur, the current one partial.
+    {
+        uint32_t tps = ulp_ticks_per_s ? ulp_ticks_per_s : 1;
+        uint64_t lp_now = ulp_lp_core_lp_timer_get_cycle_count();
+        uint64_t bin_ticks = (uint64_t)tps * 10;
+        uint32_t cur = (uint32_t)(lp_now / bin_ticks);
+        const volatile uint32_t *no = (const volatile uint32_t *)&ulp_bin_no;
+        const volatile uint16_t *cnt = (const volatile uint16_t *)&ulp_bin_cnt;
+        uint32_t sum = 0;
+        bool sane = true;
+        for (int i = 0; i < 12; i++) {
+            uint32_t b = no[i];
+            if (b > cur) sane = false;               // LP and HP clocks disagree: don't use it
+            else if (cur - b < 12) sum += cnt[i];
+        }
+        uint32_t ms = 110000 + (uint32_t)((lp_now - (uint64_t)cur * bin_ticks) * 1000 / tps);
+        c->wind2_pulses = sum;
+        c->wind2_ms = sane ? ms : 0;
+    }
     c->wind_pulses = w - s_wind_prev;
     c->rain_tips = r - s_rain_prev;
     s_wind_prev = w;
@@ -142,6 +164,7 @@ void pulses_set_anemometer(bool on)
         s_wind_prev = ulp_wind_count;
         ulp_wind_shortest_ticks = 0;
         ulp_wind_max3s = 0;
+        ulp_wind_max5s = 0;
         s_taken_at = esp_timer_get_time();
         s_wind_valid = true;
     } else {
@@ -164,6 +187,7 @@ void pulses_diag(pulse_diag_t *d)
     d->wind_pin = rtc_gpio_get_level(PIN_WIND_PULSE);
     d->anemo_pwr_pin = gpio_get_level(PIN_ANEMO_PWR);
     d->wind_rejected = ulp_wind_rejected;
+    d->wind_pin_high = ulp_wind_pin_high;
 }
 
 static uint32_t s_gap_tail;
@@ -181,7 +205,7 @@ int pulses_gap_drain(uint16_t *out, int max, uint32_t *lost, uint32_t *ticks_per
     // The LP core writes an entry before bumping gap_head, so everything
     // below head is complete; entries more than a ring behind were overwritten.
     const volatile uint16_t *ring = (const volatile uint16_t *)&ulp_gap_log;
-    const uint32_t N = 384;               // GAP_LOG_N in ulp/main.c
+    const uint32_t N = 256;               // GAP_LOG_N in ulp/main.c
     uint32_t head = ulp_gap_head;
     *lost = 0;
     if (head - s_gap_tail > N) { *lost = head - s_gap_tail - N; s_gap_tail = head - N; }

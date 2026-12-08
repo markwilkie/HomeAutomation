@@ -39,12 +39,11 @@ static const char *TAG = "station";
 // "1.75 m/s per revolution, 3.9mph, or 20 pulses"). 1.75 m/s = 3.4017 kn.
 #define PULSES_PER_REV   20.0f
 #define KN_PER_REV_S     3.4017f
-// Gust: the WMO/NWS definition, the highest 3-second average speed in the
-// report period (Mark, 2026-12-07), from the LP core's most pulses in any 3
-// consecutive 1-s slots. Replaced the old station's peak from the single
-// shortest pulse gap (~50 ms at 3 kn, reads higher than a standard gust),
-// which is still sent as diag.peak_kn for comparison.
-#define GUST_WINDOW_S    3.0f
+// Gust: the highest 5-second average in the report period (ASOS: 5-s
+// averages of 1-s counts; Mark 2026-12-07, every gust shown, no ASOS
+// reporting filter). 0.7.6-0.7.9 used the 3-s WMO gust, still sent as
+// diag.gust3_kn; the old station's single-gap peak is diag.peak_kn.
+#define GUST_WINDOW_S    5.0f   // ASOS 5-s gust (0.8.0); the 3-s one stays in diag
 // Rain: one count per tip (2 s lockout), 0.0204 in per tip (PLAN.md M3).
 #define RAIN_IN_PER_TIP  0.0204f
 
@@ -271,12 +270,20 @@ void station_run(void)
         if (carry.wind_shortest_us && (!pc.wind_shortest_us || carry.wind_shortest_us < pc.wind_shortest_us))
             pc.wind_shortest_us = carry.wind_shortest_us;
         if (carry.wind_max3s > pc.wind_max3s) pc.wind_max3s = carry.wind_max3s;
+        if (carry.wind_max5s > pc.wind_max5s) pc.wind_max5s = carry.wind_max5s;
         if (carry.elapsed_ms && !carry.wind_valid) pc.wind_valid = false;
         charge_update(s.bme_ok, s.temp_c);
 
         float secs = pc.elapsed_ms / 1000.0f;
-        float wind = secs > 0 ? pc.wind_pulses / PULSES_PER_REV / secs * KN_PER_REV_S : 0;
-        float gust = pc.wind_max3s / GUST_WINDOW_S / PULSES_PER_REV * KN_PER_REV_S;
+        // Average: the last 2 minutes (ASOS, Mark 2026-12-07), from the LP
+        // core's 10-s bins; the whole-period average if that isn't available
+        // (shortly after boot or after the anemometer came on, or the clocks
+        // disagree). By day the report period is 2 minutes anyway.
+        float wind_period = secs > 0 ? pc.wind_pulses / PULSES_PER_REV / secs * KN_PER_REV_S : 0;
+        bool have2 = pc.wind2_ms > 0 && pc.elapsed_ms + 1000 >= pc.wind2_ms;
+        float wind = have2 ? pc.wind2_pulses / PULSES_PER_REV / (pc.wind2_ms / 1000.0f) * KN_PER_REV_S : wind_period;
+        float gust = pc.wind_max5s / GUST_WINDOW_S / PULSES_PER_REV * KN_PER_REV_S;
+        float gust3 = pc.wind_max3s / 3.0f / PULSES_PER_REV * KN_PER_REV_S;
         float peak = pc.wind_shortest_us ? (1e6f / pc.wind_shortest_us) / PULSES_PER_REV * KN_PER_REV_S : 0;
 
         // Low-battery mode (Decision 10): stretch the interval below the
@@ -312,6 +319,10 @@ void station_run(void)
             cJSON *dg = cJSON_AddObjectToObject(j, "diag");
             cJSON_AddNumberToObject(dg, "wind_pulses", pc.wind_pulses);
             cJSON_AddNumberToObject(dg, "max3s_pulses", pc.wind_max3s);
+            cJSON_AddNumberToObject(dg, "max5s_pulses", pc.wind_max5s);
+            cJSON_AddNumberToObject(dg, "gust3_kn", r2(gust3));
+            cJSON_AddNumberToObject(dg, "mean_period_kn", r2(wind_period));
+            cJSON_AddNumberToObject(dg, "mean2_ms", have2 ? pc.wind2_ms : 0);
             cJSON_AddNumberToObject(dg, "peak_kn", r2(peak));
             cJSON_AddNumberToObject(dg, "wind_total", pd.wind_total);
             cJSON_AddNumberToObject(dg, "rain_total", pd.rain_total);
@@ -323,6 +334,7 @@ void station_run(void)
             cJSON_AddNumberToObject(dg, "wind_pin", pd.wind_pin);
             cJSON_AddNumberToObject(dg, "anemo_pwr_pin", pd.anemo_pwr_pin);
             cJSON_AddNumberToObject(dg, "wind_rejected", pd.wind_rejected);
+            cJSON_AddNumberToObject(dg, "wind_pin_high", pd.wind_pin_high);
             // Raw mux readings (0.7.7): LDR, UV1-3, LDR with pull-up / pull-down.
             cJSON_AddNumberToObject(dg, "ldr_mv", s.ldr_mv);
             cJSON *uvm = cJSON_AddArrayToObject(dg, "uv_mv");

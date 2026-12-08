@@ -29,25 +29,34 @@ volatile uint32_t wind_count;            // counted wind pulses, ever
 volatile uint32_t rain_count;            // counted rain tips, ever
 volatile uint32_t wind_shortest_ticks;   // shortest gap between counted wind pulses since the HP core cleared it (0 = none)
 volatile uint32_t wind_max3s;            // most wind pulses in any 3 consecutive 1-s slots since the HP core cleared it (WMO-style 3-s gust)
+volatile uint32_t wind_max5s;            // most wind pulses in any 5 consecutive 1-s slots since the HP core cleared it (ASOS-style 5-s gust, 0.8.0)
+// 2-minute average (ASOS, 0.8.0): pulses per 10-s bin, the last 12 bins,
+// each tagged with its absolute bin number so the HP core can tell current
+// bins from stale ones (bins only change when a pulse lands).
+#define BIN_N 12
+volatile uint32_t bin_no[BIN_N];
+volatile uint16_t bin_cnt[BIN_N];
 volatile uint32_t ticks_per_s;           // LP timer ticks per second, for the HP core's conversion
 volatile uint32_t running;               // set once the counters are live
+volatile uint32_t wind_pin_high;         // counted wind pulses where the pin already read high again (0.8.0: is it counting rising edges too?)
 volatile uint32_t wind_rejected;         // wind edges ignored by the lockout, ever (0.7.9 diagnostics)
 // Gap log (HA "Wind live", 0.7.9): while gap_log_on, every counted wind gap
 // (LP timer ticks, capped at 0xFFFF) goes into a ring the HP core drains
 // every second, so single pulses, revolutions and glitches can be analysed.
-#define GAP_LOG_N 384                    // 768 B: what fits in the 4 KB LP memory; drained every second, so up to ~384 Hz (~65 kn)
+#define GAP_LOG_N 256                    // 512 B, leaving ~490 B of LP stack; drained every second, so up to ~256 Hz (~43 kn)
 volatile uint32_t gap_log_on;
 volatile uint32_t gap_head;              // total gaps written (index = gap_head % GAP_LOG_N)
 volatile uint16_t gap_log[GAP_LOG_N];
 
 static uint64_t wind_lockout, rain_lockout;
 static uint64_t wind_last, rain_last;    // LP timer value at the last counted edge (0 = none yet)
-// 3-second gust (2026-12-07, Mark: use the standard 3-s gust): pulses per
-// 1-s slot (slot = LP timer / ticks_per_s), last three slots kept. Updated
-// at each pulse; with no pulses the window sum can't grow, so no timer
-// wake-ups are needed.
+// Gusts: pulses per 1-s slot (slot = LP timer / ticks_per_s), last five
+// slots kept; the 3-s (0.7.6) and 5-s (0.8.0, ASOS: Mark 2026-12-07) sums
+// are checked at each pulse. With no pulses a window sum can't grow, so no
+// timer wake-ups are needed.
+#define SLOTS 5
 static uint64_t slot_cur;
-static uint32_t slot_n[3];               // [0] = current slot, [1] = previous, [2] = the one before
+static uint32_t slot_n[SLOTS];           // [0] = current slot, [1] = previous, ...
 
 void LP_CORE_ISR_ATTR ulp_lp_core_lp_io_intr_handler(void)
 {
@@ -65,17 +74,23 @@ void LP_CORE_ISR_ATTR ulp_lp_core_lp_io_intr_handler(void)
             }
             wind_count++;
             wind_last = now;
+            if (ulp_lp_core_gpio_get_level(WS_WIND_PIN)) wind_pin_high++;
             uint64_t slot = now / ticks_per_s;
             if (slot != slot_cur) {
                 uint64_t d = slot - slot_cur;
-                if (d >= 3) { slot_n[2] = slot_n[1] = slot_n[0] = 0; }
-                else if (d == 2) { slot_n[2] = slot_n[0]; slot_n[1] = slot_n[0] = 0; }
-                else { slot_n[2] = slot_n[1]; slot_n[1] = slot_n[0]; slot_n[0] = 0; }
+                if (d > SLOTS) d = SLOTS;
+                for (int i = SLOTS - 1; i >= 0; i--) slot_n[i] = i >= (int)d ? slot_n[i - d] : 0;
                 slot_cur = slot;
             }
             slot_n[0]++;
-            uint32_t sum = slot_n[0] + slot_n[1] + slot_n[2];
-            if (sum > wind_max3s) wind_max3s = sum;
+            uint32_t sum3 = slot_n[0] + slot_n[1] + slot_n[2];
+            uint32_t sum5 = sum3 + slot_n[3] + slot_n[4];
+            if (sum3 > wind_max3s) wind_max3s = sum3;
+            if (sum5 > wind_max5s) wind_max5s = sum5;
+            uint32_t bn = (uint32_t)(now / ((uint64_t)ticks_per_s * 10));
+            int bi = bn % BIN_N;
+            if (bin_no[bi] != bn) { bin_no[bi] = bn; bin_cnt[bi] = 0; }
+            bin_cnt[bi]++;
         } else {
             wind_rejected++;
         }
