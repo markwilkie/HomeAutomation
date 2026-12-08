@@ -3,8 +3,11 @@
 # The old SmartThings station (sensor.roof_weather_device_*) came off the roof
 # 2026-11-27; Home's weather tiles use this station since 2026-12-07.
 #
-# Layout: Now, Wind and Rain on top; 24 h graphs full width; then 7 day and
-# 30 day statistics; Station health last.
+# Tabs (2026-12-07, Mark): Weather (readings and graphs only), Automations,
+# Settings (station settings and automation thresholds), Station (health and
+# diagnostics), Tools (roof calibration and test modes).
+# Graphs read HA's long-term statistics (5-minute / hourly) rather than raw
+# history: far less data to load. Rain stays on raw history (on/off events).
 views:
 - title: Weather
   path: weather
@@ -34,10 +37,8 @@ views:
       name: Pressure
     - type: tile
       entity: sensor.weather_station_pressure_trend
-      name: Pressure trend
-    - type: tile
-      entity: sensor.weather_station_pressure_change_3_h
-      name: Pressure change (3 h)
+      name: Pressure (3 h)
+      state_content: [state, change_hpa_3h]
     - type: tile
       entity: sensor.weather_station_uv_index
       name: UV index
@@ -54,31 +55,16 @@ views:
       icon: mdi:weather-windy
     - type: tile
       entity: sensor.weather_station_wind_speed
-      name: Speed
+      name: Speed (2 min)
     - type: tile
       entity: sensor.weather_station_gust_10_min
       name: Gust (10 min)
     - type: tile
       entity: sensor.weather_station_wind_from
       name: From
-    - type: tile
-      entity: sensor.weather_station_wind_direction
-      name: Direction
-    - type: gauge
-      entity: sensor.weather_station_wind_speed
-      name: Wind (kn)
-      min: 0
-      max: 40
-      needle: true
+      state_content: [state, degrees]
       grid_options:
-        columns: full
-      segments:
-      - from: 0
-        color: '#43a047'
-      - from: 15
-        color: '#ffa600'
-      - from: 25
-        color: '#db4437'
+        columns: 12
   - type: grid
     cards:
     - type: heading
@@ -113,8 +99,11 @@ views:
     - type: heading
       heading: Last 24 hours
       icon: mdi:chart-line
-    - type: history-graph
-      hours_to_show: 24
+    - type: statistics-graph
+      title: Temperature
+      period: 5minute
+      days_to_show: 1
+      stat_types: [mean]
       grid_options:
         columns: 12
       entities:
@@ -122,32 +111,60 @@ views:
         name: Temperature
       - entity: sensor.weather_station_dew_point
         name: Dew point
-    - type: history-graph
-      hours_to_show: 24
+    - type: statistics-graph
+      title: Wind
+      period: 5minute
+      days_to_show: 1
+      stat_types: [mean, max]
       grid_options:
         columns: 12
       entities:
       - entity: sensor.weather_station_wind_speed
         name: Wind
-      - entity: sensor.weather_station_gust_10_min
-        name: Gust (10 min)
       - entity: sensor.weather_station_wind_gust
-        name: Gust (report)
-    - type: history-graph
-      hours_to_show: 24
+        name: Gust
+    - type: statistics-graph
+      title: Humidity
+      period: 5minute
+      days_to_show: 1
+      stat_types: [mean]
       grid_options:
-        columns: 12
+        columns: 6
       entities:
       - entity: sensor.weather_station_humidity
         name: Humidity
-    - type: history-graph
-      hours_to_show: 24
+    - type: statistics-graph
+      title: Pressure
+      period: 5minute
+      days_to_show: 1
+      stat_types: [mean]
       grid_options:
-        columns: 12
+        columns: 6
       entities:
       - entity: sensor.weather_station_pressure
         name: Pressure
+    - type: statistics-graph
+      title: UV
+      period: 5minute
+      days_to_show: 1
+      stat_types: [max]
+      grid_options:
+        columns: 6
+      entities:
+      - entity: sensor.weather_station_uv_index
+        name: UV
+    - type: statistics-graph
+      title: Light
+      period: 5minute
+      days_to_show: 1
+      stat_types: [mean]
+      grid_options:
+        columns: 6
+      entities:
+      - entity: sensor.weather_station_illuminance
+        name: Light
     - type: history-graph
+      title: Rain
       hours_to_show: 24
       grid_options:
         columns: 12
@@ -156,15 +173,6 @@ views:
         name: Rain rate
       - entity: binary_sensor.weather_station_raining
         name: Rain sensor
-    - type: history-graph
-      hours_to_show: 24
-      grid_options:
-        columns: 12
-      entities:
-      - entity: sensor.weather_station_uv_index
-        name: UV
-      - entity: sensor.weather_station_illuminance
-        name: Light
   - type: grid
     column_span: 3
     cards:
@@ -203,73 +211,95 @@ views:
         name: Wind
       - entity: sensor.weather_station_wind_gust
         name: Gust
+
+# Weather automations (packages/weather_automations.yaml): what each wants
+# right now and why. Thresholds are on the Settings tab.
+- title: Automations
+  path: automations
+  icon: mdi:robot-outline
+  type: sections
+  max_columns: 3
+  sections:
   - type: grid
-    column_span: 3
     cards:
     - type: heading
-      heading: Station
-      icon: mdi:access-point-network
+      heading: Awning
+      icon: mdi:awning-outline
     - type: tile
-      entity: binary_sensor.weather_station_online
-      name: Online
+      entity: switch.hidden_awning_state_on_down
+      name: Awning out
     - type: tile
-      entity: sensor.weather_station_last_report
-      name: Last report
+      entity: sensor.weather_station_max_gust_12_h
+      name: Max gust 12 h
     - type: tile
-      entity: sensor.weather_station_battery_voltage
-      name: Battery
-    - type: tile
-      entity: binary_sensor.weather_station_charging_enabled
-      name: Battery cold cutoff
-    - type: tile
-      entity: binary_sensor.weather_station_low_battery_mode
-      name: Low battery mode
-    - type: tile
-      entity: sensor.weather_station_thread_parent_rssi
-      name: Thread signal
-    - type: history-graph
-      hours_to_show: 168
+      entity: binary_sensor.awning_lower_wanted
+      name: Lower wanted
       grid_options:
         columns: 12
-      entities:
-      - entity: sensor.weather_station_battery_voltage
-        name: Battery
-      - entity: binary_sensor.weather_station_charging_enabled
-        name: Battery cold cutoff
-    - type: entities
+    - type: tile
+      entity: binary_sensor.awning_retract_wanted
+      name: Retract wanted
+      state_content: [state, reason]
       grid_options:
         columns: 12
-      entities:
-      - entity: sensor.weather_station_firmware
-        name: Firmware
-      - entity: sensor.weather_station_last_reset
-        name: Last reset
-      - entity: sensor.weather_station_last_boot
-        name: Last boot
-      - entity: sensor.weather_station_report_interval
-        name: Report interval
-      - entity: sensor.weather_station_thread_rloc16
-        name: Thread RLOC16
-      - entity: sensor.weather_station_wind_vane
-        name: Wind vane raw (for roof calibration)
-      - entity: sensor.weather_station_uv_sensor_1
-        name: UV sensor 1
-      - entity: sensor.weather_station_uv_sensor_2
-        name: UV sensor 2
-      - entity: sensor.weather_station_uv_sensor_3
-        name: UV sensor 3
-      - entity: sensor.weather_station_rain_this_report
-        name: Rain in last report
   - type: grid
-    column_span: 3
+    cards:
+    - type: heading
+      heading: Side shades
+      icon: mdi:blinds
+    - type: tile
+      entity: cover.deck_mqtt_side_shades
+      name: Side shades
+      grid_options:
+        columns: 12
+    - type: tile
+      entity: binary_sensor.side_shades_lower_wanted
+      name: Lower wanted
+      grid_options:
+        columns: 12
+    - type: tile
+      entity: binary_sensor.side_shades_raise_wanted
+      name: Raise wanted
+      state_content: [state, reason]
+      grid_options:
+        columns: 12
+  - type: grid
+    cards:
+    - type: heading
+      heading: End shades
+      icon: mdi:blinds
+    - type: tile
+      entity: cover.deck_mqtt_end_shades
+      name: End shades
+      grid_options:
+        columns: 12
+    - type: tile
+      entity: binary_sensor.end_shades_lower_wanted
+      name: Lower wanted
+      grid_options:
+        columns: 12
+    - type: tile
+      entity: binary_sensor.end_shades_raise_wanted
+      name: Raise wanted
+      state_content: [state, reason]
+      grid_options:
+        columns: 12
+
+- title: Settings
+  path: settings
+  icon: mdi:tune-variant
+  type: sections
+  max_columns: 3
+  sections:
+  - type: grid
     cards:
     - type: heading
       heading: Station settings
-      icon: mdi:tune-variant
+      icon: mdi:access-point-network
     - type: entities
       title: Set here (sent at the station's next report)
       grid_options:
-        columns: 6
+        columns: full
       entities:
       - entity: input_number.weather_station_day_interval
         name: Day interval
@@ -289,10 +319,15 @@ views:
         name: Anemometer power
       - entity: input_text.weather_station_ota_version
         name: Install firmware version
+  - type: grid
+    cards:
+    - type: heading
+      heading: Applied by the station
+      icon: mdi:check-network-outline
     - type: entities
-      title: Applied by the station (from its last report)
+      title: From its last report
       grid_options:
-        columns: 6
+        columns: full
       entities:
       - entity: binary_sensor.weather_station_night_schedule
         name: Night schedule now
@@ -310,54 +345,13 @@ views:
         name: Firmware requested
       - entity: sensor.weather_station_firmware
         name: Firmware running
-
-# Vane calibration on the roof, from a phone (firmware 0.7.0+). Turn the mode
-# on, wait for the live reading to start updating (up to one report interval),
-# point the vane's tip at each compass point and press its Save button.
-  # Weather automations (packages/weather_automations.yaml): what each wants
-  # right now, and the thresholds (converted from the SmartThings routines;
-  # tune here).
   - type: grid
-    column_span: 3
     cards:
     - type: heading
-      heading: Automations
+      heading: Automation thresholds
       icon: mdi:robot-outline
-    - type: tile
-      entity: switch.hidden_awning_state_on_down
-      name: Awning out
-    - type: tile
-      entity: binary_sensor.awning_lower_wanted
-      name: Awning lower wanted
-    - type: tile
-      entity: binary_sensor.awning_retract_wanted
-      name: Awning retract wanted
-      state_content: [state, reason]
-    - type: tile
-      entity: sensor.weather_station_max_gust_12_h
-      name: Max gust 12 h
-    - type: tile
-      entity: cover.deck_mqtt_side_shades
-      name: Side shades
-    - type: tile
-      entity: binary_sensor.side_shades_lower_wanted
-      name: Side lower wanted
-    - type: tile
-      entity: binary_sensor.side_shades_raise_wanted
-      name: Side raise wanted
-      state_content: [state, reason]
-    - type: tile
-      entity: cover.deck_mqtt_end_shades
-      name: End shades
-    - type: tile
-      entity: binary_sensor.end_shades_lower_wanted
-      name: End lower wanted
-    - type: tile
-      entity: binary_sensor.end_shades_raise_wanted
-      name: End raise wanted
-      state_content: [state, reason]
     - type: entities
-      title: Thresholds
+      title: Awning
       grid_options:
         columns: full
       entities:
@@ -366,20 +360,123 @@ views:
       - input_number.weather_awning_lower_uv
       - input_number.weather_awning_retract_uv
       - input_number.weather_awning_lower_temp
+    - type: entities
+      title: Shades
+      grid_options:
+        columns: full
+      entities:
       - input_number.weather_shades_lower_max_gust
       - input_number.weather_shades_raise_gust
       - input_number.weather_side_shades_lower_uv
       - input_number.weather_side_shades_raise_uv
       - input_number.weather_end_shades_lower_uv
       - input_number.weather_end_shades_raise_uv
+    - type: entities
+      title: Alerts and vane
+      grid_options:
+        columns: full
+      entities:
       - input_number.weather_high_wind_alert_gust
       - input_number.weather_storm_alert_pressure
       - input_number.weather_station_vane_offset
-- title: Vane calibration
-  path: vane-calibration
-  icon: mdi:compass-rose
+
+- title: Station
+  path: station
+  icon: mdi:access-point-network
   type: sections
-  max_columns: 1
+  max_columns: 3
+  sections:
+  - type: grid
+    cards:
+    - type: heading
+      heading: Health
+      icon: mdi:heart-pulse
+    - type: tile
+      entity: binary_sensor.weather_station_online
+      name: Online
+    - type: tile
+      entity: sensor.weather_station_last_report
+      name: Last report
+    - type: tile
+      entity: sensor.weather_station_battery_voltage
+      name: Battery
+    - type: tile
+      entity: binary_sensor.weather_station_charging_enabled
+      name: Battery cold cutoff
+    - type: tile
+      entity: binary_sensor.weather_station_low_battery_mode
+      name: Low battery mode
+    - type: tile
+      entity: sensor.weather_station_thread_parent_rssi
+      name: Thread signal
+  - type: grid
+    column_span: 2
+    cards:
+    - type: heading
+      heading: Last 7 days
+      icon: mdi:calendar-week
+    - type: statistics-graph
+      title: Battery (hourly min / mean / max)
+      period: hour
+      days_to_show: 7
+      stat_types: [min, mean, max]
+      grid_options:
+        columns: full
+      entities:
+      - entity: sensor.weather_station_battery_voltage
+        name: Battery
+    - type: history-graph
+      title: Battery cold cutoff
+      hours_to_show: 168
+      grid_options:
+        columns: full
+      entities:
+      - entity: binary_sensor.weather_station_charging_enabled
+        name: Cold cutoff
+  - type: grid
+    column_span: 3
+    cards:
+    - type: heading
+      heading: Diagnostics
+      icon: mdi:stethoscope
+    - type: entities
+      grid_options:
+        columns: 6
+      entities:
+      - entity: sensor.weather_station_last_reset
+        name: Last reset
+      - entity: sensor.weather_station_last_boot
+        name: Last boot
+      - entity: sensor.weather_station_thread_rloc16
+        name: Thread RLOC16
+      - entity: sensor.weather_station_wind_gust
+        name: Gust (this report)
+      - entity: sensor.weather_station_wind_direction
+        name: Wind direction (degrees)
+      - entity: sensor.weather_station_wind_vane
+        name: Wind vane raw
+    - type: entities
+      grid_options:
+        columns: 6
+      entities:
+      - entity: sensor.weather_station_uv_sensor_1
+        name: UV sensor 1
+      - entity: sensor.weather_station_uv_sensor_2
+        name: UV sensor 2
+      - entity: sensor.weather_station_uv_sensor_3
+        name: UV sensor 3
+      - entity: sensor.weather_station_rain_this_report
+        name: Rain in last report
+      - entity: sensor.weather_station_pressure_change_3_h
+        name: Pressure change (3 h, inHg)
+
+# Roof calibration and test modes. Each starts at the station's next report
+# and stops by itself after 15 minutes (one at a time).
+- title: Tools
+  path: tools
+  icon: mdi:wrench-outline
+  type: sections
+  max_columns: 3
   sections:
   - type: grid
     cards:
@@ -388,7 +485,7 @@ views:
       icon: mdi:compass-rose
     - type: markdown
       content: |
-        1. Turn **calibration mode** on. The live reading starts at the station's next report (up to one report interval), then updates every second. It stops by itself after 15 minutes.
+        1. Turn **calibration mode** on. The live reading starts at the station's next report (up to one report interval), then updates every second.
         2. Using the phone's compass, point the vane's tip at **N**, let the live reading settle, press **Save N**. Then NE, E, SE, S, SW, W, NW.
         3. With all eight saved, the live direction says "(calibrated)" and should follow the vane. Turn calibration mode off.
     - type: entities
@@ -450,12 +547,6 @@ views:
         action_name: Save
       - entity: input_number.weather_station_vane_cal_nw
         name: "NW saved"
-- title: Sensor box test
-  path: sensor-box-test
-  icon: mdi:flash
-  type: sections
-  max_columns: 1
-  sections:
   - type: grid
     cards:
     - type: heading
@@ -463,11 +554,11 @@ views:
       icon: mdi:flash
     - type: markdown
       content: |
-        For metering the UV/light sensor box. Turn the **test** on: at the station's next report (up to 2 min) it switches the box on and keeps it on, and the readings below update every second. It stops by itself after 15 minutes.
+        For checking the UV/light sensor box. With the **test** on, the station keeps the box powered and the readings below update every second.
 
-        - **GPIO21 / Black wire at the box:** ~0 V while the test runs (box enabled).
-        - **Switched supply on the box's board** (after the 2N2907): ~3.3 V.
-        - **Working box:** LDR ~1500-3000 mV in daylight; pull-up test close to the LDR value. **No supply:** LDR ~0, pull-up test ~770 mV. **Blue wire open:** pull-up test ~3300 mV.
+        - **Working light sensor:** LDR ~1500-3000 mV in daylight; pull-up test close to the LDR value.
+        - **LDR open** (seen 2026-12-07): LDR ~0, pull-up test ~770 mV.
+        - **Blue wire open:** pull-up test ~3300 mV.
     - type: entities
       entities:
       - entity: input_boolean.weather_station_sensor_box_test
@@ -489,7 +580,7 @@ views:
       icon: mdi:weather-windy-variant
     - type: markdown
       content: |
-        Streams every anemometer pulse gap for analysis (gusts, pulses per revolution). Starts at the station's next report, stops by itself after 15 minutes.
+        Streams every anemometer pulse gap to `weatherstation/windlive` for analysis (gusts, pulses per revolution).
     - type: entities
       entities:
       - entity: input_boolean.weather_station_wind_live

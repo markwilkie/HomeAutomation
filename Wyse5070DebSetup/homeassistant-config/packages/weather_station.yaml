@@ -104,6 +104,10 @@ mqtt:
     value_template: >-
       {% set d = (value_json.wind_direction | int + states('input_number.weather_station_vane_offset') | float(0) | int) % 360 %}
       {{ ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'][((d + 11.25) % 360 / 22.5) | int] }}
+    # Degrees as an attribute, so one dashboard tile shows "SSE · 155°".
+    json_attributes_topic: weatherstation/state
+    json_attributes_template: >-
+      {{ {'degrees': (value_json.wind_direction | int + states('input_number.weather_station_vane_offset') | float(0) | int) % 360} | to_json }}
     icon: mdi:compass-outline
     device: *dev
   - name: Rain this report
