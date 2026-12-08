@@ -75,7 +75,7 @@ views:
       name: Today
     - type: tile
       entity: sensor.weather_station_rain_rate
-      name: Rate
+      name: Rate (last 60 min)
     - type: tile
       entity: sensor.weather_station_rain_this_month
       name: This month
@@ -205,7 +205,7 @@ views:
         columns: 6
       entities:
       - entity: sensor.weather_station_rain_rate
-        name: Rain rate
+        name: Rain rate (last 60 min)
       - entity: binary_sensor.weather_station_raining
         name: Rain sensor
 

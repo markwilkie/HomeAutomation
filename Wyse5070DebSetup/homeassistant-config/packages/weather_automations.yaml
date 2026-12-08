@@ -218,7 +218,7 @@ template:
       {% set m = states('sensor.weather_station_max_gust_12_h') %}
       {{ is_state('binary_sensor.weather_station_online', 'on')
          and is_state('binary_sensor.weather_station_raining', 'off')
-         and states('sensor.weather_station_rain_rate') | float(1) == 0
+         and states('sensor.weather_station_rain_this_report') | float(1) == 0
          and g | is_number and m | is_number
          and m | float <= states('input_number.weather_awning_lower_max_gust') | float(0)
          and states('sensor.weather_station_uv_index') | float(0) >= states('input_number.weather_awning_lower_uv') | float(99)

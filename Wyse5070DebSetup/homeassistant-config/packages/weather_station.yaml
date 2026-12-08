@@ -385,7 +385,14 @@ template:
       {{ (total if this.attributes.get('last_report') == key else total + (p.rain | float(0))) | round(4) }}
     attributes:
       last_report: "{{ trigger.payload_json.firmware_version ~ '/' ~ trigger.payload_json.uptime }}"
-  - name: Weather station rain rate
+  # Rain rate = rain in the last 60 minutes (Mark, 2026-12-08), like the
+  # airports' "precipitation last hour". The old per-report rate (rain x 3600 /
+  # 120 s) could only read 0 or multiples of 0.61 in/h (one 0.0204 in tip in a
+  # 2-min report), far above the real rate in light rain. `recent` keeps
+  # [report time, rain] for reports with rain in the last hour; the state sums
+  # them. Both templates see the previous `recent` (this), so they repeat the
+  # same filter; the retained-replay skip matches the rain total's.
+  - name: Weather station rain rate (last 60 min)
     unique_id: weather_station_rain_rate
     device_class: precipitation_intensity
     state_class: measurement
@@ -393,8 +400,20 @@ template:
     icon: mdi:weather-rainy
     state: >-
       {% set p = trigger.payload_json %}
-      {% set secs = p.interval | float(0) %}
-      {{ ((p.rain | float(0)) * 3600 / secs) | round(2) if secs > 0 else 0 }}
+      {% set t = as_timestamp(now()) | round(0) %}
+      {% set ns = namespace(s=0) %}
+      {% for e in this.attributes.get('recent', []) if e[0] > t - 3600 %}{% set ns.s = ns.s + e[1] %}{% endfor %}
+      {% if this.attributes.get('last_report') != p.firmware_version ~ '/' ~ p.uptime %}{% set ns.s = ns.s + p.rain | float(0) %}{% endif %}
+      {{ ns.s | round(2) }}
+    attributes:
+      recent: >-
+        {% set p = trigger.payload_json %}
+        {% set t = as_timestamp(now()) | round(0) %}
+        {% set ns = namespace(out=[]) %}
+        {% for e in this.attributes.get('recent', []) if e[0] > t - 3600 %}{% set ns.out = ns.out + [e] %}{% endfor %}
+        {% if this.attributes.get('last_report') != p.firmware_version ~ '/' ~ p.uptime and p.rain | float(0) > 0 %}{% set ns.out = ns.out + [[t, p.rain | float(0)]] %}{% endif %}
+        {{ ns.out }}
+      last_report: "{{ trigger.payload_json.firmware_version ~ '/' ~ trigger.payload_json.uptime }}"
   - name: Weather station last report
     unique_id: weather_station_last_report
     device_class: timestamp
