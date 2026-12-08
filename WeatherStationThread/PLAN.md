@@ -1153,6 +1153,10 @@ delay turns out to matter.
   on: the bench's "two reed closures per tip, 50-100 ms apart" may have
   been the close and open edges of one closure; the per-tip value still
   needs checking in real rain (M8).
+  **Confirmed (0.8.1 installed 16:56):** skipped rising edges match the
+  counted pulses (3010 vs 2996 in one report; 6291 vs 6294 in total), LP
+  counter running; first full reports: mean 4.0 / 4.8 kn, 5-s gust 12.6 /
+  11.6 kn, 3-s 14.1 / 11.5, peak 19.1 / 15.8.
 - **Known:** the first report after a boot uses the old direction table:
   the calibration only arrives with the first settings message (RAM-only
   settings). Store it in NVS to fix.
