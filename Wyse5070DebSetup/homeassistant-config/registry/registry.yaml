@@ -428,6 +428,10 @@ entities:
     hidden: true
   sensor.spa_orp:
     area: under_deck
+  sensor.spa_water_temperature_5_min:
+    area: under_deck
+    name: Spa water temperature (5 min average)
+    hidden: true
   sensor.spa_orp_all:
     area: under_deck
     name: Spa ORP (all readings)
@@ -437,6 +441,9 @@ entities:
     hidden: true
   sensor.spa_ph:
     area: under_deck
+  sensor.spa_ph_5_min:
+    area: under_deck
+    name: Spa pH (5 min average)
   sensor.spa_ph_all:
     area: under_deck
     name: Spa pH (all readings)

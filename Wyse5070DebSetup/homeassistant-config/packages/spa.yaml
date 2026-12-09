@@ -170,12 +170,15 @@ template:
         # 0 min vs 0.73 at 2 min); a pump on/off term adds nothing. Referenced to 101 °F (tub
         # temperature with the pump on), so run readings barely change. Halves the swing around the
         # 3 h median (mean 0.015 -> 0.007). Cause not proven (SpaV2/PLAN.md 12-06 and 12-09 rows).
+        # Uses the 5-min average temperature (statistics sensor below), which matches the reading's
+        # lag: removes the +0.010 bump in the first 15 min of runs (-> +0.002), std 0.0094 -> 0.0085
+        # (fitted, 12-09). Falls back to the instant temperature if the average is unavailable.
         # Uncompensated value: sensor.spa_ph_raw (+ offset). Skipped if the temperature is missing
         # or outside 70-110 °F.
         state: >-
           {% set v = states('sensor.spa_ph_raw') | float(-1) %}
           {% set off = states('input_number.spa_ph_offset') | float(0) %}
-          {% set t = states('sensor.spa_water_temperature') | float(-999) %}
+          {% set t = states('sensor.spa_water_temperature_5_min') | float(states('sensor.spa_water_temperature') | float(-999)) %}
           {% set comp = 0.0039 * (t - 101) if 70 <= t <= 110 else 0 %}
           {{ ([0, [14, v + off + comp] | min] | max) | round(2) if 0 < v < 14 else none }}
 
@@ -415,6 +418,30 @@ template:
           {{ ns.name }}
 
 sensor:
+  # 5-min time-weighted averages (2026-12-09). Water temperature feeds the pH temperature
+  # compensation in sensor.spa_ph_all; the pH average is the continuous dashboard pH (every
+  # reading, pump on or off, compensated, 5-min smoothed). keep_last_sample keeps a value when
+  # the source doesn't change for 5 min.
+  - platform: statistics
+    name: "Spa water temperature 5 min"   # sensor.spa_water_temperature_5_min
+    unique_id: spa_water_temperature_5_min
+    entity_id: sensor.spa_water_temperature
+    state_characteristic: average_step
+    max_age:
+      minutes: 5
+    sampling_size: 500
+    keep_last_sample: true
+    precision: 2
+  - platform: statistics
+    name: "Spa pH 5 min"   # sensor.spa_ph_5_min
+    unique_id: spa_ph_5_min
+    entity_id: sensor.spa_ph_all
+    state_characteristic: average_step
+    max_age:
+      minutes: 5
+    sampling_size: 500
+    keep_last_sample: true
+    precision: 2
   - platform: history_stats
     name: "SmarterSpa generating 24h"   # name sets the id: sensor.smarterspa_generating_24h
     unique_id: smarterspa_generating_24h
