@@ -164,10 +164,20 @@ template:
         icon: mdi:ph
         # Every reading, pump on or off (firmware 0.1.1+ sends every 10 s), for analysis;
         # not on the dashboard. Firmware sends pH x100 (0 = no reading yet); HA's /100 gives pH directly
+        # Temperature compensation (2026-12-09): the reading rises as the pipe water cools between
+        # runs. Fitted 12-06 -> 12-09 (3 days, 1-min grid): -0.0039 pH/°F against pipe water
+        # temperature, stable per day (-0.0036 to -0.0043), lag ~2-5 min (ignored here: R² 0.71 at
+        # 0 min vs 0.73 at 2 min); a pump on/off term adds nothing. Referenced to 101 °F (tub
+        # temperature with the pump on), so run readings barely change. Halves the swing around the
+        # 3 h median (mean 0.015 -> 0.007). Cause not proven (SpaV2/PLAN.md 12-06 and 12-09 rows).
+        # Uncompensated value: sensor.spa_ph_raw (+ offset). Skipped if the temperature is missing
+        # or outside 70-110 °F.
         state: >-
           {% set v = states('sensor.spa_ph_raw') | float(-1) %}
           {% set off = states('input_number.spa_ph_offset') | float(0) %}
-          {{ ([0, [14, v + off] | min] | max) | round(2) if 0 < v < 14 else none }}
+          {% set t = states('sensor.spa_water_temperature') | float(-999) %}
+          {% set comp = 0.0039 * (t - 101) if 70 <= t <= 110 else 0 %}
+          {{ ([0, [14, v + off + comp] | min] | max) | round(2) if 0 < v < 14 else none }}
 
       - name: "Spa ORP all"  # entity_id sensor.spa_orp_all
         unique_id: spa_orp_all
