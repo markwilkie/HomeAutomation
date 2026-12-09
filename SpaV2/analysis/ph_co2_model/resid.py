@@ -1,6 +1,6 @@
 from model_lib import *
 import collections
-ta=100/50000; Bt=23/10811; k=0.232
+ta=80/50000; Bt=13/10811; k=0.267  # TA 80: drop test 2026-12-09; B and k: C fit at TA 80
 rows=[x for x in R if '2026-11-26T14'<=x[0]<'2026-12-05T08']
 m=simulate(yc[0],ta,Bt,k,4.2e-4,tc); r=yc-m
 hrs=collections.defaultdict(list)

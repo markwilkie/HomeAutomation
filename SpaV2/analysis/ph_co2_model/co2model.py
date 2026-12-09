@@ -26,7 +26,7 @@ for TA in (80,100,120):
     print(f"TA {TA}: k from A {kA:.3g}, from B {kB:.3g} (ppm*day)^-1 | C fit: k {kC:.3g}, B {fC.x[1]:.0f} ppm, rms {r.std():.3f} | C with k=kA: B {fC2.x[0]:.0f} ppm, rms {np.sqrt((r2**2).mean()):.3f}")
     res[TA]=(kA,kB,kC,fC.x[1])
 # prediction from now with TA 100 fit
-TA=100; kA,kB,kC,Bf=res[TA]; fut=np.array([0,7,14,30,60]); 
-print('forecast from 7.95 (TA 100, fitted C):',np.round(simulate(7.95,TA/50000,Bf/10811,kC,4.2e-4,fut),2), 'eq',round(eqpH(TA/50000,Bf/10811,4.2e-4),2))
+TA=80; kA,kB,kC,Bf=res[TA]; fut=np.array([0,7,14,30,60]); 
+print(f'forecast from 7.95 (TA {TA}, fitted C):',np.round(simulate(7.95,TA/50000,Bf/10811,kC,4.2e-4,fut),2), 'eq',round(eqpH(TA/50000,Bf/10811,4.2e-4),2))
 for ta in (50,70):
     print(f' if TA lowered to {ta} at pH 7.5:', np.round(simulate(7.5,ta/50000,Bf/10811,kC,4.2e-4,fut),2),'eq',round(eqpH(ta/50000,Bf/10811,4.2e-4),2))

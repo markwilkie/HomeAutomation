@@ -13,4 +13,4 @@ Fits Wojtowicz's measured CO2-loss rate law (second order in excess CO2) in a ca
 
 Run from this folder (needs `numpy`, `scipy`): `python co2model.py`, `python resid.py`.
 
-Assumptions to replace with measurements: TA (strip only so far), borate (fitted, ~20 ppm boron), CO2 above the water = outdoor air (420 ppm), ionic strength 0.04. Once a drop-test TA and a borate reading exist, fix them in `co2model.py` / `resid.py` and refit k alone.
+TA is 80 from a drop test (2026-12-09). Assumptions still to replace with measurements: borate (fitted, ~13–15 ppm boron at TA 80), CO2 above the water = outdoor air (420 ppm), ionic strength 0.04. Once a borate reading exists, fix it in `co2model.py` / `resid.py` and refit k alone.

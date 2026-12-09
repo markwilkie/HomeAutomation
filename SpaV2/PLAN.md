@@ -332,6 +332,7 @@ All times PST. Values before each change aren't comparable with values after it.
 | 2026-11-29 → 12-05 | **pH trend** (median of the last 10 min of runs over 50 min) | 7.80 (11-30) → 7.83 (12-01) → 7.88 (12-02) → 7.91 (12-03) → 7.93 (12-04) → 7.95 (12-05 2:40 am): about +0.03/day, against +0.4/day before the borates. Probably still CO2 outgassing (strip TA 120–180 on 12-01); the chlorinator did not run 12-02 → 12-05, so it is not the cause this week |
 | 2026-12-06 ~8 am | **pH vs probe-body and pipe temperature, 12-05 5:55 pm → 12-06 7:39 am** (825 min, 1-min grid; fitted models, first 2 h after the fitting skipped) | Probe body sits 75–91 °F, far below the water, and warmed to 86–89 °F after ~1 am while the water cycled as usual. pH vs body temperature alone: R² 0.20; adding it to pipe temperature changes nothing (R² 0.959 → 0.963), so **the electrode body's temperature is not the cause**. Pipe water temperature lagged ~5 min fits the cycling: −0.0041 pH/°F, R² 0.96, rms 0.008, but only with a steady +0.19/day rise on top (+0.10 overnight), ~6× the ~0.03/day settled trend. Same model on 11-29/30: ~10 min, −0.0063 pH/°F, +0.06/day. Slope and trend changed since then, possibly because the fitting disturbed the probe (it read 8.32 at 3:49 pm); guess, not confirmed. Still confounded: pump state and temperature always change together, so cause isn't proven (cup test or pump-on cooling would separate them). Compensation candidate once 2–3 undisturbed days show a stable slope: pH + k × (5–10 min lagged water °F − 101), k ≈ 0.004–0.006 |
 | 2026-12-06 | **Why pH rises: CO2 loss model and plan** (see §5) | One CO2-loss rate constant (k ≈ 0.22–0.23 at TA 100) fits 11-22 → 12-05 in three separate stretches; chlorinator effect not measurable; resting level ~8.4. Open: 11-27 air-run jump, daily late-morning dip, fast recovery after the 12-05 soak, TA only measured by strip |
+| 2026-12-09 ~9:45 am | **Drop tests (Taylor kit, guide #2004B), measured:** total bromine 15 drops × 0.5 ppm (25 mL) = **7.5 ppm** (≈ 3.3 ppm total chlorine, ÷ 2.25; this kit cannot split free from combined); **TA 8 drops × 10 = 80 ppm** (±10, one drop; includes borate and any CYA); **calcium hardness 7 drops × 10 = 70 ppm** | SpaV2 at the time: pH 8.01, water 100.8 °F, pump on. pH not drop-tested; borate product/amount still unknown. Model refit at TA 80 (fitted, from existing run data): k 0.27–0.29, ~13–15 ppm boron, resting pH ~8.33. Calcite saturation index (calculated, Plummer–Busenberg Ksp, Davies I = 0.04, no ion pairing so slightly high): −0.43 at pH 7.6, −0.24 at 7.8, −0.05 at 8.0, +0.12 at 8.2 (TA 80, CH 70). The 11-26 strip TH 150–250 read total hardness and is superseded |
 
 ## 5. Why pH rises: chemistry, model and plan (2026-12-06)
 
@@ -361,13 +362,13 @@ Wojtowicz's rate law in a full carbonate and borate model at 102 °F (Plummer–
 1. **11-27 air run:** readings ran +0.03 to +0.06 above the model until ~7 am 11-28. That fits a burst of CO2 loss from the air run, but it's only one event.
 2. **Daily dip:** residual −0.016 for 9 am–noon runs vs +0.012 for 3–9 am runs, worst on the fixed 10:27 am/pm runs. Chemistry doesn't predict it. Candidates (unverified): a different pump speed or the heater on those cycles, the cover open in the day, the probe responding to temperature.
 3. **12-05 soak:** −0.12 during the soak, recovered in ~20 h, but the model's rate from 7.83 is 0.028/day, 5–7× too slow. Acid from the soak would recover only that slowly, and extra CO2 is too small (+1.2 ppm CO2 = −0.06). Unexplained.
-4. **TA:** strips said 80–120 (11-26, 11-27) and 120–180 (12-01); too coarse for the model.
+4. **TA:** strips said 80–120 (11-26, 11-27) and 120–180 (12-01); too coarse for the model. **12-09: drop test TA 80** (see data log); the model now uses TA 80.
 
 ### Plan
 **Phase 1: measure what the model needs**
-- Measure TA with a drop test (titration, e.g. Taylor K-2006).
+- Measure TA with a drop test (titration, e.g. Taylor K-2006). **Done 12-09: 80 ppm; calcium hardness 70.**
 - Measure borate with a test strip (e.g. AquaChek borate), and note the borate product and amount added 11-26. pH went 7.31 → 7.70 after that addition, which fits a borax-type product rather than boric acid.
-- Measure the fill water's pH and TA. Seattle surface water is ~15–30 TA; the Lake Forest Park Water District uses groundwater, which may be higher.
+- Measure the fill water's pH and TA. Seattle surface water is ~15–30 TA; the Lake Forest Park Water District uses groundwater, which may be higher. **12-09:** the house is on LFP Water District, untreated well water. District data (lfpwd.org/ourwater, 2024 water quality report): hardness 93–101 mg/L as CaCO3 (2007–2019), pH 7.2–7.6 (2000, 2007), calcium 14 mg/L (2007); alkalinity not published. Fill TA still unmeasured.
 - Check pH once with a drop test against the probe.
 - Then refit with only k free, so the model becomes a prediction.
 
@@ -379,6 +380,8 @@ Wojtowicz's rate law in a full carbonate and borate model at 102 °F (Plummer–
 - Cup test (hot vs cooled tub water, no pump).
 
 **Phase 3: control, chosen after Phase 1** (model, ~23 ppm boron)
+
+**12-09 update (fitted, TA 80 by drop test, ~13 ppm boron):** the table below assumed TA 100. At TA 80: leaving it gives resting pH ~8.33 (8.15 a month after 7.95); lowering to 70 gives ~8.28; lowering to 50 gives ~8.13 (7.97 a month after 7.5). From 80 to 50 takes ~3 × the per-10-ppm dose below.
 
 | Option | Resting pH | pH 1 month later | Trade-off |
 |---|---|---|---|
