@@ -100,40 +100,36 @@ views:
     - type: heading
       heading: Last 24 hours
       icon: mdi:chart-line
-    # pH and ORP as 5-minute means of every reading, pump on or off (HA statistics of
-    # sensor.spa_ph_all / spa_orp_all), actual vs temperature-compensated on one chart (2026-12-09).
-    # The 5-min mean cuts minute-to-minute jitter ~60% (pH) / ~45% (ORP) and loses nothing: pH moves
-    # over hours. Compensation starts 12-09 10:14 am (pH) / 10:33 am (ORP); before that the two are
-    # the same reading. The actual lines start 12-09 10:45 am.
-    - type: statistics-graph
-      title: pH (5-minute mean)
-      period: 5minute
-      days_to_show: 1
-      stat_types: [mean]
-      grid_options:
-        columns: 12
-      entities:
-      - entity: sensor.spa_ph_all
-        name: Compensated
-      - entity: sensor.spa_ph_uncompensated
-        name: Actual
-    - type: statistics-graph
-      title: ORP (5-minute mean)
-      period: 5minute
-      days_to_show: 1
-      stat_types: [mean]
-      grid_options:
-        columns: 12
-      entities:
-      - entity: sensor.spa_orp_all
-        name: Compensated
-      - entity: sensor.spa_orp_uncompensated
-        name: Actual
+    # 5-min averages of every reading, pump on or off, actual vs temperature-compensated, with the
+    # pump / chlorinator / log bars in the same card (2026-12-09). The 5-min mean cuts minute-to-
+    # minute jitter ~60% (pH) / ~45% (ORP). Compensated 5-min sensors start 12-09 10:23 am (pH) /
+    # 10:33 am (ORP); actual 5-min sensors start 12-09 ~10:50 am.
     - type: history-graph
+      title: pH (5-minute average)
       hours_to_show: 24
       grid_options:
         columns: 12
       entities:
+      - entity: sensor.spa_ph_5_min
+        name: Compensated
+      - entity: sensor.spa_ph_uncompensated_5_min
+        name: Actual
+      - entity: binary_sensor.spa_pump_running
+        name: Pump
+      - entity: binary_sensor.smarterspa_generating
+        name: Generating
+      - entity: sensor.spa_chemistry_log
+        name: Log
+    - type: history-graph
+      title: ORP (5-minute average)
+      hours_to_show: 24
+      grid_options:
+        columns: 12
+      entities:
+      - entity: sensor.spa_orp_5_min
+        name: Compensated
+      - entity: sensor.spa_orp_uncompensated_5_min
+        name: Actual
       - entity: binary_sensor.spa_pump_running
         name: Pump
       - entity: binary_sensor.smarterspa_generating
@@ -146,6 +142,8 @@ views:
     - type: heading
       heading: Last 7 days
       icon: mdi:chart-timeline-variant
+    # TODO 2026-12-16 (once the 5-min sensors have 7 days): switch these to history graphs like
+    # the 24 h section, so the pump / chlorinator / log bars sit in the same card.
     # pH and ORP as 5-minute means of every reading, pump on or off (HA statistics of
     # sensor.spa_ph_all / spa_orp_all), actual vs temperature-compensated on one chart (2026-12-09).
     # The 5-min mean cuts minute-to-minute jitter ~60% (pH) / ~45% (ORP) and loses nothing: pH moves

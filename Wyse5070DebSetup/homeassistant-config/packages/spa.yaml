@@ -482,6 +482,28 @@ sensor:
     sampling_size: 500
     keep_last_sample: true
     precision: 0
+  # Actual (uncompensated) 5-min averages, for the 24 h graphs: actual vs compensated
+  # with pump / chlorinator / log bars in one history graph (2026-12-09).
+  - platform: statistics
+    name: "Spa pH uncompensated 5 min"   # sensor.spa_ph_uncompensated_5_min
+    unique_id: spa_ph_uncompensated_5_min
+    entity_id: sensor.spa_ph_uncompensated
+    state_characteristic: average_step
+    max_age:
+      minutes: 5
+    sampling_size: 500
+    keep_last_sample: true
+    precision: 2
+  - platform: statistics
+    name: "Spa ORP uncompensated 5 min"   # sensor.spa_orp_uncompensated_5_min
+    unique_id: spa_orp_uncompensated_5_min
+    entity_id: sensor.spa_orp_uncompensated
+    state_characteristic: average_step
+    max_age:
+      minutes: 5
+    sampling_size: 500
+    keep_last_sample: true
+    precision: 0
   - platform: history_stats
     name: "SmarterSpa generating 24h"   # name sets the id: sensor.smarterspa_generating_24h
     unique_id: smarterspa_generating_24h
