@@ -1103,7 +1103,8 @@ delay turns out to matter.
   from the last-boot drift), contact bounce (shortest gaps 4.6-6.7 ms).
   Not ruled out: dropped pulses (low mean), spurious pulse bursts (bench:
   raw edges ~1.4x counted on the 1M pull-up). Mean at 15:48 was about half
-  of KWALAKEF40's.
+  of KWALAKEF40's (KWALAKEF40 turned out to be an outlier: see the
+  2026-12-09 neighbour comparison below).
   **0.7.9 adds "Wind live"** (HA switch on the Weather dashboard's Sensor
   box test tab; same 15-min live session): the LP core logs every counted
   gap (LP ticks, uint16, 384-entry ring = what fits in the 4 KB LP memory)
@@ -1163,6 +1164,24 @@ delay turns out to matter.
   (api.weather.gov hourly precip). At 0.0102 it would read 0.08 in, below
   all four, so 0.0204 per counted tip looks right (one event; the open
   question above is answered for now).
+- **Wind checked against neighbours and airports (2026-12-09, measured):**
+  half-hour means/max gusts 12:00-14:30 local, S-SW wind. Yours: mean 2-6
+  kn, gust 7-20 kn, 235-280°. Nine Weather Underground stations within
+  1.2 km (api.weather.com pws observations; KWALAKEF29/KWAKENMO37 no
+  data): mean 0-4 kn, gust 2-13 kn, mostly 150-225°. Airports (Boeing
+  Field, Sea-Tac, Paine, Renton; api.weather.gov): mean 7-23 kn, gust
+  16-31 kn, 160-200°. **KWALAKEF40 is the outlier:** mean 15-19 kn with
+  gusts only ~1.4x the mean and direction 135-139° all day (00:00-14:30)
+  while every neighbour's swung; reads like a stuck vane and a different
+  speed calculation (guess), so don't use it as the reference. Yours reads
+  highest of the real neighbours, as expected for the chimney pole, and
+  well under the open airport sites; gust/mean ~2.5-3x is the same as the
+  neighbours' (e.g. 2/13, 2/8 kn), so sheltered-site turbulence, not a
+  counting fault (inference). Speed calibration (1.75 m/s per rev/s) still
+  unverified: no nearby station is exposed like this one. **Direction runs
+  ~40-60° clockwise of both neighbours and airports** (theirs agree with
+  each other); likely the phone-compass vane calibration (unconfirmed:
+  re-check against a map landmark).
 - **Rain rate (2026-12-08, Mark):** the HA per-report rate (rain x 3600 /
   120 s) could only read 0 or multiples of 0.61 in/h (one tip per 2-min
   report); real rates that morning were ~0.15 in/h (hour) to ~0.5 in/h
