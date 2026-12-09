@@ -142,8 +142,6 @@ views:
     - type: heading
       heading: Last 7 days
       icon: mdi:chart-timeline-variant
-    # TODO 2026-12-16 (once the 5-min sensors have 7 days): switch these to history graphs like
-    # the 24 h section, so the pump / chlorinator / log bars sit in the same card.
     # pH and ORP as 5-minute means of every reading, pump on or off (HA statistics of
     # sensor.spa_ph_all / spa_orp_all), actual vs temperature-compensated on one chart (2026-12-09).
     # The 5-min mean cuts minute-to-minute jitter ~60% (pH) / ~45% (ORP) and loses nothing: pH moves
@@ -173,17 +171,6 @@ views:
         name: Compensated
       - entity: sensor.spa_orp_uncompensated
         name: Actual
-    - type: history-graph
-      hours_to_show: 168
-      grid_options:
-        columns: 12
-      entities:
-      - entity: binary_sensor.spa_pump_running
-        name: Pump
-      - entity: binary_sensor.smarterspa_generating
-        name: Generating
-      - entity: sensor.spa_chemistry_log
-        name: Log
   - type: grid
     cards:
     - type: heading
