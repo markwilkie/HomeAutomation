@@ -85,7 +85,7 @@ views:
         columns: full
       entities:
       - entity: sensor.spa_orp
-        name: ORP (live)
+        name: ORP
       - entity: sensor.spa_pump_current
         name: Pump current
       - entity: sensor.spa_pump_runtime_24h

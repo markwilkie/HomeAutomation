@@ -322,36 +322,29 @@ template:
         device_class: problem
         state: "{{ (states('sensor.spa_smarterspa_state_raw') | float(0) | round(0) | int) == 6 }}"
 
-  # Main pH / ORP (gauges, chlorine label, alerts, graphs): follow the readings
-  # only while they're live (pump on 5+ min, or a recent calibration press) and
-  # hold the last live value otherwise. Trigger-based so the held value survives
-  # an HA restart. The "(all readings)" sensors above keep the complete record.
+  # Main pH / ORP (home dashboard, chlorine label, alerts): continuous since 2026-12-09, pump on
+  # or off: the 5-min averages of the temperature-compensated readings (sensor.spa_ph_5_min /
+  # spa_orp_5_min). Before that they followed the readings only while live (pump on 5+ min) and
+  # held the last value. Trigger-based so the value survives an HA restart.
   - triggers:
       - trigger: state
         entity_id:
-          - sensor.spa_ph_raw
-          - sensor.spa_orp_raw
-          - binary_sensor.spa_readings_live
-          - input_number.spa_ph_offset
-          - input_number.spa_orp_offset
-    conditions:
-      - condition: state
-        entity_id: binary_sensor.spa_readings_live
-        state: "on"
+          - sensor.spa_ph_5_min
+          - sensor.spa_orp_5_min
     sensor:
       - name: "Spa pH"
         unique_id: spa_ph
         device_class: ph
         state_class: measurement
         icon: mdi:ph
-        state: "{{ states('sensor.spa_ph_all') if is_number(states('sensor.spa_ph_all')) else none }}"
+        state: "{{ states('sensor.spa_ph_5_min') if is_number(states('sensor.spa_ph_5_min')) else this.state }}"
       - name: "Spa ORP"
         unique_id: spa_orp
         unit_of_measurement: mV
         device_class: voltage
         state_class: measurement
         icon: mdi:flash-triangle-outline
-        state: "{{ states('sensor.spa_orp_all') if is_number(states('sensor.spa_orp_all')) else none }}"
+        state: "{{ states('sensor.spa_orp_5_min') | round(0) if is_number(states('sensor.spa_orp_5_min')) else this.state }}"
 
   # Graph-friendly readings: one value per pump run, taken when the run ends
   # (readings live -> off), i.e. after the longest settling. Between runs the
@@ -627,10 +620,8 @@ automation:
         entity_id: sensor.spa_ph
         above: input_number.spa_ph_high
         for: "00:30:00"
-    conditions:
-      - condition: state
-        entity_id: binary_sensor.spa_readings_live
-        state: "on"
+    # No pump condition since 2026-12-09: sensor.spa_ph is continuous and temperature-compensated.
+    # (The old live-only condition skipped any crossing whose 30 min ended while the pump was idle.)
     actions:
       - action: persistent_notification.create
         data:
@@ -638,7 +629,7 @@ automation:
           title: "Spa: pH {{ states('sensor.spa_ph') }}"
           message: >-
             pH has been outside {{ states('input_number.spa_ph_low') }}-{{ states('input_number.spa_ph_high') }}
-            for 30 minutes while the pump was running.
+            for 30 minutes.
 
   - id: spa_alert_chlorine_low
     alias: "Spa alert: chlorine low"
@@ -647,13 +638,10 @@ automation:
         entity_id: sensor.spa_chlorine
         to: "Low"
         for: "01:00:00"
-    conditions:
-      - condition: state
-        entity_id: binary_sensor.spa_readings_live
-        state: "on"
+    # No pump condition since 2026-12-09 (continuous, compensated ORP).
     actions:
       - action: persistent_notification.create
         data:
           notification_id: spa_chlorine_low
           title: "Spa: chlorine low"
-          message: "ORP {{ states('sensor.spa_orp') }} mV has read Low for an hour of pump running."
+          message: "ORP {{ states('sensor.spa_orp') }} mV has read Low for an hour."
