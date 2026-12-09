@@ -130,8 +130,8 @@ views:
       entities:
       - entity: sensor.spa_ph_all
         name: pH (every reading, compensated)
-      - entity: sensor.spa_ph_raw
-        name: pH (raw)
+      - entity: sensor.spa_ph_uncompensated
+        name: pH (actual)
       - entity: binary_sensor.spa_pump_running
         name: Pump
     - type: history-graph

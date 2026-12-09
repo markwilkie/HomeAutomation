@@ -205,6 +205,19 @@ template:
           {% set comp = 0.65 * (t - 101) if 70 <= t <= 110 else 0 %}
           {{ (v * 100 - 2000 + off + comp) | round(0) if v > 0 else none }}
 
+      - name: "Spa pH uncompensated"  # entity_id sensor.spa_ph_uncompensated
+        unique_id: spa_ph_uncompensated
+        device_class: ph
+        state_class: measurement
+        icon: mdi:ph
+        # spa_ph_all without the temperature compensation (2026-12-09). sensor.spa_ph_raw arrives
+        # as a repurposed humidity sensor (%), which a history graph won't draw on the same chart
+        # as pH; this one has pH's device class so actual and corrected share one chart.
+        state: >-
+          {% set v = states('sensor.spa_ph_raw') | float(-1) %}
+          {% set off = states('input_number.spa_ph_offset') | float(0) %}
+          {{ ([0, [14, v + off] | min] | max) | round(2) if 0 < v < 14 else none }}
+
       - name: "Spa ORP uncompensated"  # entity_id sensor.spa_orp_uncompensated
         unique_id: spa_orp_uncompensated
         unit_of_measurement: mV
