@@ -87,8 +87,10 @@ mqtt:
   # calibration read ~65-70 deg anticlockwise of true: station E while the
   # airports, Lake Forest Park and Kenmore stations all had SSE, and the old
   # table + its -70 offset put the 8 calibration points ~70 deg further round
-  # on average (measured/fitted; +-20 deg, the vane has 8 positions). Set the
-  # offset to 0 before recalibrating the vane.
+  # on average (measured/fitted; +-20 deg, the vane has 8 positions). 2026-12-09:
+  # changed +65 -> +20 (Mark): with +65, ours read a median 44 deg clockwise
+  # of Boeing Field/Sea-Tac/Paine over 12-07..12-09 (WeatherStationThread
+  # PLAN.md). Set the offset to 0 before recalibrating the vane.
   - name: Wind direction
     unique_id: weather_station_wind_direction
     state_topic: weatherstation/state

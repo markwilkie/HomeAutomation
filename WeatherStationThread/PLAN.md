@@ -1189,7 +1189,9 @@ delay turns out to matter.
   (n=23), 12-08 +34° (n=24), 12-09 +63° (n=2); median of all +44° (n=56,
   measured). So the +65° looks like an overcorrection since 12-07 (~+20°
   would centre it), but the first evening disagrees by ~100° and the daily
-  spread is wide (8-position vane, local terrain); not changed yet.
+  spread is wide (8-position vane, local terrain). **Offset changed +65 ->
+  +20 (Mark, 2026-12-09 ~14:50 local);** re-check against the airports after a
+  few windy days.
 - **Rain rate (2026-12-08, Mark):** the HA per-report rate (rain x 3600 /
   120 s) could only read 0 or multiples of 0.61 in/h (one tip per 2-min
   report); real rates that morning were ~0.15 in/h (hour) to ~0.5 in/h
