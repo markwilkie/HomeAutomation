@@ -31,7 +31,7 @@ views:
       entity: sensor.spa_chlorine
       name: Chlorine
     - type: tile
-      entity: sensor.spa_orp
+      entity: sensor.spa_orp_5_min
       name: ORP
     - type: tile
       entity: sensor.smarterspa_state
@@ -43,7 +43,7 @@ views:
       entity: binary_sensor.spa_readings_live
       name: pH/ORP live
     - type: gauge
-      entity: sensor.spa_orp
+      entity: sensor.spa_orp_5_min
       name: ORP
       unit: mV
       min: 400
@@ -98,7 +98,7 @@ views:
     column_span: 3
     cards:
     - type: heading
-      heading: Last 24 hours (pH continuous, 5-min average, temperature-compensated; ORP pump-running only)
+      heading: Last 24 hours (continuous, 5-min average, temperature-compensated)
       icon: mdi:chart-line
     - type: history-graph
       hours_to_show: 24
@@ -116,7 +116,7 @@ views:
       grid_options:
         columns: 12
       entities:
-      - entity: sensor.spa_orp_per_run
+      - entity: sensor.spa_orp_5_min
         name: ORP
       - entity: binary_sensor.smarterspa_generating
         name: Generating
@@ -138,7 +138,7 @@ views:
     column_span: 3
     cards:
     - type: heading
-      heading: Last 7 days (pH continuous, 5-min average; ORP pump-running only)
+      heading: Last 7 days (continuous, 5-min average, temperature-compensated)
       icon: mdi:chart-timeline-variant
     - type: history-graph
       hours_to_show: 168
@@ -156,7 +156,7 @@ views:
       grid_options:
         columns: 12
       entities:
-      - entity: sensor.spa_orp_per_run
+      - entity: sensor.spa_orp_5_min
         name: ORP
       - entity: binary_sensor.smarterspa_generating
         name: Generating

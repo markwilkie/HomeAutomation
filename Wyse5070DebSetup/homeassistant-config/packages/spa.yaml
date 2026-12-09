@@ -188,12 +188,22 @@ template:
         device_class: voltage
         state_class: measurement
         icon: mdi:flash-triangle-outline
-        # Every reading, pump on or off, for analysis; not on the dashboard.
-        # Firmware sends mV + 2000 (unsigned, 0 = no reading yet); HA's /100 -> x100 - 2000
+        # Every reading, pump on or off. Firmware sends mV + 2000 (unsigned, 0 = no reading yet);
+        # HA's /100 -> x100 - 2000.
+        # Temperature compensation (2026-12-09): ORP rises ~5-15 mV as the pipe water cools between
+        # runs. Fitted 12-06 -> 12-09 (6 h baselines, chlorinator cycles excluded): -0.65 mV/°F
+        # against the 5-min average pipe temperature, per day -0.51 to -0.76; probe-body temperature
+        # explains nothing on its own, a pump on/off term ~nothing. Referenced to 101 °F. Explains
+        # only ~18% of the within-6 h variation (the rest is slower: real chlorine changes and
+        # run-to-run drift); swing around the 3 h median std 5.7 -> 4.5 mV, 95th pct 7.7 -> 4.6 mV
+        # (fitted). Cause not proven (SpaV2/PLAN.md 12-09 row). Skipped if the temperature is
+        # missing or outside 70-110 °F.
         state: >-
           {% set v = states('sensor.spa_orp_raw') | float(0) %}
           {% set off = states('input_number.spa_orp_offset') | float(0) %}
-          {{ (v * 100 - 2000 + off) | round(0) if v > 0 else none }}
+          {% set t = states('sensor.spa_water_temperature_5_min') | float(states('sensor.spa_water_temperature') | float(-999)) %}
+          {% set comp = 0.65 * (t - 101) if 70 <= t <= 110 else 0 %}
+          {{ (v * 100 - 2000 + off + comp) | round(0) if v > 0 else none }}
 
       - name: "Spa chlorine"
         unique_id: spa_chlorine
@@ -418,8 +428,9 @@ template:
           {{ ns.name }}
 
 sensor:
-  # 5-min time-weighted averages (2026-12-09). Water temperature feeds the pH temperature
-  # compensation in sensor.spa_ph_all; the pH average is the continuous dashboard pH (every
+  # 5-min time-weighted averages (2026-12-09). Water temperature feeds the pH and ORP temperature
+  # compensation in sensor.spa_ph_all / spa_orp_all; the pH and ORP averages are the continuous
+  # dashboard values. pH: the continuous dashboard pH (every
   # reading, pump on or off, compensated, 5-min smoothed). keep_last_sample keeps a value when
   # the source doesn't change for 5 min.
   - platform: statistics
@@ -442,6 +453,16 @@ sensor:
     sampling_size: 500
     keep_last_sample: true
     precision: 2
+  - platform: statistics
+    name: "Spa ORP 5 min"   # sensor.spa_orp_5_min: continuous dashboard ORP (compensated, 5-min smoothed)
+    unique_id: spa_orp_5_min
+    entity_id: sensor.spa_orp_all
+    state_characteristic: average_step
+    max_age:
+      minutes: 5
+    sampling_size: 500
+    keep_last_sample: true
+    precision: 0
   - platform: history_stats
     name: "SmarterSpa generating 24h"   # name sets the id: sensor.smarterspa_generating_24h
     unique_id: smarterspa_generating_24h
