@@ -1180,8 +1180,16 @@ delay turns out to matter.
   counting fault (inference). Speed calibration (1.75 m/s per rev/s) still
   unverified: no nearby station is exposed like this one. **Direction runs
   ~40-60° clockwise of both neighbours and airports** (theirs agree with
-  each other); likely the phone-compass vane calibration (unconfirmed:
-  re-check against a map landmark).
+  each other). This is with HA's +65° `weather_station_vane_offset`
+  applied (set 2026-12-07 from one day's comparison; see the comment in
+  homeassistant-config packages/weather_station.yaml), not the bare vane
+  calibration. Against Boeing Field / Sea-Tac / Paine hourly obs (airport
+  >= 8 kn, ours >= 3 kn, steady direction over the 30 min before), ours
+  minus airport with the offset: 12-06 evening -40° (n=7), 12-07 +65°
+  (n=23), 12-08 +34° (n=24), 12-09 +63° (n=2); median of all +44° (n=56,
+  measured). So the +65° looks like an overcorrection since 12-07 (~+20°
+  would centre it), but the first evening disagrees by ~100° and the daily
+  spread is wide (8-position vane, local terrain); not changed yet.
 - **Rain rate (2026-12-08, Mark):** the HA per-report rate (rain x 3600 /
   120 s) could only read 0 or multiples of 0.61 in/h (one tip per 2-min
   report); real rates that morning were ~0.15 in/h (hour) to ~0.5 in/h
