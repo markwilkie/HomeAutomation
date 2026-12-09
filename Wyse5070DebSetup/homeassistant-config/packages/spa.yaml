@@ -205,6 +205,19 @@ template:
           {% set comp = 0.65 * (t - 101) if 70 <= t <= 110 else 0 %}
           {{ (v * 100 - 2000 + off + comp) | round(0) if v > 0 else none }}
 
+      - name: "Spa ORP uncompensated"  # entity_id sensor.spa_orp_uncompensated
+        unique_id: spa_orp_uncompensated
+        unit_of_measurement: mV
+        device_class: voltage
+        state_class: measurement
+        icon: mdi:flash-triangle-outline
+        # spa_orp_all without the temperature compensation (2026-12-09), decoded to mV, so the
+        # dashboard can graph actual vs corrected. Same offset as spa_orp_all.
+        state: >-
+          {% set v = states('sensor.spa_orp_raw') | float(0) %}
+          {% set off = states('input_number.spa_orp_offset') | float(0) %}
+          {{ (v * 100 - 2000 + off) | round(0) if v > 0 else none }}
+
       - name: "Spa chlorine"
         unique_id: spa_chlorine
         # Label from ORP; boundaries are the input_numbers above, tuned against

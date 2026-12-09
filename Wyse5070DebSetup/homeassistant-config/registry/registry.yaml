@@ -432,6 +432,10 @@ entities:
     area: under_deck
     name: Spa water temperature (5 min average)
     hidden: true
+  sensor.spa_orp_uncompensated:
+    area: under_deck
+    name: Spa ORP (uncompensated)
+    hidden: true
   sensor.spa_orp_5_min:
     area: under_deck
     name: Spa ORP (5 min average)

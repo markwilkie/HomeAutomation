@@ -134,6 +134,18 @@ views:
         name: pH (raw)
       - entity: binary_sensor.spa_pump_running
         name: Pump
+    - type: history-graph
+      # Every ORP reading, compensated vs actual, to watch the temperature compensation (2026-12-09).
+      hours_to_show: 24
+      grid_options:
+        columns: 12
+      entities:
+      - entity: sensor.spa_orp_all
+        name: ORP (every reading, compensated)
+      - entity: sensor.spa_orp_uncompensated
+        name: ORP (actual)
+      - entity: binary_sensor.spa_pump_running
+        name: Pump
   - type: grid
     column_span: 3
     cards:
