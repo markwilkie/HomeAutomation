@@ -98,34 +98,15 @@ views:
     column_span: 3
     cards:
     - type: heading
-      heading: Last 24 hours (continuous, 5-min average, temperature-compensated)
+      heading: Last 24 hours
       icon: mdi:chart-line
-    - type: history-graph
-      hours_to_show: 24
-      grid_options:
-        columns: 12
-      entities:
-      - entity: sensor.spa_ph_5_min
-        name: pH
-      - entity: binary_sensor.spa_pump_running
-        name: Pump
-      - entity: sensor.spa_chemistry_log
-        name: Log
-    - type: history-graph
-      hours_to_show: 24
-      grid_options:
-        columns: 12
-      entities:
-      - entity: sensor.spa_orp_5_min
-        name: ORP
-      - entity: binary_sensor.smarterspa_generating
-        name: Generating
-      - entity: sensor.spa_chemistry_log
-        name: Log
-    # Actual vs temperature-compensated on one chart each (2026-12-09), 5-minute statistics like
-    # the weather dashboard. The actual (uncompensated) sensors' statistics start 2026-12-09 10:42 am.
+    # pH and ORP as 5-minute means of every reading, pump on or off (HA statistics of
+    # sensor.spa_ph_all / spa_orp_all), actual vs temperature-compensated on one chart (2026-12-09).
+    # The 5-min mean cuts minute-to-minute jitter ~60% (pH) / ~45% (ORP) and loses nothing: pH moves
+    # over hours. Compensation starts 12-09 10:14 am (pH) / 10:33 am (ORP); before that the two are
+    # the same reading. The actual lines start 12-09 10:45 am.
     - type: statistics-graph
-      title: pH, actual vs compensated (5-minute)
+      title: pH (5-minute mean)
       period: 5minute
       days_to_show: 1
       stat_types: [mean]
@@ -137,7 +118,7 @@ views:
       - entity: sensor.spa_ph_uncompensated
         name: Actual
     - type: statistics-graph
-      title: ORP, actual vs compensated (5-minute)
+      title: ORP (5-minute mean)
       period: 5minute
       days_to_show: 1
       stat_types: [mean]
@@ -148,32 +129,63 @@ views:
         name: Compensated
       - entity: sensor.spa_orp_uncompensated
         name: Actual
+    - type: history-graph
+      hours_to_show: 24
+      grid_options:
+        columns: 12
+      entities:
+      - entity: binary_sensor.spa_pump_running
+        name: Pump
+      - entity: binary_sensor.smarterspa_generating
+        name: Generating
+      - entity: sensor.spa_chemistry_log
+        name: Log
   - type: grid
     column_span: 3
     cards:
     - type: heading
-      heading: Last 7 days (continuous, 5-min average, temperature-compensated)
+      heading: Last 7 days
       icon: mdi:chart-timeline-variant
+    # pH and ORP as 5-minute means of every reading, pump on or off (HA statistics of
+    # sensor.spa_ph_all / spa_orp_all), actual vs temperature-compensated on one chart (2026-12-09).
+    # The 5-min mean cuts minute-to-minute jitter ~60% (pH) / ~45% (ORP) and loses nothing: pH moves
+    # over hours. Compensation starts 12-09 10:14 am (pH) / 10:33 am (ORP); before that the two are
+    # the same reading. The actual lines start 12-09 10:45 am.
+    - type: statistics-graph
+      title: pH (5-minute mean)
+      period: 5minute
+      days_to_show: 7
+      stat_types: [mean]
+      grid_options:
+        columns: 12
+      entities:
+      - entity: sensor.spa_ph_all
+        name: Compensated
+      - entity: sensor.spa_ph_uncompensated
+        name: Actual
+    - type: statistics-graph
+      title: ORP (5-minute mean)
+      period: 5minute
+      days_to_show: 7
+      stat_types: [mean]
+      grid_options:
+        columns: 12
+      entities:
+      - entity: sensor.spa_orp_all
+        name: Compensated
+      - entity: sensor.spa_orp_uncompensated
+        name: Actual
     - type: history-graph
       hours_to_show: 168
       grid_options:
         columns: 12
       entities:
-      - entity: sensor.spa_ph_5_min
-        name: pH
       - entity: binary_sensor.spa_pump_running
         name: Pump
-      - entity: sensor.spa_chemistry_log
-        name: Log
-    - type: history-graph
-      hours_to_show: 168
-      grid_options:
-        columns: 12
-      entities:
-      - entity: sensor.spa_orp_5_min
-        name: ORP
       - entity: binary_sensor.smarterspa_generating
         name: Generating
+      - entity: sensor.spa_chemistry_log
+        name: Log
   - type: grid
     cards:
     - type: heading
