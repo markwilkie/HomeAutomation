@@ -300,6 +300,13 @@ void station_run(void)
             else if (low_batt && s.battery_v > (st->low_batt_mv + 100) / 1000.0f) low_batt = false;
         }
         int interval = report_interval(st, low_batt);
+        sensors_vane_sampling(!low_batt);
+
+        // Direction: the 2-minute vector mean of the 5-s vane readings
+        // (0.9.0); the report's own snapshot when there aren't enough yet.
+        int dir_deg = s.wind_dir_deg;
+        float dir_steady = 0;
+        int dir_n = sensors_wind_dir_avg(&dir_deg, &dir_steady);
 
         uint16_t rloc = 0; int8_t rssi = 0;
         bool attached = thread_net_info(&rloc, &rssi);
@@ -347,10 +354,13 @@ void station_run(void)
             for (int i = 0; i < 3; i++) cJSON_AddItemToArray(uvm, cJSON_CreateNumber(s.uv_mv[i]));
             cJSON_AddNumberToObject(dg, "mux_pu_mv", s.mux_pu_mv);
             cJSON_AddNumberToObject(dg, "mux_pd_mv", s.mux_pd_mv);
+            cJSON_AddNumberToObject(dg, "dir_samples", dir_n);
+            cJSON_AddNumberToObject(dg, "dir_steadiness", r2(dir_steady));
+            cJSON_AddNumberToObject(dg, "dir_now", s.wind_dir_deg);
         }
         cJSON_AddBoolToObject(j, "vane_calibrated", sensors_vane_calibrated());
-        cJSON_AddNumberToObject(j, "wind_direction", s.wind_dir_deg);
-        cJSON_AddStringToObject(j, "wind_direction_label", s.wind_dir_label);
+        cJSON_AddNumberToObject(j, "wind_direction", dir_deg);
+        cJSON_AddStringToObject(j, "wind_direction_label", sensors_dir_label(dir_deg));
         cJSON_AddNumberToObject(j, "vane_mv", s.vane_mv);
         cJSON_AddNumberToObject(j, "rain", r2(pc.rain_tips * RAIN_IN_PER_TIP));
         cJSON_AddNumberToObject(j, "rain_tips", pc.rain_tips);

@@ -5,12 +5,15 @@
 #include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "esp_adc/adc_cali.h"
 #include "esp_adc/adc_cali_scheme.h"
 #include "esp_adc/adc_oneshot.h"
 #include "esp_log.h"
+#include "esp_pm.h"
+#include "esp_timer.h"
 #include "sdkconfig.h"
 #include "board.h"
 #include "bme280.h"
@@ -19,6 +22,11 @@
 
 static const char *TAG = "sensors";
 static i2c_master_bus_handle_t s_bus;
+// The ADC and the vane/moisture power pin are shared by the report read, the
+// live modes and the vane sampler task: one at a time.
+static SemaphoreHandle_t s_lock;
+static esp_pm_lock_handle_t s_pm;   // sampler: no light sleep during its read
+static void vane_sampler_start(void);
 static adc_oneshot_unit_handle_t s_adc;
 static adc_cali_handle_t s_cali[3];
 static const adc_channel_t ADC_CHS[3] = { ADC_CH_WIND_DIR, ADC_CH_MUX, ADC_CH_BATTERY };
@@ -46,6 +54,12 @@ void sensors_init(void)
     out_set(PIN_MUX_EN, 1);
     gpio_config_t in = { .pin_bit_mask = BIT64(PIN_MOISTURE), .mode = GPIO_MODE_INPUT };  // 1M pull-down on board
     ESP_ERROR_CHECK(gpio_config(&in));
+
+    s_lock = xSemaphoreCreateMutex();
+#if CONFIG_PM_ENABLE
+    ESP_ERROR_CHECK(esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "vane", &s_pm));
+#endif
+    vane_sampler_start();
 
     i2c_master_bus_config_t b = {
         .i2c_port = -1, .sda_io_num = PIN_I2C_SDA, .scl_io_num = PIN_I2C_SCL,
@@ -157,7 +171,7 @@ static int vane_direction(int mv)
     return deg < 0 ? deg + 360 : deg;
 }
 
-static const char *dir_label(int deg)
+const char *sensors_dir_label(int deg)
 {
     static const char *L[] = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
     return L[((deg + 22) % 360) / 45];
@@ -238,6 +252,7 @@ void sensors_read(sensor_data_t *d)
         d->heat_index_c = heat_index(d->temp_c, d->humidity_pct);
     }
 
+    xSemaphoreTake(s_lock, portMAX_DELAY);
     adc_open();
 
     // Vane and moisture share GPIO1's switched power: on only for the read,
@@ -248,7 +263,7 @@ void sensors_read(sensor_data_t *d)
     d->wet = gpio_get_level(PIN_MOISTURE);
     out_set(PIN_VANE_PWR, 0);
     d->wind_dir_deg = vane_direction(d->vane_mv);
-    d->wind_dir_label = dir_label(d->wind_dir_deg);
+    d->wind_dir_label = sensors_dir_label(d->wind_dir_deg);
 
     out_set(PIN_MUX_EN, 0);
     mux_read(d, 100);
@@ -258,20 +273,89 @@ void sensors_read(sensor_data_t *d)
     d->battery_v = adc_mv(A_BAT) * 2 / 1000.0f * CONFIG_WS_BATTERY_CAL_PERMILLE / 1000.0f;
 #endif
     adc_close();
+    xSemaphoreGive(s_lock);
     ESP_LOGD(TAG, "vane %d mV, ldr %d mV, uv %d/%d/%d mV", d->vane_mv, d->ldr_mv,
              d->uv_mv[0], d->uv_mv[1], d->uv_mv[2]);
 }
 
-void sensors_read_vane(int *mv, int *deg, const char **label)
+// Vane alone: power on, 5 ms settle (as in the report read the roof
+// calibration was taken with), 16 reads, power off. Caller holds s_lock.
+static int vane_mv_locked(void)
 {
     out_set(PIN_VANE_PWR, 1);
     vTaskDelay(pdMS_TO_TICKS(5));
     adc_open();
-    *mv = adc_mv(A_VANE);
+    int mv = adc_mv(A_VANE);
     adc_close();
     out_set(PIN_VANE_PWR, 0);
+    return mv;
+}
+
+void sensors_read_vane(int *mv, int *deg, const char **label)
+{
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    *mv = vane_mv_locked();
+    xSemaphoreGive(s_lock);
     *deg = vane_direction(*mv);
-    *label = dir_label(*deg);
+    *label = sensors_dir_label(*deg);
+}
+
+// ---- Averaged direction (0.9.0, Mark 2026-12-10) ----
+// ASOS method: the vane read every 5 s, direction = the vector mean of the
+// last 2 minutes' 24 readings (unit vectors, not weighted by speed). Until
+// 0.8.2 the report sent one 5 ms snapshot, which jumped between positions in
+// gusty wind. Each read wakes the HP core (~6 ms awake, a few hundred uA
+// through the vane): ~0.01-0.03 mA average (PLAN.md M8, estimate). Paused in
+// low-battery mode (sensors_vane_sampling).
+#define VANE_SAMPLE_MS  5000
+#define VANE_AVG_MS     120000
+#define VANE_RING       24
+#define VANE_MIN_N      6        // fewer in the window (just booted, paused): use the snapshot
+static struct { int64_t t_us; int16_t deg; } s_ring[VANE_RING];
+static int s_ring_i;
+static volatile bool s_sampling = true;
+
+static void vane_sampler(void *arg)
+{
+    TickType_t last = xTaskGetTickCount();
+    for (;;) {
+        vTaskDelayUntil(&last, pdMS_TO_TICKS(VANE_SAMPLE_MS));
+        if (!s_sampling) continue;
+        if (s_pm) esp_pm_lock_acquire(s_pm);
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+        int mv = vane_mv_locked();
+        s_ring[s_ring_i].t_us = esp_timer_get_time();
+        s_ring[s_ring_i].deg = (int16_t)vane_direction(mv);
+        s_ring_i = (s_ring_i + 1) % VANE_RING;
+        xSemaphoreGive(s_lock);
+        if (s_pm) esp_pm_lock_release(s_pm);
+    }
+}
+
+static void vane_sampler_start(void)
+{
+    xTaskCreate(vane_sampler, "vane", 3072, NULL, 2, NULL);
+}
+
+void sensors_vane_sampling(bool on) { s_sampling = on; }
+
+int sensors_wind_dir_avg(int *deg, float *steadiness)
+{
+    int64_t now = esp_timer_get_time();
+    float sx = 0, sy = 0;
+    int n = 0;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    for (int i = 0; i < VANE_RING; i++) {
+        if (!s_ring[i].t_us || now - s_ring[i].t_us > (VANE_AVG_MS + VANE_SAMPLE_MS / 2) * 1000LL) continue;
+        float a = s_ring[i].deg * (float)M_PI / 180.0f;
+        sx += sinf(a); sy += cosf(a); n++;
+    }
+    xSemaphoreGive(s_lock);
+    if (n < VANE_MIN_N) return 0;
+    int d = (int)lroundf(atan2f(sx, sy) * 180.0f / (float)M_PI);
+    *deg = (d % 360 + 360) % 360;
+    *steadiness = sqrtf(sx * sx + sy * sy) / n;
+    return n;
 }
 
 void sensors_mux_hold(bool on)
@@ -284,9 +368,11 @@ void sensors_mux_hold(bool on)
 
 void sensors_read_mux(sensor_data_t *d)
 {
+    xSemaphoreTake(s_lock, portMAX_DELAY);
     adc_open();
     out_set(PIN_MUX_EN, 0);
     mux_read(d, 20);
     out_set(PIN_MUX_EN, s_mux_hold ? 0 : 1);
     adc_close();
+    xSemaphoreGive(s_lock);
 }
