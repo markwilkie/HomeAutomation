@@ -1225,6 +1225,31 @@ delay turns out to matter.
   full), plus `rain_gap_s` / `rain_age_s` (-1 = not enough tips). The 2 s
   lockout caps it at ~36 in/h. LP memory after 0.8.2: .bss ends 0x50000E60,
   400 B left for the LP stack (was ~464).
+- **0.9.0: averaged wind direction (Mark, 2026-12-10).** Until 0.8.2 the
+  direction was one 5 ms vane snapshot per report, snapped to 8 points.
+  0.9.0 reads the vane every 5 s (task in sensors.c, own no-light-sleep
+  lock, ADC/vane power behind a mutex shared with the report read and the
+  live modes) and reports the vector mean of the last 2 minutes' readings
+  (24), unweighted: the ASOS method as far as the NWS docs describe it
+  ("2-minute average of 5-second average wind directions"; no mention of
+  speed weighting, not confirmed either way). Fewer than 6 readings (boot,
+  low-battery mode, where sampling pauses) -> the snapshot as before.
+  diag adds `dir_samples`, `dir_steadiness` (mean resultant length, 1 =
+  vane didn't move) and `dir_now` (the snapshot). Cost (estimate, not
+  measured): ~6 ms awake per read at ~20 mA + the vane's ~0.06-0.25 mA
+  (assumes a 10K fixed resistor; the vane's table was never measured) ->
+  ~0.01-0.03 mA, ~0.2-0.6 mAh/day. The moisture sensor shares the vane's
+  power, so it is now powered ~0.1 % of the time (was ~0.004 %). The C6
+  LP core can't do this: ESP-IDF 5.4.1 has the LP ADC only on the P4
+  (SOC_LP_ADC_SUPPORTED). Build: one Device Guard block on
+  riscv32-esp-elf-ranlib.exe, the retry built fine (892,832 B).
+  **OTA failed 2026-12-10 08:39-08:45 local:** three downloads (nginx log
+  shows the GETs at 16:39:42, 16:42:14, 16:45:11 UTC), each over within
+  ~30 s of a 260 s transfer, then the 3-try limit; still on 0.8.2. Link
+  (measured, HA): parent RSSI -67..-72 dBm the evening after remounting
+  (20-22 h), worse from midnight, -84..-91 by 04-08 h; switched parent
+  0x2801 -> 0xe401 at 06:37, still -83..-90. Reports (short) get
+  through; the long download doesn't. Cause of the drop not known.
 - **Known:** the first report after a boot uses the old direction table:
   the calibration only arrives with the first settings message (RAM-only
   settings). Store it in NVS to fix.
