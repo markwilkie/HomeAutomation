@@ -1081,6 +1081,15 @@ delay turns out to matter.
   ground with the LDR (top) open: LDR failed or its leg/supply connection
   broke on mounting (inferred; check the LDR's continuity). It read
   1614 mV indoors on the bench (2026-12-05).
+  **Fixed (Mark, 2026-12-09):** station taken off the roof ~18:50 local,
+  LDR repaired downstairs, back on the roof ~19:08. Indoors it read 3 / 16
+  / 48 lx (18:59-19:03, measured), so the LDR channel works again;
+  daylight reading still to check (it's dark on return). Reports kept
+  coming every ~2 min throughout, no reboot (uptime continuous). The
+  handling tipped the rain bucket 3 times (0.02 in at 18:51, 0.04 in at
+  19:07 = **0.06 in of false rain** in today/month/year totals; not
+  removed). Direction after remounting: same spread of positions as
+  before (eyeballed); vane alignment not re-checked.
 - **Sensor box test (0.7.8 + HA, 2026-12-07):** Weather dashboard ->
   "Sensor box test" tab. Same plumbing and limits as vane calibration mode
   (shared 15-min session, starts at the next report; `mux_live` in the
