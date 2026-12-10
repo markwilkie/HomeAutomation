@@ -1250,6 +1250,10 @@ delay turns out to matter.
   (20-22 h), worse from midnight, -84..-91 by 04-08 h; switched parent
   0x2801 -> 0xe401 at 06:37, still -83..-90. Reports (short) get
   through; the long download doesn't. Cause of the drop not known.
+  **Installed as 0.9.1 (same code, new version for 3 fresh tries),
+  2026-12-10 11:49 local**, once RSSI was back to a steady -64..-67 dBm
+  (measured, HA): first report 11:55 (uptime 0, firmware 0.9.1), second
+  11:57 with direction 213 (220 on the boot report's snapshot).
 - **Known:** the first report after a boot uses the old direction table:
   the calibration only arrives with the first settings message (RAM-only
   settings). Store it in NVS to fix.
