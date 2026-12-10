@@ -1232,7 +1232,8 @@ delay turns out to matter.
   live modes) and reports the vector mean of the last 2 minutes' readings
   (24), unweighted: the ASOS method as far as the NWS docs describe it
   ("2-minute average of 5-second average wind directions"; no mention of
-  speed weighting, not confirmed either way). Fewer than 6 readings (boot,
+  speed weighting, not confirmed either way). No speed-weighted variant
+  (Mark, 2026-12-10). Fewer than 6 readings (boot,
   low-battery mode, where sampling pauses) -> the snapshot as before.
   diag adds `dir_samples`, `dir_steadiness` (mean resultant length, 1 =
   vane didn't move) and `dir_now` (the snapshot). Cost (estimate, not
