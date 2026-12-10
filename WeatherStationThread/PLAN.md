@@ -1086,9 +1086,19 @@ delay turns out to matter.
   / 48 lx (18:59-19:03, measured), so the LDR channel works again;
   daylight reading still to check (it's dark on return). Reports kept
   coming every ~2 min throughout, no reboot (uptime continuous). The
-  handling tipped the rain bucket 3 times (0.02 in at 18:51, 0.04 in at
-  19:07 = **0.06 in of false rain** in today/month/year totals; not
-  removed). Direction after remounting: same spread of positions as
+  handling tipped the rain bucket 4 times (0.02 in at 18:51 and 18:53,
+  0.04 in at 19:07 = **0.08 in of false rain**; first logged as 0.06 from
+  state changes, which hid the 18:53 report). Removed 2026-12-09 ~19:35:
+  today/month/year meters calibrated to 0.04 / 0.40 / 0.40 in (were 0.12 /
+  0.48 / 0.48); `sensor.weather_station_rain_total` left at 0.48 (it's a
+  running count), its long-term statistics sum lowered by 0.04 from the
+  18:00 hour and 0.04 from the 19:00 hour (recorder adjust_sum_statistics)
+  so the rain-per-day chart doesn't show them. The meters' calibrate looked
+  like a meter reset to the recorder, which added the new value to their
+  sums (month/year +0.40, today +0.04); those were taken out the same way.
+  Checked after: all four sums 0.40 from 18:00 on, 12-09 daily change
+  0.04 in (measured). The 5-min statistics for 18:00-19:05 dip a little
+  (adjustments start on the hour); they expire after ~10 days. Direction after remounting: same spread of positions as
   before (eyeballed); vane alignment not re-checked.
 - **Sensor box test (0.7.8 + HA, 2026-12-07):** Weather dashboard ->
   "Sensor box test" tab. Same plumbing and limits as vane calibration mode
