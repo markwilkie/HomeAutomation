@@ -9,6 +9,8 @@ Fits Wojtowicz's measured CO2-loss rate law (second order in excess CO2) in a ca
 | `runs.json` | Run-end readings 11-26 → 12-05 (kept because HA purges after ~10 days) |
 | `model_lib.py` | Chemistry constants (Plummer–Busenberg, borate pKa), speciation, `simulate()`, data loading |
 | `co2model.py` | Fits k per stretch (A, B pre-borate from PLAN.md; C post-borate) at TA 80/100/120; equilibrium table; forecasts |
+| `refit.py` | 2026-12-09 refit after the 3-point calibration: maps old readings to the new scale, boron from the weighed acid additions, k per stretch, forecasts |
+| `runs_dec.json` | Run-end readings 12-05 → 12-09 (from `runs.py` on a 12-05 → 12-09 `hall.json`; note `runs.py` writes `runs.json`, so rename its output) |
 | `resid.py` | Residuals by time of day, chlorinator on/off, effect of added CO2 or acid |
 
 Run from this folder (needs `numpy`, `scipy`): `python co2model.py`, `python resid.py`.
