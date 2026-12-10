@@ -364,6 +364,14 @@ views:
         name: pH alert below
       - entity: input_number.spa_ph_high
         name: pH alert above
+      - type: section
+        label: Aim bands (Spa graph lines; ORP floor = Chlorine Low below)
+      - entity: input_number.spa_orp_target_high_mv
+        name: ORP aim top
+      - entity: input_number.spa_ph_target_low
+        name: pH aim bottom
+      - entity: input_number.spa_ph_target_high
+        name: pH aim top
     - type: markdown
       content: Tune against test strips.
   - type: grid

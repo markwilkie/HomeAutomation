@@ -38,6 +38,28 @@ input_number:
     max: 9.0
     step: 0.05
     icon: mdi:ph
+  # Aim bands (owner 2026-12-09: chlorine at the low end, pH at the high end).
+  # Display only: the target lines on the Spa graphs; alerts keep the helpers above.
+  # ORP floor = spa_orp_low_mv (never cross it); aim between it and this top.
+  spa_orp_target_high_mv:
+    name: "Spa ORP aim: top of band"
+    min: 400
+    max: 1000
+    step: 5
+    unit_of_measurement: mV
+    icon: mdi:target
+  spa_ph_target_low:
+    name: "Spa pH aim: bottom of band"
+    min: 6.5
+    max: 9.0
+    step: 0.05
+    icon: mdi:target
+  spa_ph_target_high:
+    name: "Spa pH aim: top of band"
+    min: 6.5
+    max: 9.0
+    step: 0.05
+    icon: mdi:target
   # Added to the firmware's pH / ORP. Stopgaps until the probes are properly
   # calibrated (then set both back to 0). 2026-11-17, after swapping the
   # pH/ORP wires and a fresh fill: strip pH ~7.1 vs probe 7.72 -> -0.6; ORP
@@ -129,6 +151,31 @@ input_button:
     icon: mdi:hot-tub
 
 template:
+  # Aim-band lines for the Spa graphs: the helpers as sensors, so history and
+  # statistics graphs draw them on the same axis as pH / ORP (2026-12-09).
+  - sensor:
+      - name: "Spa ORP aim floor"
+        unique_id: spa_orp_aim_floor
+        state_class: measurement
+        unit_of_measurement: mV
+        icon: mdi:target
+        state: "{{ states('input_number.spa_orp_low_mv') | float(none) }}"
+      - name: "Spa ORP aim top"
+        unique_id: spa_orp_aim_top
+        state_class: measurement
+        unit_of_measurement: mV
+        icon: mdi:target
+        state: "{{ states('input_number.spa_orp_target_high_mv') | float(none) }}"
+      - name: "Spa pH aim low"
+        unique_id: spa_ph_aim_low
+        state_class: measurement
+        icon: mdi:target
+        state: "{{ states('input_number.spa_ph_target_low') | float(none) }}"
+      - name: "Spa pH aim high"
+        unique_id: spa_ph_aim_high
+        state_class: measurement
+        icon: mdi:target
+        state: "{{ states('input_number.spa_ph_target_high') | float(none) }}"
   - sensor:
       - name: "Spa water temperature"
         unique_id: spa_water_temperature
@@ -558,6 +605,9 @@ automation:
             - { entity: input_number.spa_orp_high_mv, min: 400, value: 800 }
             - { entity: input_number.spa_ph_low, min: 6.0, value: 7.2 }
             - { entity: input_number.spa_ph_high, min: 6.5, value: 7.8 }
+            - { entity: input_number.spa_orp_target_high_mv, min: 400, value: 700 }
+            - { entity: input_number.spa_ph_target_low, min: 6.5, value: 7.7 }
+            - { entity: input_number.spa_ph_target_high, min: 6.5, value: 7.8 }
             - { entity: input_number.spa_ph_offset, min: -6.0, value: 0 }
             - { entity: input_number.spa_orp_offset, min: -1000, value: 0 }
           sequence:
