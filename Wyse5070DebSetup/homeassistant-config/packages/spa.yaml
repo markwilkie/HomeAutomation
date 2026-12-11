@@ -12,54 +12,66 @@
 #     (that fails HA's numeric check; MiniSplit's RSSI sensor stuck for days).
 
 input_number:
+  # Green / yellow / red (owner 2026-12-11):
+  #   green  = ideal: between the two "green" helpers (owner 2026-12-09: chlorine
+  #            at the low end, pH at the high end). Also the Spa graph target lines.
+  #   yellow = fine but not ideal, not urgent: anywhere between green and red.
+  #            Reported in the weekly health email only, never alerted in HA.
+  #   red    = urgent: past a "red" helper. One phone alert per episode (see
+  #            "Alerts" below), and listed in the weekly email too.
+  # ORP has no red on the high side: too much chlorine is never urgent here.
   spa_orp_low_mv:
-    name: "Spa ORP: below this = chlorine Low"
+    name: "Spa ORP green from (bottom of ideal; below = yellow, label Low)"
     min: 300
     max: 900
     step: 5
     unit_of_measurement: mV
     icon: mdi:flask-minus
+  spa_orp_target_high_mv:
+    name: "Spa ORP green to (top of ideal; above = yellow)"
+    min: 400
+    max: 1000
+    step: 5
+    unit_of_measurement: mV
+    icon: mdi:target
+  spa_orp_urgent_mv:
+    name: "Spa ORP red below (urgent phone alert after 3 h)"
+    min: 300
+    max: 900
+    step: 5
+    unit_of_measurement: mV
+    icon: mdi:flask-empty-remove
   spa_orp_high_mv:
-    name: "Spa ORP: above this = chlorine High"
+    name: "Spa ORP label High above (still yellow, no alert)"
     min: 400
     max: 1000
     step: 5
     unit_of_measurement: mV
     icon: mdi:flask-plus
-  spa_ph_low:
-    name: "Spa pH alert below"
-    min: 6.0
-    max: 8.0
-    step: 0.05
-    icon: mdi:ph
-  spa_ph_high:
-    name: "Spa pH alert above"
-    min: 6.5
-    max: 9.0
-    step: 0.05
-    icon: mdi:ph
-  # Aim bands (owner 2026-12-09: chlorine at the low end, pH at the high end).
-  # Display only: the target lines on the Spa graphs; alerts keep the helpers above.
-  # ORP floor = spa_orp_low_mv (never cross it); aim between it and this top.
-  spa_orp_target_high_mv:
-    name: "Spa ORP aim: top of band"
-    min: 400
-    max: 1000
-    step: 5
-    unit_of_measurement: mV
-    icon: mdi:target
   spa_ph_target_low:
-    name: "Spa pH aim: bottom of band"
+    name: "Spa pH green from (bottom of ideal; below = yellow)"
     min: 6.5
     max: 9.0
     step: 0.05
     icon: mdi:target
   spa_ph_target_high:
-    name: "Spa pH aim: top of band"
+    name: "Spa pH green to (top of ideal; above = yellow)"
     min: 6.5
     max: 9.0
     step: 0.05
     icon: mdi:target
+  spa_ph_low:
+    name: "Spa pH red below (urgent phone alert after 30 min)"
+    min: 6.0
+    max: 8.0
+    step: 0.05
+    icon: mdi:ph
+  spa_ph_high:
+    name: "Spa pH red above (urgent phone alert after 30 min)"
+    min: 6.5
+    max: 9.0
+    step: 0.05
+    icon: mdi:ph
   # Added to the firmware's pH / ORP. Stopgaps until the probes are properly
   # calibrated (then set both back to 0). 2026-11-17, after swapping the
   # pH/ORP wires and a fresh fill: strip pH ~7.1 vs probe 7.72 -> -0.6; ORP
@@ -103,8 +115,10 @@ input_number:
 
 # No `initial:` on purpose: it would reset tuned values on every restart. A
 # brand-new input_number starts at its `min`, so the "spa_seed_thresholds"
-# automation below sets the starting values once (PLAN.md: Low < 650,
-# Good 650-800, High > 800; pH 7.2-7.8) and never touches them again.
+# automation below sets the starting values once and never touches them
+# again (2026-12-11 starting values: pH green 7.7-7.8, red < 7.0 / > 8.4;
+# ORP green 650-700 mV, red < 600 mV, label High > 800 mV). Red values are
+# general spa-chemistry guesses, not tuned on this spa.
 input_datetime:
   spa_last_ph_calibration:
     name: "Spa pH last calibrated"
@@ -150,7 +164,56 @@ input_button:
     name: "Spa: soak started"
     icon: mdi:hot-tub
 
+# "Already alerted" latches: on = this red episode already went to the phone.
+# Each red alert fires only while its latch is off and turns it on; the
+# matching "re-arm" automation turns it off once things have been out of red
+# for a while (6 h), so a reading flapping across the line alerts once, not
+# every crossing. Restored across restarts, so a restart doesn't re-alert.
+input_boolean:
+  alert_sent_spa_ph:
+    name: "Alert sent: spa pH red"
+    icon: mdi:bell-check
+  alert_sent_spa_orp:
+    name: "Alert sent: spa chlorine red"
+    icon: mdi:bell-check
+  alert_sent_spa_salt_shutdown:
+    name: "Alert sent: chlorinator shut down"
+    icon: mdi:bell-check
+  alert_sent_spa_fault:
+    name: "Alert sent: chlorinator no power"
+    icon: mdi:bell-check
+
 template:
+  # Colour of each reading against the helpers (green / yellow / red, see
+  # input_number above). Instant, no delay: the red alerts add their own.
+  - sensor:
+      - name: "Spa pH level"
+        unique_id: spa_ph_level
+        state: >-
+          {% set v = states('sensor.spa_ph') %}
+          {% if not is_number(v) %}{{ none }}
+          {% else %}{% set v = v | float %}
+          {% if v < states('input_number.spa_ph_low') | float(7.0)
+             or v > states('input_number.spa_ph_high') | float(8.4) %}red
+          {% elif states('input_number.spa_ph_target_low') | float(7.7) <= v
+             <= states('input_number.spa_ph_target_high') | float(7.8) %}green
+          {% else %}yellow{% endif %}{% endif %}
+        icon: >-
+          {{ {'green': 'mdi:check-circle', 'yellow': 'mdi:alert-circle-outline',
+              'red': 'mdi:alert-octagon'}.get(this.state, 'mdi:help-circle-outline') }}
+      - name: "Spa chlorine level"
+        unique_id: spa_orp_level
+        state: >-
+          {% set v = states('sensor.spa_orp') %}
+          {% if not is_number(v) %}{{ none }}
+          {% else %}{% set v = v | float %}
+          {% if v < states('input_number.spa_orp_urgent_mv') | float(600) %}red
+          {% elif states('input_number.spa_orp_low_mv') | float(650) <= v
+             <= states('input_number.spa_orp_target_high_mv') | float(700) %}green
+          {% else %}yellow{% endif %}{% endif %}
+        icon: >-
+          {{ {'green': 'mdi:check-circle', 'yellow': 'mdi:alert-circle-outline',
+              'red': 'mdi:alert-octagon'}.get(this.state, 'mdi:help-circle-outline') }}
   # Aim-band lines for the Spa graphs: the helpers as sensors, so history and
   # statistics graphs draw them on the same axis as pH / ORP (2026-12-09).
   - sensor:
@@ -603,8 +666,9 @@ automation:
           for_each:
             - { entity: input_number.spa_orp_low_mv, min: 300, value: 650 }
             - { entity: input_number.spa_orp_high_mv, min: 400, value: 800 }
-            - { entity: input_number.spa_ph_low, min: 6.0, value: 7.2 }
-            - { entity: input_number.spa_ph_high, min: 6.5, value: 7.8 }
+            - { entity: input_number.spa_ph_low, min: 6.0, value: 7.0 }
+            - { entity: input_number.spa_ph_high, min: 6.5, value: 8.4 }
+            - { entity: input_number.spa_orp_urgent_mv, min: 300, value: 600 }
             - { entity: input_number.spa_orp_target_high_mv, min: 400, value: 700 }
             - { entity: input_number.spa_ph_target_low, min: 6.5, value: 7.7 }
             - { entity: input_number.spa_ph_target_high, min: 6.5, value: 7.8 }
@@ -663,83 +727,219 @@ automation:
         data:
           timestamp: "{{ now().timestamp() }}"
 
-  # Alerts (PLAN.md Phase 6). Persistent notifications in HA; add a phone
-  # notify action here once one is set up.
+  # Alerts: red only (see input_number above for green / yellow / red). Each
+  # sends ONE phone alert per episode: its latch (input_boolean.alert_sent_*)
+  # blocks repeats until the reading has been out of red for 6 h straight.
+  # The wait restarts on every HA start, so a restart can delay re-arming but
+  # never leaves a latch stuck. Yellow (pH / ORP outside green, salt low,
+  # trends) goes to the weekly health email only; "salt low" was an HA alert
+  # until 2026-12-11.
   - id: spa_alert_salt_shutdown
     alias: "Spa alert: SmarterSpa shut down (salt over max)"
+    mode: restart
+    variables:
+      latch: input_boolean.alert_sent_spa_salt_shutdown
     triggers:
       - trigger: state
         entity_id: binary_sensor.smarterspa_salt_shutdown
         to: "on"
         for: "00:05:00"
+        id: red
+      - trigger: state
+        entity_id: binary_sensor.smarterspa_salt_shutdown
+        to: "off"
+        id: clear
+      - trigger: homeassistant
+        event: start
+        id: clear
     actions:
-      - action: persistent_notification.create
-        data:
-          notification_id: spa_salt_shutdown
-          title: "Spa: chlorinator shut down"
-          message: "SmarterSpa shows red + yellow: salt over maximum. It has stopped generating chlorine."
+      - choose:
+          - conditions: "{{ trigger.id == 'red' and is_state(latch, 'off') }}"
+            sequence:
+              - action: input_boolean.turn_on
+                target: { entity_id: "{{ latch }}" }
+              - action: notify.mobile_app_pixel_10_pro_xl
+                data:
+                  title: "Spa: chlorinator shut down"
+                  message: "SmarterSpa shows red + yellow: salt over maximum. It has stopped generating chlorine."
+                  data: { tag: spa_salt_shutdown }
+              - action: persistent_notification.create
+                data:
+                  notification_id: spa_salt_shutdown
+                  title: "Spa: chlorinator shut down"
+                  message: "SmarterSpa shows red + yellow: salt over maximum. It has stopped generating chlorine."
+          - conditions: "{{ trigger.id == 'clear' and is_state(latch, 'on') }}"
+            sequence:
+              - wait_template: "{{ not is_state('binary_sensor.smarterspa_salt_shutdown', 'off') }}"
+                timeout: "06:00:00"
+                continue_on_timeout: true
+              - if: "{{ not wait.completed }}"
+                then:
+                  - action: input_boolean.turn_off
+                    target: { entity_id: "{{ latch }}" }
+                  - action: persistent_notification.dismiss
+                    data: { notification_id: spa_salt_shutdown }
 
   - id: spa_alert_fault
     alias: "Spa alert: SmarterSpa fault / no power"
+    mode: restart
+    variables:
+      latch: input_boolean.alert_sent_spa_fault
     triggers:
       - trigger: state
         entity_id: binary_sensor.smarterspa_fault
         to: "on"
         for: "00:10:00"
-    actions:
-      - action: persistent_notification.create
-        data:
-          notification_id: spa_fault
-          title: "Spa: chlorinator has no power"
-          message: "No SmarterSpa lights or standby blink for 10 minutes: check its power / GFCI."
-
-  - id: spa_alert_salt_low
-    alias: "Spa alert: salt low"
-    triggers:
+        id: red
       - trigger: state
-        entity_id: binary_sensor.smarterspa_salt_low
-        to: "on"
-        for: "00:30:00"
+        entity_id: binary_sensor.smarterspa_fault
+        to: "off"
+        id: clear
+      - trigger: homeassistant
+        event: start
+        id: clear
     actions:
-      - action: persistent_notification.create
-        data:
-          notification_id: spa_salt_low
-          title: "Spa: salt low"
-          message: "SmarterSpa is generating with the red (salt low) light. Add salt."
+      - choose:
+          - conditions: "{{ trigger.id == 'red' and is_state(latch, 'off') }}"
+            sequence:
+              - action: input_boolean.turn_on
+                target: { entity_id: "{{ latch }}" }
+              - action: notify.mobile_app_pixel_10_pro_xl
+                data:
+                  title: "Spa: chlorinator has no power"
+                  message: "No SmarterSpa lights or standby blink for 10 minutes: check its power / GFCI."
+                  data: { tag: spa_fault }
+              - action: persistent_notification.create
+                data:
+                  notification_id: spa_fault
+                  title: "Spa: chlorinator has no power"
+                  message: "No SmarterSpa lights or standby blink for 10 minutes: check its power / GFCI."
+          - conditions: "{{ trigger.id == 'clear' and is_state(latch, 'on') }}"
+            sequence:
+              - wait_template: "{{ not is_state('binary_sensor.smarterspa_fault', 'off') }}"
+                timeout: "06:00:00"
+                continue_on_timeout: true
+              - if: "{{ not wait.completed }}"
+                then:
+                  - action: input_boolean.turn_off
+                    target: { entity_id: "{{ latch }}" }
+                  - action: persistent_notification.dismiss
+                    data: { notification_id: spa_fault }
 
   - id: spa_alert_ph
     alias: "Spa alert: pH out of range"
+    description: "Red pH (outside the two red helpers) for 30 min. One alert per episode."
+    mode: restart
+    variables:
+      latch: input_boolean.alert_sent_spa_ph
     triggers:
       - trigger: numeric_state
         entity_id: sensor.spa_ph
         below: input_number.spa_ph_low
         for: "00:30:00"
+        id: red
       - trigger: numeric_state
         entity_id: sensor.spa_ph
         above: input_number.spa_ph_high
         for: "00:30:00"
+        id: red
+      - trigger: template
+        value_template: >-
+          {% set v = states('sensor.spa_ph') %}
+          {{ is_number(v) and states('input_number.spa_ph_low') | float(7.0) <= v | float
+             <= states('input_number.spa_ph_high') | float(8.4) }}
+        id: clear
+      - trigger: homeassistant
+        event: start
+        id: clear
     # No pump condition since 2026-12-09: sensor.spa_ph is continuous and temperature-compensated.
-    # (The old live-only condition skipped any crossing whose 30 min ended while the pump was idle.)
     actions:
-      - action: persistent_notification.create
-        data:
-          notification_id: spa_ph
-          title: "Spa: pH {{ states('sensor.spa_ph') }}"
-          message: >-
-            pH has been outside {{ states('input_number.spa_ph_low') }}-{{ states('input_number.spa_ph_high') }}
-            for 30 minutes.
+      - choose:
+          - conditions: "{{ trigger.id == 'red' and is_state(latch, 'off') }}"
+            sequence:
+              - action: input_boolean.turn_on
+                target: { entity_id: "{{ latch }}" }
+              - action: notify.mobile_app_pixel_10_pro_xl
+                data:
+                  title: "Spa: pH {{ states('sensor.spa_ph') }} (urgent)"
+                  message: >-
+                    pH has been outside {{ states('input_number.spa_ph_low') }}-{{ states('input_number.spa_ph_high') }}
+                    for 30 minutes. You won't be alerted again until it has been back inside for 6 hours.
+                  data: { tag: spa_ph }
+              - action: persistent_notification.create
+                data:
+                  notification_id: spa_ph
+                  title: "Spa: pH {{ states('sensor.spa_ph') }} (urgent)"
+                  message: >-
+                    pH has been outside {{ states('input_number.spa_ph_low') }}-{{ states('input_number.spa_ph_high') }}
+                    for 30 minutes.
+          - conditions: "{{ trigger.id == 'clear' and is_state(latch, 'on') }}"
+            sequence:
+              - wait_template: >-
+                  {% set v = states('sensor.spa_ph') %}
+                  {{ not (is_number(v) and states('input_number.spa_ph_low') | float(7.0) <= v | float
+                     <= states('input_number.spa_ph_high') | float(8.4)) }}
+                timeout: "06:00:00"
+                continue_on_timeout: true
+              - if: "{{ not wait.completed }}"
+                then:
+                  - action: input_boolean.turn_off
+                    target: { entity_id: "{{ latch }}" }
+                  - action: persistent_notification.dismiss
+                    data: { notification_id: spa_ph }
 
   - id: spa_alert_chlorine_low
     alias: "Spa alert: chlorine low"
+    description: "Red ORP (below the red helper) for 3 h. One alert per episode."
+    mode: restart
+    variables:
+      latch: input_boolean.alert_sent_spa_orp
+    # 3 h, not 1: the ORP probe is old and settles slowly, so short dips aren't
+    # worth an alert (2026-12-11). No pump condition since 2026-12-09.
     triggers:
-      - trigger: state
-        entity_id: sensor.spa_chlorine
-        to: "Low"
-        for: "01:00:00"
-    # No pump condition since 2026-12-09 (continuous, compensated ORP).
+      - trigger: numeric_state
+        entity_id: sensor.spa_orp
+        below: input_number.spa_orp_urgent_mv
+        for: "03:00:00"
+        id: red
+      - trigger: template
+        value_template: >-
+          {% set v = states('sensor.spa_orp') %}
+          {{ is_number(v) and v | float >= states('input_number.spa_orp_urgent_mv') | float(600) }}
+        id: clear
+      - trigger: homeassistant
+        event: start
+        id: clear
     actions:
-      - action: persistent_notification.create
-        data:
-          notification_id: spa_chlorine_low
-          title: "Spa: chlorine low"
-          message: "ORP {{ states('sensor.spa_orp') }} mV has read Low for an hour."
+      - choose:
+          - conditions: "{{ trigger.id == 'red' and is_state(latch, 'off') }}"
+            sequence:
+              - action: input_boolean.turn_on
+                target: { entity_id: "{{ latch }}" }
+              - action: notify.mobile_app_pixel_10_pro_xl
+                data:
+                  title: "Spa: chlorine very low (urgent)"
+                  message: >-
+                    ORP {{ states('sensor.spa_orp') }} mV, below {{ states('input_number.spa_orp_urgent_mv') | int }} mV
+                    for 3 hours. You won't be alerted again until it has been back above for 6 hours.
+                  data: { tag: spa_orp }
+              - action: persistent_notification.create
+                data:
+                  notification_id: spa_chlorine_low
+                  title: "Spa: chlorine very low (urgent)"
+                  message: >-
+                    ORP {{ states('sensor.spa_orp') }} mV, below {{ states('input_number.spa_orp_urgent_mv') | int }} mV
+                    for 3 hours.
+          - conditions: "{{ trigger.id == 'clear' and is_state(latch, 'on') }}"
+            sequence:
+              - wait_template: >-
+                  {% set v = states('sensor.spa_orp') %}
+                  {{ not (is_number(v) and v | float >= states('input_number.spa_orp_urgent_mv') | float(600)) }}
+                timeout: "06:00:00"
+                continue_on_timeout: true
+              - if: "{{ not wait.completed }}"
+                then:
+                  - action: input_boolean.turn_off
+                    target: { entity_id: "{{ latch }}" }
+                  - action: persistent_notification.dismiss
+                    data: { notification_id: spa_chlorine_low }

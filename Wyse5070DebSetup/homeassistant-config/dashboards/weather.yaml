@@ -379,7 +379,11 @@ views:
         columns: full
       entities:
       - input_number.weather_high_wind_alert_gust
+      - entity: input_boolean.alert_sent_weather_high_wind
+        name: High wind alert sent; re-arms after 6 h calm
       - input_number.weather_storm_alert_pressure
+      - entity: input_boolean.alert_sent_weather_storm
+        name: Storm alert sent; re-arms after 6 h calm
       - input_number.weather_station_vane_offset
 
 - title: Station

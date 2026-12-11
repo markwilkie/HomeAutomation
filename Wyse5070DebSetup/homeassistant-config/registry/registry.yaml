@@ -211,8 +211,6 @@ entities:
     area: under_deck
   automation.spa_alert_ph_out_of_range:
     area: under_deck
-  automation.spa_alert_salt_low:
-    area: under_deck
   automation.spa_alert_smarterspa_fault_no_power:
     area: under_deck
   automation.spa_alert_smarterspa_shut_down_salt_over_max:
@@ -335,6 +333,8 @@ entities:
     area: under_deck
   input_number.spa_orp_offset:
     area: under_deck
+  input_number.spa_orp_urgent_mv:
+    area: under_deck
   input_number.spa_ph_high:
     area: under_deck
   input_number.spa_ph_low:
@@ -421,6 +421,8 @@ entities:
     hidden: true
   sensor.spa_chlorine:
     area: under_deck
+  sensor.spa_chlorine_level:
+    area: under_deck
   sensor.spa_electrode_hours:
     area: under_deck
   sensor.spa_electrode_hours_raw:
@@ -459,6 +461,8 @@ entities:
     name: Spa ORP (raw)
     hidden: true
   sensor.spa_ph:
+    area: under_deck
+  sensor.spa_ph_level:
     area: under_deck
   sensor.spa_ph_5_min:
     area: under_deck

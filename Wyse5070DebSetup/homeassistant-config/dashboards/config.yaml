@@ -350,30 +350,42 @@ views:
   - type: grid
     cards:
     - type: heading
-      heading: Spa alert thresholds
+      heading: Spa thresholds (green / yellow / red)
       icon: mdi:alert-circle-outline
+    - type: markdown
+      content: |-
+        **Green** = ideal, between the two green values (the target lines on the Spa graphs).
+        **Yellow** = fine but not ideal, not urgent: anywhere between green and red. Weekly health email only.
+        **Red** = urgent: one phone alert, then no repeats until it has been out of red for 6 hours. Also listed in the weekly email.
+        Tune green against test strips.
     - type: entities
       grid_options:
         columns: full
       entities:
-      - entity: input_number.spa_orp_low_mv
-        name: Chlorine Low below
-      - entity: input_number.spa_orp_high_mv
-        name: Chlorine High above
-      - entity: input_number.spa_ph_low
-        name: pH alert below
-      - entity: input_number.spa_ph_high
-        name: pH alert above
       - type: section
-        label: Aim bands (Spa graph lines; ORP floor = Chlorine Low below)
-      - entity: input_number.spa_orp_target_high_mv
-        name: ORP aim top
+        label: pH
+      - entity: sensor.spa_ph_level
+        name: pH now
       - entity: input_number.spa_ph_target_low
-        name: pH aim bottom
+        name: Green from
       - entity: input_number.spa_ph_target_high
-        name: pH aim top
-    - type: markdown
-      content: Tune against test strips.
+        name: Green to
+      - entity: input_number.spa_ph_low
+        name: Red below (alert after 30 min)
+      - entity: input_number.spa_ph_high
+        name: Red above (alert after 30 min)
+      - type: section
+        label: Chlorine (ORP)
+      - entity: sensor.spa_chlorine_level
+        name: Chlorine now
+      - entity: input_number.spa_orp_low_mv
+        name: Green from (below = label Low)
+      - entity: input_number.spa_orp_target_high_mv
+        name: Green to
+      - entity: input_number.spa_orp_urgent_mv
+        name: Red below (alert after 3 h)
+      - entity: input_number.spa_orp_high_mv
+        name: Label High above (still yellow)
   - type: grid
     cards:
     - type: heading
@@ -381,16 +393,26 @@ views:
       icon: mdi:bell-cog
     - type: entities
       entities:
+      - type: section
+        label: Red alerts (phone, once per episode)
       - entity: automation.spa_alert_chlorine_low
-        name: 'Alert: chlorine low'
+        name: 'Alert: chlorine very low'
+      - entity: input_boolean.alert_sent_spa_orp
+        name: 'Sent; re-arms after 6 h out of red'
       - entity: automation.spa_alert_ph_out_of_range
-        name: 'Alert: pH out of range'
-      - entity: automation.spa_alert_salt_low
-        name: 'Alert: salt low'
+        name: 'Alert: pH red'
+      - entity: input_boolean.alert_sent_spa_ph
+        name: 'Sent; re-arms after 6 h out of red'
       - entity: automation.spa_alert_smarterspa_fault_no_power
         name: 'Alert: SmarterSpa fault / no power'
+      - entity: input_boolean.alert_sent_spa_fault
+        name: 'Sent; re-arms after 6 h out of red'
       - entity: automation.spa_alert_smarterspa_shut_down_salt_over_max
         name: 'Alert: salt shutdown'
+      - entity: input_boolean.alert_sent_spa_salt_shutdown
+        name: 'Sent; re-arms after 6 h out of red'
+      - type: section
+        label: Calibration
       - entity: automation.spa_record_ph_calibration_date
         name: Record pH calibration date
       - entity: automation.spa_record_orp_calibration_date

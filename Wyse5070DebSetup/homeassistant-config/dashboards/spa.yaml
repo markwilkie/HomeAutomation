@@ -51,19 +51,19 @@ views:
       needle: true
       grid_options:
         columns: full
-      # Aim (owner 2026-12-09): chlorine at the low end. Red below the 650 floor, green
-      # 650-700 = where we want it, yellow 700-800 = fine but higher than needed.
-      # Gauge segments can't follow the helpers; keep in step with spa_orp_low_mv /
-      # spa_orp_target_high_mv / spa_orp_high_mv by hand.
+      # Green / yellow / red (owner 2026-12-11, see packages/spa.yaml): green 650-700
+      # (ideal), yellow 600-650 and above 700 (not urgent), red below 600 (urgent).
+      # Gauge segments can't follow the helpers; keep in step with spa_orp_urgent_mv /
+      # spa_orp_low_mv / spa_orp_target_high_mv by hand.
       segments:
       - from: 400
         color: '#db4437'
+      - from: 600
+        color: '#fdd835'
       - from: 650
         color: '#43a047'
       - from: 700
         color: '#fdd835'
-      - from: 800
-        color: '#ffa600'
     - type: gauge
       entity: sensor.spa_ph_5_min
       name: pH
@@ -72,18 +72,19 @@ views:
       needle: true
       grid_options:
         columns: full
-      # Aim (owner 2026-12-09): pH at the high end. Green 7.7-7.8, yellow 7.8-8.0 = dose
-      # soon, red above 8.0 and below 7.2. Keep in step with spa_ph_target_low/high by hand.
+      # Green / yellow / red (owner 2026-12-11, see packages/spa.yaml): green 7.7-7.8
+      # (ideal), yellow 7.0-7.7 and 7.8-8.4 (not urgent), red below 7.0 / above 8.4.
+      # Keep in step with spa_ph_low/high and spa_ph_target_low/high by hand.
       segments:
       - from: 6.5
         color: '#db4437'
-      - from: 7.2
+      - from: 7.0
         color: '#fdd835'
       - from: 7.7
         color: '#43a047'
       - from: 7.8
         color: '#fdd835'
-      - from: 8.0
+      - from: 8.4
         color: '#db4437'
   - type: grid
     cards:

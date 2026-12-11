@@ -275,6 +275,11 @@ and ORP calibration stores one offset against a reference solution.
   `deploy.sh`. Entity renames and the dashboard: `SpaV2/homeassistant/` (steps in its README).
 - Alerts (persistent notifications): salt shutdown (5 min), fault / no power (10 min), salt low (30 min),
   pH outside the helper range for 30 min while live, chlorine label **Low** for 1 h while live.
+  **Superseded 2026-12-11 (owner):** green / yellow / red tiers. Green = ideal (the aim band), yellow =
+  not ideal but not urgent (weekly health email only), red = urgent: one phone + persistent alert per
+  episode, re-armed after 6 h out of red. Red: pH < 7.0 / > 8.4 for 30 min, ORP < 600 mV for 3 h,
+  salt shutdown, fault / no power. Salt low is yellow (email only). Red values are general
+  spa-chemistry guesses, not tuned here. Details: packages/spa.yaml, history/alert-tiers-2026-12-11.md.
 - **Spa** sidebar dashboard (`/spa-dashboard`, from `spa_dashboard.yaml`): tiles, pH gauge, 24 h graphs, details,
   calibration buttons and threshold helpers.
 - **Exit:** alerts fire on test values.

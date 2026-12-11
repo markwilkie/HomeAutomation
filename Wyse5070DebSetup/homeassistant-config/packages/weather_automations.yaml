@@ -141,8 +141,9 @@ input_number:
     step: 0.1
     mode: box
     icon: mdi:sun-wireless
+  # Red (urgent) thresholds: one phone alert per episode, see "Alerts" below.
   weather_high_wind_alert_gust:
-    name: High wind alert at gust
+    name: High wind red at gust (urgent phone alert)
     min: 0
     max: 60
     step: 0.1
@@ -150,13 +151,23 @@ input_number:
     mode: box
     icon: mdi:weather-windy-variant
   weather_storm_alert_pressure:
-    name: Storm alert at pressure
+    name: Storm red below pressure (urgent phone alert)
     min: 28
     max: 31
     step: 0.01
     unit_of_measurement: inHg
     mode: box
     icon: mdi:gauge-low
+
+# "Already alerted" latches (same pattern as packages/spa.yaml): on = this
+# episode already went to the phone; re-armed after 6 h out of red.
+input_boolean:
+  alert_sent_weather_high_wind:
+    name: "Alert sent: high wind"
+    icon: mdi:bell-check
+  alert_sent_weather_storm:
+    name: "Alert sent: storm"
+    icon: mdi:bell-check
 
 template:
 - binary_sensor:
@@ -521,52 +532,112 @@ automation:
         target:
           entity_id: "{{ repeat.item }}"
 
-# --- Alerts (at most one per hour / three hours).
+# --- Alerts: red only, ONE phone alert per episode (owner 2026-12-11; until
+# then a cooldown let high wind alert 5 times in the week of Dec 4-10). The
+# latch blocks repeats until the weather has been out of red for 6 h straight;
+# the wait restarts on every HA start, so a latch can't get stuck.
 - id: weather_high_wind_alert
   alias: Weather - high wind alert
-  description: Replaces SmartThings "High Wind Alert".
-  mode: single
+  description: Replaces SmartThings "High Wind Alert". One alert per windy spell.
+  mode: restart
+  variables:
+    latch: input_boolean.alert_sent_weather_high_wind
   triggers:
   - trigger: numeric_state
     entity_id: sensor.weather_station_wind_gust
     above: input_number.weather_high_wind_alert_gust
-  conditions:
-  - condition: template
-    value_template: >-
-      {% set last = this.attributes.last_triggered %}
-      {{ last is none or (now() - last).total_seconds() > 3600 }}
+    id: red
+  - trigger: numeric_state
+    entity_id: sensor.weather_station_wind_gust
+    below: input_number.weather_high_wind_alert_gust
+    id: clear
+  - trigger: homeassistant
+    event: start
+    id: clear
   actions:
-  - action: notify.mobile_app_pixel_10_pro_xl
-    data:
-      title: High wind
-      message: >-
-        Gust {{ states('sensor.weather_station_wind_gust') | float(0) | round(1) }} kn
-        from {{ states('sensor.weather_station_wind_from') }}
-        (mean {{ states('sensor.weather_station_wind_speed') | float(0) | round(1) }} kn)
+  - choose:
+    - conditions: "{{ trigger.id == 'red' and is_state(latch, 'off') }}"
+      sequence:
+      - action: input_boolean.turn_on
+        target: { entity_id: "{{ latch }}" }
+      - action: notify.mobile_app_pixel_10_pro_xl
+        data:
+          title: High wind
+          message: >-
+            Gust {{ states('sensor.weather_station_wind_gust') | float(0) | round(1) }} kn
+            from {{ states('sensor.weather_station_wind_from') }}
+            (mean {{ states('sensor.weather_station_wind_speed') | float(0) | round(1) }} kn).
+            No more wind alerts until gusts stay below
+            {{ states('input_number.weather_high_wind_alert_gust') }} kn for 6 h.
+          data: { tag: weather_high_wind }
+    - conditions: "{{ trigger.id == 'clear' and is_state(latch, 'on') }}"
+      sequence:
+      - wait_template: >-
+          {% set g = states('sensor.weather_station_wind_gust') %}
+          {{ not (is_number(g) and g | float <= states('input_number.weather_high_wind_alert_gust') | float(0)) }}
+        timeout: "06:00:00"
+        continue_on_timeout: true
+      - if: "{{ not wait.completed }}"
+        then:
+        - action: input_boolean.turn_off
+          target: { entity_id: "{{ latch }}" }
 
 - id: weather_storm_alert
   alias: Weather - storm alert
   description: >-
     Replaces SmartThings "Storm Alert": low pressure, or pressure falling very
-    rapidly (> 6 hPa in 3 h, sensor.weather_station_pressure_trend).
-  mode: single
+    rapidly (> 6 hPa in 3 h, sensor.weather_station_pressure_trend). One alert per storm.
+  mode: restart
+  variables:
+    latch: input_boolean.alert_sent_weather_storm
+    calm: >-
+      {% set p = states('sensor.weather_station_pressure') %}
+      {{ is_number(p) and p | float >= states('input_number.weather_storm_alert_pressure') | float(0)
+         and not is_state('sensor.weather_station_pressure_trend', 'falling very rapidly') }}
   triggers:
   - trigger: numeric_state
     entity_id: sensor.weather_station_pressure
     below: input_number.weather_storm_alert_pressure
+    id: red
   - trigger: state
     entity_id: sensor.weather_station_pressure_trend
     to: falling very rapidly
-  conditions:
-  - condition: template
-    value_template: >-
-      {% set last = this.attributes.last_triggered %}
-      {{ last is none or (now() - last).total_seconds() > 10800 }}
+    id: red
+  - trigger: numeric_state
+    entity_id: sensor.weather_station_pressure
+    above: input_number.weather_storm_alert_pressure
+    id: clear
+  - trigger: state
+    entity_id: sensor.weather_station_pressure_trend
+    from: falling very rapidly
+    id: clear
+  - trigger: homeassistant
+    event: start
+    id: clear
   actions:
-  - action: notify.mobile_app_pixel_10_pro_xl
-    data:
-      title: Storm alert
-      message: >-
-        Pressure {{ states('sensor.weather_station_pressure') | float(0) | round(2) }} inHg,
-        {{ states('sensor.weather_station_pressure_trend') }}
-        ({{ state_attr('sensor.weather_station_pressure_trend', 'change_hpa_3h') }} hPa in 3 h)
+  - choose:
+    - conditions: "{{ trigger.id == 'red' and is_state(latch, 'off') }}"
+      sequence:
+      - action: input_boolean.turn_on
+        target: { entity_id: "{{ latch }}" }
+      - action: notify.mobile_app_pixel_10_pro_xl
+        data:
+          title: Storm alert
+          message: >-
+            Pressure {{ states('sensor.weather_station_pressure') | float(0) | round(2) }} inHg,
+            {{ states('sensor.weather_station_pressure_trend') }}
+            ({{ state_attr('sensor.weather_station_pressure_trend', 'change_hpa_3h') }} hPa in 3 h).
+            No more storm alerts until it has been calm for 6 h.
+          data: { tag: weather_storm }
+    - conditions: "{{ trigger.id == 'clear' and is_state(latch, 'on') and calm }}"
+      sequence:
+      - wait_template: >-
+          {% set p = states('sensor.weather_station_pressure') %}
+          {{ not (is_number(p) and p | float >= states('input_number.weather_storm_alert_pressure') | float(0)
+             and not is_state('sensor.weather_station_pressure_trend', 'falling very rapidly')) }}
+        timeout: "06:00:00"
+        continue_on_timeout: true
+      - if: "{{ not wait.completed }}"
+        then:
+        - action: input_boolean.turn_off
+          target: { entity_id: "{{ latch }}" }
