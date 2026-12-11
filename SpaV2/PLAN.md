@@ -278,10 +278,11 @@ and ORP calibration stores one offset against a reference solution.
   **Superseded 2026-12-11 (owner):** green / yellow / red tiers. Green = ideal (the aim band), yellow =
   not ideal but not urgent (weekly health email only), red = urgent: one phone + persistent alert per
   episode, re-armed after 6 h out of red. Red: pH < 7.0 / > 8.4 for 30 min, ORP < 600 mV for 3 h,
-  salt shutdown, fault / no power. Salt low is yellow (email only). Red values are general
+  ORP > 850 mV for 3 h (not within 24 h of a logged Boost / MPS), salt shutdown, fault / no power. Salt low is yellow (email only). Red values are general
   spa-chemistry guesses, not tuned here. Details: packages/spa.yaml, history/alert-tiers-2026-12-11.md.
 - **Spa** sidebar dashboard (`/spa-dashboard`, from `spa_dashboard.yaml`): tiles, pH gauge, 24 h graphs, details,
-  calibration buttons and threshold helpers.
+  calibration buttons and threshold helpers. (Now `homeassistant-config/dashboards/spa.yaml`, with tabs since
+  2026-12-11: Spa, Settings, Calibration, Device.)
 - **Exit:** alerts fire on test values.
 
 ### Phase 7 — Hardening & install

@@ -19,7 +19,9 @@ input_number:
   #            Reported in the weekly health email only, never alerted in HA.
   #   red    = urgent: past a "red" helper. One phone alert per episode (see
   #            "Alerts" below), and listed in the weekly email too.
-  # ORP has no red on the high side: too much chlorine is never urgent here.
+  # ORP red on both sides: very low (not sanitizing) and very high (e.g. the
+  # chlorinator stuck on). Red high is skipped for 24 h after Boost or MPS is
+  # logged on the dashboard, since those raise ORP on purpose.
   spa_orp_low_mv:
     name: "Spa ORP green from (bottom of ideal; below = yellow, label Low)"
     min: 300
@@ -41,8 +43,10 @@ input_number:
     step: 5
     unit_of_measurement: mV
     icon: mdi:flask-empty-remove
+  # Was the "High" label line (800, yellow) until 2026-12-11; now red, and the
+  # label High still starts here.
   spa_orp_high_mv:
-    name: "Spa ORP label High above (still yellow, no alert)"
+    name: "Spa ORP red above (urgent phone alert after 3 h; label High)"
     min: 400
     max: 1000
     step: 5
@@ -117,7 +121,8 @@ input_number:
 # brand-new input_number starts at its `min`, so the "spa_seed_thresholds"
 # automation below sets the starting values once and never touches them
 # again (2026-12-11 starting values: pH green 7.7-7.8, red < 7.0 / > 8.4;
-# ORP green 650-700 mV, red < 600 mV, label High > 800 mV). Red values are
+# ORP green 650-700 mV, red < 600 / > 850 mV). 850: since calibration
+# (~Nov 23) the daily ORP high never passed 795 mV (measured, statistics). Red values are
 # general spa-chemistry guesses, not tuned on this spa.
 input_datetime:
   spa_last_ph_calibration:
@@ -176,6 +181,9 @@ input_boolean:
   alert_sent_spa_orp:
     name: "Alert sent: spa chlorine red"
     icon: mdi:bell-check
+  alert_sent_spa_orp_high:
+    name: "Alert sent: spa chlorine too high"
+    icon: mdi:bell-check
   alert_sent_spa_salt_shutdown:
     name: "Alert sent: chlorinator shut down"
     icon: mdi:bell-check
@@ -207,7 +215,8 @@ template:
           {% set v = states('sensor.spa_orp') %}
           {% if not is_number(v) %}{{ none }}
           {% else %}{% set v = v | float %}
-          {% if v < states('input_number.spa_orp_urgent_mv') | float(600) %}red
+          {% if v < states('input_number.spa_orp_urgent_mv') | float(600)
+             or v > states('input_number.spa_orp_high_mv') | float(850) %}red
           {% elif states('input_number.spa_orp_low_mv') | float(650) <= v
              <= states('input_number.spa_orp_target_high_mv') | float(700) %}green
           {% else %}yellow{% endif %}{% endif %}
@@ -665,7 +674,7 @@ automation:
       - repeat:
           for_each:
             - { entity: input_number.spa_orp_low_mv, min: 300, value: 650 }
-            - { entity: input_number.spa_orp_high_mv, min: 400, value: 800 }
+            - { entity: input_number.spa_orp_high_mv, min: 400, value: 850 }
             - { entity: input_number.spa_ph_low, min: 6.0, value: 7.0 }
             - { entity: input_number.spa_ph_high, min: 6.5, value: 8.4 }
             - { entity: input_number.spa_orp_urgent_mv, min: 300, value: 600 }
@@ -943,3 +952,69 @@ automation:
                     target: { entity_id: "{{ latch }}" }
                   - action: persistent_notification.dismiss
                     data: { notification_id: spa_chlorine_low }
+
+  - id: spa_alert_chlorine_high
+    alias: "Spa alert: chlorine too high"
+    description: >-
+      Red ORP (above the red-high helper) for 3 h, not counting the 24 h after
+      Boost or MPS is logged. One alert per episode.
+    mode: restart
+    variables:
+      latch: input_boolean.alert_sent_spa_orp_high
+    triggers:
+      # Template, not numeric_state: it re-checks as the 24 h Boost/MPS window
+      # runs out (now() updates it every minute), so a high that outlasts the
+      # window still alerts.
+      - trigger: template
+        value_template: >-
+          {% set v = states('sensor.spa_orp') %}
+          {% set ns = namespace(recent=false) %}
+          {% for e in ['input_button.spa_log_boost', 'input_button.spa_log_mps'] %}
+            {% set t = as_datetime(states(e), none) %}
+            {% if t is not none and now() - t < timedelta(hours=24) %}{% set ns.recent = true %}{% endif %}
+          {% endfor %}
+          {{ is_number(v) and v | float > states('input_number.spa_orp_high_mv') | float(850) and not ns.recent }}
+        for: "03:00:00"
+        id: red
+      - trigger: template
+        value_template: >-
+          {% set v = states('sensor.spa_orp') %}
+          {{ is_number(v) and v | float <= states('input_number.spa_orp_high_mv') | float(850) }}
+        id: clear
+      - trigger: homeassistant
+        event: start
+        id: clear
+    actions:
+      - choose:
+          - conditions: "{{ trigger.id == 'red' and is_state(latch, 'off') }}"
+            sequence:
+              - action: input_boolean.turn_on
+                target: { entity_id: "{{ latch }}" }
+              - action: notify.mobile_app_pixel_10_pro_xl
+                data:
+                  title: "Spa: chlorine too high (urgent)"
+                  message: >-
+                    ORP {{ states('sensor.spa_orp') }} mV, above {{ states('input_number.spa_orp_high_mv') | int }} mV
+                    for 3 hours with no Boost or MPS logged. Is the chlorinator stuck on?
+                    You won't be alerted again until it has been back below for 6 hours.
+                  data: { tag: spa_orp_high }
+              - action: persistent_notification.create
+                data:
+                  notification_id: spa_chlorine_high
+                  title: "Spa: chlorine too high (urgent)"
+                  message: >-
+                    ORP {{ states('sensor.spa_orp') }} mV, above {{ states('input_number.spa_orp_high_mv') | int }} mV
+                    for 3 hours with no Boost or MPS logged.
+          - conditions: "{{ trigger.id == 'clear' and is_state(latch, 'on') }}"
+            sequence:
+              - wait_template: >-
+                  {% set v = states('sensor.spa_orp') %}
+                  {{ not (is_number(v) and v | float <= states('input_number.spa_orp_high_mv') | float(850)) }}
+                timeout: "06:00:00"
+                continue_on_timeout: true
+              - if: "{{ not wait.completed }}"
+                then:
+                  - action: input_boolean.turn_off
+                    target: { entity_id: "{{ latch }}" }
+                  - action: persistent_notification.dismiss
+                    data: { notification_id: spa_chlorine_high }

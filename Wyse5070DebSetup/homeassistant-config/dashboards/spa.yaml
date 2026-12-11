@@ -1,5 +1,7 @@
 # Dashboard 'Spa' (/spa-dashboard). Deployed by deploy.sh; edit here, not in the HA UI.
-# Calibration buttons and thresholds live on the Config dashboard (config.yaml).
+# Tabs (2026-12-11, like Weather): Spa (readings, graphs, log), Settings
+# (green / yellow / red thresholds and the red alerts), Calibration, Device
+# (electrode and Spa Monitor). Moved here from the Config dashboard's Under Deck.
 #
 # Layout: Now and Details on top, then the 24 h and 7 day graphs as full-width
 # sections (column_span 3, three graphs per row, each with a pump or chlorinator
@@ -52,9 +54,9 @@ views:
       grid_options:
         columns: full
       # Green / yellow / red (owner 2026-12-11, see packages/spa.yaml): green 650-700
-      # (ideal), yellow 600-650 and above 700 (not urgent), red below 600 (urgent).
+      # (ideal), yellow 600-650 and 700-850 (not urgent), red below 600 / above 850 (urgent).
       # Gauge segments can't follow the helpers; keep in step with spa_orp_urgent_mv /
-      # spa_orp_low_mv / spa_orp_target_high_mv by hand.
+      # spa_orp_low_mv / spa_orp_target_high_mv / spa_orp_high_mv by hand.
       segments:
       - from: 400
         color: '#db4437'
@@ -64,6 +66,8 @@ views:
         color: '#43a047'
       - from: 700
         color: '#fdd835'
+      - from: 850
+        color: '#db4437'
     - type: gauge
       entity: sensor.spa_ph_5_min
       name: pH
@@ -289,6 +293,176 @@ views:
       - input_button.spa_log_calcium
       - input_button.spa_log_phosphate_remover
       - input_button.spa_log_soak
+- title: Settings
+  path: settings
+  icon: mdi:tune-variant
+  type: sections
+  max_columns: 3
+  sections:
+  - type: grid
+    cards:
+    - type: heading
+      heading: Spa thresholds (green / yellow / red)
+      icon: mdi:alert-circle-outline
+    - type: markdown
+      content: |-
+        **Green** = ideal, between the two green values (the target lines on the Spa graphs).
+        **Yellow** = fine but not ideal, not urgent: anywhere between green and red. Weekly health email only.
+        **Red** = urgent: one phone alert, then no repeats until it has been out of red for 6 hours. Also listed in the weekly email.
+        Tune green against test strips.
+    - type: entities
+      grid_options:
+        columns: full
+      entities:
+      - type: section
+        label: pH
+      - entity: sensor.spa_ph_level
+        name: pH now
+      - entity: input_number.spa_ph_target_low
+        name: Green from
+      - entity: input_number.spa_ph_target_high
+        name: Green to
+      - entity: input_number.spa_ph_low
+        name: Red below (alert after 30 min)
+      - entity: input_number.spa_ph_high
+        name: Red above (alert after 30 min)
+      - type: section
+        label: Chlorine (ORP)
+      - entity: sensor.spa_chlorine_level
+        name: Chlorine now
+      - entity: input_number.spa_orp_low_mv
+        name: Green from (below = label Low)
+      - entity: input_number.spa_orp_target_high_mv
+        name: Green to
+      - entity: input_number.spa_orp_urgent_mv
+        name: Red below (alert after 3 h)
+      - entity: input_number.spa_orp_high_mv
+        name: Red above (alert after 3 h; label High)
+    - type: markdown
+      content: Red chlorine-high is skipped for 24 h after Boost or MPS is logged on the Spa tab (both raise chlorine on purpose).
+  - type: grid
+    cards:
+    - type: heading
+      heading: Red alerts
+      icon: mdi:bell-cog
+    - type: markdown
+      content: One phone alert per episode. "Sent" stays on until the reading has been out of red for 6 hours, then the alert re-arms.
+    - type: entities
+      grid_options:
+        columns: full
+      entities:
+      - entity: automation.spa_alert_ph_out_of_range
+        name: 'pH red'
+      - entity: input_boolean.alert_sent_spa_ph
+        name: Sent
+      - entity: automation.spa_alert_chlorine_low
+        name: 'Chlorine very low'
+      - entity: input_boolean.alert_sent_spa_orp
+        name: Sent
+      - entity: automation.spa_alert_chlorine_high
+        name: 'Chlorine too high'
+      - entity: input_boolean.alert_sent_spa_orp_high
+        name: Sent
+      - entity: automation.spa_alert_smarterspa_fault_no_power
+        name: 'Chlorinator fault / no power'
+      - entity: input_boolean.alert_sent_spa_fault
+        name: Sent
+      - entity: automation.spa_alert_smarterspa_shut_down_salt_over_max
+        name: 'Chlorinator shut down (salt over max)'
+      - entity: input_boolean.alert_sent_spa_salt_shutdown
+        name: Sent
+- title: Calibration
+  path: calibration
+  icon: mdi:test-tube
+  type: sections
+  max_columns: 3
+  sections:
+  - type: grid
+    cards:
+    - type: heading
+      heading: Spa calibration
+      icon: mdi:tune-variant
+    - type: entities
+      state_color: false
+      grid_options:
+        columns: full
+      entities:
+      - entity: sensor.spa_calibration_status
+        name: Status
+      - entity: input_datetime.spa_last_ph_calibration
+        name: pH last calibrated
+      - entity: input_number.spa_ph_offset
+        name: pH offset (added to the probe's pH)
+      - entity: input_datetime.spa_last_orp_calibration
+        name: ORP last calibrated
+      - entity: input_number.spa_orp_offset
+        name: ORP offset (added to the probe's ORP)
+      - type: section
+        label: 'Probe in solution, wait ~1 min, then press. pH: 7 first, then 4 (10 optional).'
+      - type: button
+        name: pH 7 buffer
+        icon: mdi:numeric-7-circle
+        action_name: Calibrate
+        tap_action:
+          action: perform-action
+          perform_action: switch.turn_on
+          target:
+            entity_id: switch.spa_calibrate_ph_7
+      - type: button
+        name: pH 4 buffer
+        icon: mdi:numeric-4-circle
+        action_name: Calibrate
+        tap_action:
+          action: perform-action
+          perform_action: switch.turn_on
+          target:
+            entity_id: switch.spa_calibrate_ph_4
+      - type: button
+        name: pH 10 buffer
+        icon: mdi:numeric-10-circle
+        action_name: Calibrate
+        tap_action:
+          action: perform-action
+          perform_action: switch.turn_on
+          target:
+            entity_id: switch.spa_calibrate_ph_10
+      - type: button
+        name: ORP reference (225 mV)
+        icon: mdi:flash-triangle-outline
+        action_name: Calibrate
+        tap_action:
+          action: perform-action
+          perform_action: switch.turn_on
+          target:
+            entity_id: switch.spa_calibrate_orp
+      - type: button
+        name: Clear pH + ORP calibration
+        icon: mdi:backup-restore
+        action_name: Clear
+        tap_action:
+          action: perform-action
+          perform_action: switch.turn_on
+          target:
+            entity_id: switch.spa_calibrate_clear
+          confirmation:
+            text: Reset pH and ORP calibration to factory defaults?
+  - type: grid
+    cards:
+    - type: heading
+      heading: Calibration automations
+      icon: mdi:calendar-check
+    - type: entities
+      entities:
+      - entity: automation.spa_record_ph_calibration_date
+        name: Record pH calibration date
+      - entity: automation.spa_record_orp_calibration_date
+        name: Record ORP calibration date
+- title: Device
+  path: device
+  icon: mdi:chip
+  type: sections
+  max_columns: 3
+  sections:
   - type: grid
     cards:
     - type: heading
@@ -315,3 +489,20 @@ views:
           perform_action: script.spa_new_electrode
           confirmation:
             text: Start the new electrode's hours at 0? Also press all three SmarterSpa buttons at once to reset its own counter.
+  - type: grid
+    cards:
+    - type: heading
+      heading: Spa Monitor
+      icon: mdi:chip
+    - type: entities
+      entities:
+      - entity: select.spa_monitor_power_on_behavior_10
+        name: Power-on behavior (10)
+      - entity: select.spa_monitor_power_on_behavior_11
+        name: Power-on behavior (11)
+      - entity: select.spa_monitor_power_on_behavior_12
+        name: Power-on behavior (12)
+      - entity: select.spa_monitor_power_on_behavior_13
+        name: Power-on behavior (13)
+      - entity: select.spa_monitor_power_on_behavior_14
+        name: Power-on behavior (14)
