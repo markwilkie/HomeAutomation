@@ -302,6 +302,18 @@
         <div class="row"><span class="name">RaceTimes</span><span class="port">8095</span></div>
         <div class="desc">Mayhem's ORC time owed/received per boat — public, login required</div>
       </a>
+      <div class="card disabled">
+        <div class="row"><span class="name">Claude helper</span><span class="badge ok">Remote Control</span></div>
+        <div class="desc">Long-lived Claude Code session for Home Assistant work (analysis, HA changes via git +
+          deploy.sh, notes; no firmware). Open it in <a href="https://claude.ai/code" target="_blank" rel="noopener">claude.ai/code</a>
+          or the Claude app as "wyse helper". Login lapsed:
+          <code>ssh -t 192.168.15.30 docker exec -it claude-helper helper-login</code>.</div>
+        <div class="meta">container <code>claude-helper</code> · <code>/mnt/data/appdata/claude-helper</code></div>
+        <div class="links">
+          <a href="https://github.com/markwilkie/HomeAutomation/blob/master/Wyse5070DebSetup/setup-claude-helper.sh" target="_blank" rel="noopener">Setup &amp; notes</a>
+          <a href="https://github.com/markwilkie/HomeAutomation/blob/master/Wyse5070DebSetup/claude-helper/CLAUDE.md" target="_blank" rel="noopener">Instructions</a>
+        </div>
+      </div>
     </div>
   </section>
 

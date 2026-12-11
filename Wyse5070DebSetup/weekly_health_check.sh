@@ -285,6 +285,17 @@ else
   CLAUDE_NOTE="**NOT logged in** -- fix: ssh -t mwilkie@192.168.15.30, then export NVM_DIR=\$HOME/.nvm && . \"\$NVM_DIR/nvm.sh\" && claude login"
   ISSUES=$((ISSUES + 1))
 fi
+# claude-helper (setup-claude-helper.sh): the Remote Control session needs a
+# live Claude login; the container only waits and logs when it lapses.
+if ! docker ps --format '{{.Names}}' | grep -qx claude-helper; then
+  HELPER_NOTE="**not running** -- fix: cd /mnt/data/appdata/claude-helper && docker compose up -d"
+  ISSUES=$((ISSUES + 1))
+elif docker exec claude-helper claude auth status 2>/dev/null | grep -q '"loggedIn": true'; then
+  HELPER_NOTE="running, logged in"
+else
+  HELPER_NOTE="**NOT logged in** -- fix: ssh -t mwilkie@192.168.15.30 docker exec -it claude-helper helper-login"
+  ISSUES=$((ISSUES + 1))
+fi
 # Tokens and web searches per job this week (run.py appends each run).
 USAGE_LINES="$(python3 - /mnt/data/appdata/daily-brief-oai/state/usage.csv <<'PYEOF'
 import csv, datetime, sys
@@ -354,6 +365,9 @@ ${OTBR_LINES}
 ## Daily brief and events email
 - Claude fallback: ${CLAUDE_NOTE}
 ${USAGE_LINES}
+
+## Claude helper (Remote Control)
+- ${HELPER_NOTE}
 
 ---
 _Generated automatically every Sunday 7:00 AM from wilkie-home-server. Sources: sysstat, disk-usage.log, docker, otbr failures.log._

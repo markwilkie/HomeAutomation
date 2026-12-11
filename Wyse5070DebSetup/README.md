@@ -203,6 +203,13 @@ error, not a UI.
 
 ## Background services (no endpoint at all)
 
+- `claude-helper` (container) — one long-lived Claude Code session, reached
+  through Remote Control (claude.ai/code or the Claude app, "wyse helper";
+  outbound only, no port). Home Assistant helper: analysis, HA changes via
+  git + deploy.sh, notes; no firmware toolchain. SSHes back to mwilkie@wyse
+  with its own key. One-time / lapsed login:
+  `ssh -t 192.168.15.30 docker exec -it claude-helper helper-login`. See
+  `setup-claude-helper.sh`.
 - `nat64-jool.service` — one-shot at boot, configures Jool NAT64 for the
   Thread network. See `setup-nat64-jool.sh`.
 - `otbr-watchdog.service` — polls otbr-agent every 30s and restarts it on
