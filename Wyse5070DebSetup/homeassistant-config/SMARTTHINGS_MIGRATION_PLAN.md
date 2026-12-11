@@ -1,0 +1,135 @@
+# SmartThings -> Home Assistant: remaining migration plan (written 2026-12-11)
+
+Goal: retire the SmartThings v3 hub. Everything local moves to HA's own radios on wyse
+(Z-Wave JS UI + Z-Stick Gen5, Zigbee2MQTT + EmberZNet coordinator on channel 11, OTBR +
+matter-server). Cloud-only devices with no good native HA route (fridge, Mysa baseboards,
+Arlo) stay on the SmartThings **cloud** integration, which keeps working without the hub.
+
+Who does what: **Claude** = everything that is config, code, deploys, CLI, and running
+inclusion/exclusion from wyse. **Mark** = only what needs hands or a phone: pressing buttons
+on devices, reading PINs off labels, the ST app's Matter "share" code, cloud logins,
+unplugging the hub.
+
+Evidence labels: **[measured]** = read from the live system on 2026-12-11 (SmartThings CLI
+`devices -j`/`devices:health`/`devices:preferences`, HA `.storage` registries and `/api/states`,
+OTBR `ot-ctl`, Z2M `bridge/info`, `ip -6 route` on wyse). **[guess]** = from memory or
+inference, to confirm at that step.
+
+## Inventory of what is still on SmartThings [measured]
+
+| Protocol | Device | Make/model | Notes |
+|---|---|---|---|
+| Z-Wave | Kitchen Smoke Detector, TV Smoke Detector | First Alert ZCOMBO (0138-0001-0003) | S2 Authenticated: needs the DSK PIN; battery |
+| Z-Wave | Garage Door #2 | Ecolink tilt sensor (014A-0004-0003) | non-secure; battery |
+| Z-Wave | Garage Door | GoControl/Nortek garage opener (014F-4744-3531) | **S2 Access Control**: needs DSK PIN |
+| Z-Wave | Truck Heater | Zooz ZEN15 (027A-0101-000D) | mains, repeater |
+| Z-Wave | Master Awning (+ Awning Up/Down children) | Enerwave dual relay (011A-0111-0606) | mains, repeater; drives the awning motor |
+| Z-Wave | Repeater | unknown (ids all 0, S2 failed) | OFFLINE flag since 2023-06-27: dead record, just delete |
+| Zigbee | Hottub Button, Deck Lights Button | Third Reality 3RSB22BZ | battery |
+| Zigbee | Garage Button | Samjin (SmartThings button, also temperature) | battery; fussy to pair off ST [guess] |
+| Zigbee | Sengled Dimmer Switch | Sengled E1E-G7F remote | no ST routine uses it: still wanted? |
+| Matter/Thread | 6 shades (End Left 2, End Right 1, Middle Side 3, Side Right 4, Left Side 5, Dormer) | JLM, sleepy | on ST's Thread network `ST-3011356111` |
+| Matter/Wi-Fi | Deck Lights (+ Bug light = 2nd outlet), Landscape, living room light plug | TP-Link Tapo | Wi-Fi, easy to share |
+| Matter/Wi-Fi | Mini-Split AC Bridge | our board | already in HA directly; only remove from ST |
+| Cloud | FRONT DOOR (August), Downstairs door (Yale) | | -> HA August/Yale integration |
+| Cloud | String lights | Kasa KP405 | -> HA TP-Link integration (local) |
+| Cloud | Refrigerator, Baseboards (Mysa), Arlo | | **stay** on ST cloud integration |
+| LAN (ours) | MQTT Side Shades, MQTT End Shades | blind_controller via MQTTDevices driver | publishes `{"group":"sideblinds"/"endblinds","action":"up"/"down"}` to `blinds/control` on the **NAS broker 192.168.15.10** (port open from wyse) |
+| LAN (ours) | Shade Checker | own `wilkie.shadechecker` driver | two switches remembering end/side shade state (RF is one-way) |
+| LAN (ours) | 4 soil sensors + Soil Gateway | Soiler | OFFLINE (gateway since 2026-11-15, sensors since 2026-10-09)* |
+| LAN (ours) | Weather Device, Wind/Rain Info, Admin Device | old roof station | dead since 2026-11-27; replaced by the Thread station |
+| LAN (ours) | Spa, Spa View Device | old spa | replaced by SpaV2 Spa Monitor |
+| LAN/virtual | Web Requestor, MQTT Device Creator, Awning State | helpers | retire / replace with HA helpers |
+
+\* `/health` dates are when the online flag last flipped, not last data (see
+`../smartthings-inventory.py` header); OFFLINE itself is current.
+
+Facts that shape the plan [measured]:
+- Z-Wave JS has **no nodes** yet besides the stick; Z2M has 3 devices and only **one router**
+  (Third Reality plug, Dormer).
+- wyse has an IPv6 route to `fd40:cb54:b1f7:1::/64` via the ST hub (MAC 28:6d:97 = Samjin), so
+  HA's matter-server can reach devices on ST's Thread network **while the hub is up**. Shared
+  shades will work in HA immediately but die when the hub is unplugged, so they need a final
+  reset + recommission onto `WilkieMatterNet` (step 7).
+- OTBR has 3 other routers on `WilkieMatterNet`; which one is near the deck (Spa Monitor?) is
+  **[guess]**, checked at step 7.
+- ST app-made routines are invisible to the public API (history/smartthings-routines-2026-12-07.md),
+  so turning them off is done on my.smartthings.com (Claude via Chrome if signed in) or in the app.
+
+## Rules for every step
+
+- **Keep entity_ids.** For each device: delete the ST entity, then give the new entity the old
+  entity_id in `registry/registry.yaml`. Dashboards and automations (e.g. weather_automations.yaml
+  uses `light.deck_awning_down/up`, `switch.hidden_awning_state_on_down`) keep working unchanged.
+  Long-term statistics should continue under the same id if units match **[guess]**.
+- **Swap routine and automation together:** enable the HA automation and turn off the ST routine
+  in the same step, never both live (a button toggle run twice cancels itself).
+- **Rollback:** the hub stays plugged in until step 8; any device can be re-paired to it. Config
+  rollback is the previous commit + `./deploy.sh`.
+- Each step ends with a check that the device reports in HA and its automation fires.
+
+## Steps
+
+### Step 1: no hands needed except the phone (~20 min of Mark's time)
+1. **Kasa string lights** -> TP-Link integration. *Claude.*
+2. **Locks** -> August/Yale integration. *Mark:* sign in when the HA login page opens (Claude
+   sends the link). *Claude:* "Lock door at ten", "Lock front door after opened" automations.
+3. **Tapo plugs** (Deck Lights/Bug light, Landscape, living room plug). *Mark, per device in the
+   ST app:* device -> menu -> share with another service/Matter -> read Claude the pairing code.
+   *Claude:* commissions it into HA via matter-server, renames entities to the old ids.
+4. **The 6 Thread shades, same share** (interim, works while the hub is up).
+5. *Claude:* "Turn off spa lights @10", "Deck Lights, Power off" automations; turn off those ST
+   routines.
+
+### Step 2: Z-Wave mains devices (Mark at each device for ~1 min)
+Order: Truck Heater, awning relay, garage opener (mains first so the mesh exists for the battery
+devices). Per device: *Claude* starts exclusion on Z-Wave JS (any controller can exclude, so the
+ST app isn't needed) -> *Mark* presses the device's button -> *Claude* starts S2 inclusion ->
+*Mark* presses again and reads the 5-digit DSK PIN (opener only) -> *Claude* renames, deletes
+the ST record with the CLI, heals the network.
+- Button presses **[guess, confirmed from the manual at the step]**: ZEN15 = 3 quick presses;
+  Enerwave = program button; GoControl opener = button on its Z-Wave module.
+- *Claude:* Awning State -> `input_boolean` + the two "Set awning state" automations; truck
+  heater schedules (met.no/station temperature instead of ST's forecast); garage auto-close after
+  21:00 and "garage opened" alert. *Mark:* watch one awning up/down test.
+- Delete the dead "Repeater" record.
+
+### Step 3: Z-Wave battery sensors (~15 min, loud)
+Tilt sensor, then both smoke detectors in one sitting. *Claude* deploys the smoke/CO/low-battery
+alert (critical phone notification) **before** moving them. *Mark:* wake/press per the manual,
+read the DSK PIN (on the detector, often in the battery compartment **[guess]**), then press each
+detector's test button to prove the alert arrives.
+
+### Step 4: Zigbee buttons (~10 min)
+*Mark:* hold each button to factory-reset it near the TV Room. *Claude:* permit-join in Z2M,
+rename, delete the ST record, rebuild "Hottub Button" (toggle Landscape), "Deck Lights Button"
+(toggle Deck Lights + living room plug), "Garage button" (open door). Then check link quality:
+if the basement Hottub button is weak, buy one more Zigbee router plug. Sengled remote: migrate
+or retire (Mark's call).
+
+### Step 5: A-OK blinds (no hands except watching)
+No firmware change: *Claude* adds a bridge in `setup-mosquitto.sh` forwarding `blinds/control` to
+the NAS broker, two MQTT covers in a package, and `input_boolean`s replacing Shade Checker;
+re-points weather_automations.yaml at them. *Mark:* watch both groups go down/up once.
+(Later option: point blind_controller straight at wyse's broker; its `credentials.h` is not in this
+checkout.)
+
+### Step 6: Soiler (separate project, does not block retiring the hub)
+It's already offline in ST, so nothing is lost meanwhile. Needs: HA MQTT sensor package, Rachio
+integration (*Mark:* API key/login), and flashing the gateway (*Mark:* plug the Heltec into the PC;
+*Claude* reads back the current flash first as rollback). See ../../Soiler/HOME_ASSISTANT_MIGRATION_PLAN.md.
+
+### Step 7: Thread shades onto HA's own network
+Factory-reset each shade and commission it from wyse with `commission-thread-device.sh`.
+Open problem: that needs the shade within Bluetooth range of wyse (TV Room). Try the Dormer shade
+first; if deck shades are out of range, options are a USB Bluetooth extension cable to wyse or
+phone commissioning once ST's Thread network is gone. *Mark:* press each shade's reset (method
+from the JLM manual) and read the pairing code. *Claude:* runs the script, verifies OTBR
+partition `0x2d2f19a4`, restores entity ids.
+
+### Step 8: Cleanup and unplug
+*Claude:* delete retired ST devices (old weather x4, Spa, Spa View, Web Requestor, MQTT Device
+Creator, Shade Checker, Awning State, soil devices once step 6 is done), remove the Mini-Split's ST
+copy, turn off the old weather routines and the rest, update registry/dashboards and notes.
+*Mark:* unplug the hub and keep it in a drawer for ~2 weeks as the rollback. The ST cloud
+integration stays for the fridge, Mysa and Arlo.
