@@ -207,7 +207,7 @@ entities:
     area: dormer
   automation.minisplit_manual_override_end:
     area: dormer
-  automation.spa_alert_chlorine_high:
+  automation.spa_alert_chlorine_too_high:
     area: under_deck
   automation.spa_alert_chlorine_low:
     area: under_deck

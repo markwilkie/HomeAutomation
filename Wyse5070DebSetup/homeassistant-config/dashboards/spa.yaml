@@ -359,7 +359,7 @@ views:
         name: 'Chlorine very low'
       - entity: input_boolean.alert_sent_spa_orp
         name: Sent
-      - entity: automation.spa_alert_chlorine_high
+      - entity: automation.spa_alert_chlorine_too_high
         name: 'Chlorine too high'
       - entity: input_boolean.alert_sent_spa_orp_high
         name: Sent
