@@ -10,6 +10,11 @@
 # daily-brief is never disturbed -- this is for side-by-side comparison,
 # not a replacement, until/unless you decide otherwise.
 #
+# Now (2026-12-12): daily-brief-oai has been the brief since 2026-10-09 and
+# this deploy is its rollback, plus the home of weekly_health_check.sh,
+# whose Sunday cron line this script installs. The brief (run.sh) is not
+# scheduled.
+#
 # One-time manual prerequisites (secrets, never committed to this repo):
 #   1. Node.js + npm on this host (not installed by this script -- it's a
 #      real package install, do it yourself):
@@ -109,7 +114,14 @@ echo ""
 echo "    Once that looks right, run it for real once to confirm email delivery:"
 echo "      ${APP_DIR}/run.sh"
 echo ""
-echo "    This is deliberately NOT added to crontab by this script -- it's a"
-echo "    side-by-side comparison project. Add a crontab line yourself once"
-echo "    you've decided how (or whether) to run it on a schedule, e.g.:"
+echo "    The brief itself (run.sh) is not scheduled: daily-brief-oai is the brief"
+echo "    since 2026-10-09 and this one is its rollback. To switch back, add:"
 echo "      30 6 * * * ${APP_DIR}/run.sh >> \$HOME/daily-brief-cc.log 2>&1"
+echo ""
+echo "==> Schedule: weekly health check, Sundays 7:00 (crontab block, replaced on every run)"
+CRON_TAG="# weekly-health-check (setup-daily-brief-cc.sh):"
+{ crontab -l 2>/dev/null | grep -v -e "daily-brief-cc/app/weekly_health_check.sh" -e "^# weekly-health-check" || true
+  echo "${CRON_TAG} host health email, Sundays 7:00"
+  echo "0 7 * * 0 ${APP_DIR}/weekly_health_check.sh >> \$HOME/daily-brief-cc.log 2>&1"
+} | crontab -
+crontab -l | grep -A1 "^# weekly-health-check"

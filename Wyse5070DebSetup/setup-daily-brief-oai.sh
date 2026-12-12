@@ -69,15 +69,21 @@ cp "${BRIEF_SRC}"/shared/*.py "${BRIEF_SRC}"/shared/*.json "${BRIEF_SRC}"/prompt
 python3 "${APP_DIR}/mail_guide.py" > "${APP_DIR}/mail_guide.md"
 chmod +x "${APP_DIR}/run.sh" "${APP_DIR}/run_events.sh" "${APP_DIR}/run_replies.sh"
 
+echo "==> Schedules (crontab block, replaced on every run)"
+CRON_TAG="# daily-brief-oai (setup-daily-brief-oai.sh):"
+{ crontab -l 2>/dev/null | grep -v -e "daily-brief-oai/app/" -e "^# daily-brief-oai" -e "^# Weekend & Ahead events email" || true
+  echo "${CRON_TAG} Monarch refresh 6:00, brief 6:30, events Thu full / Sat refresh 5:00, reply commands every 10 min 7:00-8:50 and 9:00"
+  echo "0 6 * * * ${APP_DIR}/venv/bin/python ${APP_DIR}/monarch_refresh.py >> \$HOME/daily-brief-oai.log 2>&1"
+  echo "30 6 * * * ${APP_DIR}/run.sh >> \$HOME/daily-brief-oai.log 2>&1"
+  echo "0 5 * * 4 ${APP_DIR}/run_events.sh >> \$HOME/daily-brief-oai.log 2>&1"
+  echo "0 5 * * 6 ${APP_DIR}/run_events.sh >> \$HOME/daily-brief-oai.log 2>&1"
+  echo "*/10 7-8 * * * ${APP_DIR}/run_replies.sh >> \$HOME/daily-brief-oai.log 2>&1"
+  echo "0 9 * * * ${APP_DIR}/run_replies.sh >> \$HOME/daily-brief-oai.log 2>&1"
+} | crontab -
+crontab -l | grep "daily-brief-oai"
+
 echo ""
 echo "==> Done."
 [ -f "${CONFIG_DIR}/calendars.json" ] || echo "    !! ${CONFIG_DIR}/calendars.json missing -- Calendar section will report unavailable (prerequisite 2)."
 [ -f "${CONFIG_DIR}/graph_token_cache.json" ] || echo "    !! Run once: ${APP_DIR}/venv/bin/python ${APP_DIR}/graph_login.py"
 echo "    Test: ${APP_DIR}/run.sh --dry-run"
-echo "    Cron:"
-echo "      0 6 * * * ${APP_DIR}/venv/bin/python ${APP_DIR}/monarch_refresh.py >> \$HOME/daily-brief-oai.log 2>&1"
-echo "      30 6 * * * ${APP_DIR}/run.sh >> \$HOME/daily-brief-oai.log 2>&1"
-echo "      0 5 * * 4 ${APP_DIR}/run_events.sh >> \$HOME/daily-brief-oai.log 2>&1   # events email, full"
-echo "      0 5 * * 6 ${APP_DIR}/run_events.sh >> \$HOME/daily-brief-oai.log 2>&1    # events email, refresh"
-echo "      */10 7-8 * * * ${APP_DIR}/run_replies.sh >> \$HOME/daily-brief-oai.log 2>&1   # reply commands, 7:00-8:50"
-echo "      0 9 * * * ${APP_DIR}/run_replies.sh >> \$HOME/daily-brief-oai.log 2>&1        # ... and 9:00"
