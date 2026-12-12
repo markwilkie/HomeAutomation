@@ -220,16 +220,29 @@ fi
 
 # ---- otbr exits ------------------------------------------------------------
 # otbr exiting is known (the MG24 radio stops answering after a serial
-# framing error; Docker restarts it), so it's flagged only if exits get
-# more frequent or change in nature. Source: failures.log, appended by
-# otbr-watchdog as each exit happens ("<UTC time>\t<signature>").
-#   - More frequent: this week's exits are at least OTBR_RATE_FLOOR and more
-#     than double the average of the previous 4 weeks.
+# framing error; Docker restarts it), so it's flagged only on a spike or a
+# change in nature. Source: failures.log, appended by otbr-watchdog as each
+# exit happens ("<UTC time>\t<signature>"). The week is the 7 days before
+# this run; days are local.
+#   - Spike week, either of (both need >= OTBR_RATE_FLOOR exits):
+#     a) more than double the average of the previous 4 weeks (a jump), or
+#     b) more than double the MEDIAN week of the previous 12 weeks (stays
+#        high: (a) alone went quiet the week after a jump, because the jump
+#        raised its own average -- 2026-12-06 flagged 49, the next week's
+#        ~44-51 wasn't). The median ignores past spike weeks.
+#   - Spike day: a day with >= 8 exits and >= 3x the median day of the
+#     previous 28 days (min 1).
 #   - Change in nature: a signature this week never seen before. Entries
 #     whose reason is unknown (log unreadable) can't count as new.
+#   Backtest, Sundays Sep 6-Dec 6 2026 (fitted): flags Sep 6, Sep 13, Nov 22,
+#   Nov 29, Dec 6 (49 vs 20.2, same as that email), and Dec 11 (51); the quiet
+#   weeks Sep 20-Nov 15 (8-18 exits) are not flagged.
+# OTBR_AS_OF=<ISO time> runs it as of that moment (backtesting).
 OTBR_FAILURE_LOG="/mnt/data/appdata/otbr-log-archive/failures.log"
 OTBR_RATE_FLOOR=5
 OTBR_LINES="$(python3 - "$OTBR_FAILURE_LOG" "$OTBR_RATE_FLOOR" <<'EOF'
+import os
+import statistics
 import sys
 from collections import Counter
 from datetime import datetime, timedelta, timezone
@@ -241,27 +254,49 @@ except OSError:
     print(f"- **failures.log missing ({path}) -- is otbr-watchdog running?**")
     print("FLAGS=1")
     sys.exit()
-now = datetime.now(timezone.utc)
+now = datetime.fromisoformat(os.environ["OTBR_AS_OF"]) if os.environ.get("OTBR_AS_OF") else datetime.now(timezone.utc)
 when = lambda r: datetime.strptime(r[0], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-week = [r for r in rows if when(r) >= now - timedelta(days=7)]
-before = [r for r in rows if when(r) < now - timedelta(days=7)]
-prior = [r for r in before if when(r) >= now - timedelta(days=35)]
-avg = len(prior) / 4
+rows = [r for r in rows if when(r) < now]
+start = now - timedelta(days=7)
+week = [r for r in rows if when(r) >= start]
+before = [r for r in rows if when(r) < start]
+weeks_back = lambda k: sum(1 for r in before if start - timedelta(days=7 * k) <= when(r) < start - timedelta(days=7 * (k - 1)))
+avg4 = sum(weeks_back(k) for k in range(1, 5)) / 4
+med12 = statistics.median(weeks_back(k) for k in range(1, 13))
+day = lambda r: when(r).astimezone().date()
+daily = Counter(day(r) for r in rows)
+first_day = start.astimezone().date()
+med_day = max(1, statistics.median(daily.get(first_day - timedelta(days=i), 0) for i in range(1, 29)))
 flags = 0
 
-line = f"- Exits this week: {len(week)} (previous 4 weeks: {avg:.1f}/week)"
-if len(week) >= floor and len(week) > 2 * avg:
-    line = f"- **More frequent: {len(week)} exits this week vs {avg:.1f}/week over the previous 4 weeks.**"
+fmt = lambda d: d.astimezone().strftime("%a %b %-d %H:%M")
+n = len(week)
+line = (f"Exits {fmt(start)} to {fmt(now)}: {n} (previous 4 weeks {avg4:.1f}/week; "
+        f"typical week over the previous 12: {med12:g})")
+why = []
+if n >= floor and n > 2 * avg4:
+    why.append(f"over double the last 4 weeks' {avg4:.1f}/week")
+if n >= floor and n > 2 * med12:
+    why.append(f"over double the typical week ({med12:g})")
+if why:
+    print(f"- **Spike: {line} -- {'; '.join(why)}.**")
     flags += 1
-print(line)
+else:
+    print(f"- {line}.")
+bad = sorted((d, c) for d, c in daily.items()
+             if first_day <= d <= now.astimezone().date() and c >= 8 and c >= 3 * med_day)
+if bad:
+    print("- **Spike days: " + ", ".join(f"{d:%a %b %-d} {c}" for d, c in bad) +
+          f" (a usual day lately: {med_day:g}).**")
+    flags += 1
 
 seen = {sig for _, sig in before}
-for sig, n in Counter(sig for _, sig in week).most_common():
+for sig, c in Counter(sig for _, sig in week).most_common():
     if sig not in seen and "reason unknown" not in sig:
-        print(f"- **New kind of exit: {n} x {sig}** (never seen before this week)")
+        print(f"- **New kind of exit: {c} x {sig}** (never seen before this week)")
         flags += 1
     else:
-        print(f"- {n} x {sig}")
+        print(f"- {c} x {sig}")
 print(f"FLAGS={flags}")
 EOF
 )"
