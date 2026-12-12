@@ -263,8 +263,9 @@ error, not a UI.
   (OpenAI)", after `monarch_refresh.py` at 6am (calls Monarch's
   `refresh_accounts` directly -- daily-brief-cc's version spent a Claude
   Code run on that one call). Log: `~/daily-brief-oai.log`, including
-  per-turn token usage. Rollback: re-enable daily-brief-cc's two commented
-  crontab lines (backup: `~/crontab.bak.2026-10-09`).
+  per-turn token usage. Rollback to the Claude brief: remove the `run.sh` line from the
+  daily-brief-oai crontab block and add the line `setup-daily-brief-cc.sh`
+  prints (both scripts install their own schedules).
   Since 2026-11-14 the brief has no event searches of its own; its "🎉 Events
   today" section is copied by `todays_events.py` from the saved events emails, which are in
   the weekly **"Weekend & Ahead"** email (`run_events.sh` → `brief.py
