@@ -119,16 +119,18 @@ views:
     # pump / chlorinator / log bars in the same card (2026-12-09). The 5-min mean cuts minute-to-
     # minute jitter ~60% (pH) / ~45% (ORP). Compensated 5-min sensors start 12-09 10:23 am (pH) /
     # 10:33 am (ORP); actual 5-min sensors start 12-09 ~10:50 am.
+    # Line colours follow list order (no per-line colour in the built-in graphs): Actual is listed
+    # first so Compensated gets the second, brighter colour (owner 2026-12-12).
     - type: history-graph
       title: pH (5-minute average)
       hours_to_show: 24
       grid_options:
         columns: 12
       entities:
-      - entity: sensor.spa_ph_5_min
-        name: Compensated
       - entity: sensor.spa_ph_uncompensated_5_min
         name: Actual
+      - entity: sensor.spa_ph_5_min
+        name: Compensated
       - entity: sensor.spa_ph_aim_low
         name: Aim low
       - entity: sensor.spa_ph_aim_high
@@ -145,10 +147,10 @@ views:
       grid_options:
         columns: 12
       entities:
-      - entity: sensor.spa_orp_5_min
-        name: Compensated
       - entity: sensor.spa_orp_uncompensated_5_min
         name: Actual
+      - entity: sensor.spa_orp_5_min
+        name: Compensated
       - entity: sensor.spa_orp_aim_floor
         name: Floor
       - entity: sensor.spa_orp_aim_top
@@ -178,10 +180,10 @@ views:
       grid_options:
         columns: 12
       entities:
-      - entity: sensor.spa_ph_all
-        name: Compensated
       - entity: sensor.spa_ph_uncompensated
         name: Actual
+      - entity: sensor.spa_ph_all
+        name: Compensated
       - entity: sensor.spa_ph_aim_low
         name: Aim low
       - entity: sensor.spa_ph_aim_high
@@ -194,10 +196,10 @@ views:
       grid_options:
         columns: 12
       entities:
-      - entity: sensor.spa_orp_all
-        name: Compensated
       - entity: sensor.spa_orp_uncompensated
         name: Actual
+      - entity: sensor.spa_orp_all
+        name: Compensated
       - entity: sensor.spa_orp_aim_floor
         name: Floor
       - entity: sensor.spa_orp_aim_top
