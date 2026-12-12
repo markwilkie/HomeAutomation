@@ -101,6 +101,17 @@ fi
 # It writes roughly 100MB/day, so 10 x 30MB keeps about 3 days. Each exit's
 # signature is recorded as it happens by otbr-watchdog (failures.log), so
 # rotation can't lose that.
+# The dongle is reached through the whole /dev/serial/by-id folder, never a
+# bind of its single by-id link (changed 2026-12-12). A single-link bind made
+# with -v is created as an EMPTY FOLDER by Docker if the link is missing when
+# the container starts -- e.g. a restart while the dongle is unplugged or
+# re-enumerating. udev can then never recreate the link, so OTBR fails on
+# every restart until a human removes the folder (happened 2026-12-12 07:33,
+# after a manual replug). The folder always exists and is mounted read-only,
+# so nothing can be created in it; if the link is briefly missing, otbr-agent
+# just fails to open the radio and the next restart finds it. The link points
+# at ../../ttyUSBn, which resolves inside the container because --privileged
+# copies the host's device nodes in at every container start.
 echo "==> Starting OTBR (production image: ${IMAGE})"
 docker run -d \
   --name "${CONTAINER_NAME}" \
@@ -109,9 +120,9 @@ docker run -d \
   --log-opt max-file=10 \
   --network host \
   --privileged \
-  -v "${SERIAL_DEVICE}:/dev/ttyUSB0" \
+  --mount type=bind,source=/dev/serial/by-id,target=/dev/serial/by-id,readonly \
   -v "${APPDATA_ROOT}:/data" \
-  -e OT_RCP_DEVICE="spinel+hdlc+uart:///dev/ttyUSB0" \
+  -e OT_RCP_DEVICE="spinel+hdlc+uart://${SERIAL_DEVICE}" \
   -e OT_INFRA_IF="${BACKBONE_INTERFACE}" \
   -e OT_WEB_LISTEN_PORT="8082" \
   "${IMAGE}"

@@ -34,6 +34,18 @@
 #      restarting it, which this loop never sees) drops it back to 0 dBm.
 #      Raised 0 -> 19 dBm on 2026-10-02 (Sonoff Dongle Plus MG24 supports
 #      ~20); MiniSplit's Thread RSSI went from -97..-106 to -65..-72 dBm.
+#   4. If restarting the container twice in a row doesn't bring otbr-agent
+#      back, the RCP dongle itself is hung (2026-12-12 07:05: every restart
+#      failed with "Init() at spinel_driver.cpp: Failure" until the MG24 was
+#      physically replugged). It then switches the dongle's USB hub port off
+#      for 5 s and on again (sysfs "disable" -- tested 2026-12-12: the dongle
+#      drops off the bus and re-enumerates, same as a replug), and starts the
+#      container again. Whether the port really cuts power or only the data
+#      connection isn't known; if a hang survives it, HA's "Thread network
+#      down" red alert (homeassistant-config/packages/thread_network.yaml)
+#      asks for a physical replug after 15 min.
+#      For a manual test without sudo: touch the file named by
+#      USB_RESET_REQUEST_FILE below; the next loop resets the port once.
 #
 # Diagnostics before restarting: confirmed live (2026-07-16) that the
 # original RCP/radio-timeout crash this was built for stopped recurring
@@ -85,6 +97,16 @@ DIAG_DIR="/mnt/data/appdata/otbr/diagnostics"
 DIAG_RETENTION_COUNT=20
 FAILURE_LOG="/mnt/data/appdata/otbr-log-archive/failures.log"
 SIGNATURE_SCRIPT="${SCRIPT_DIR}/otbr_failure_signature.py"
+# USB reset of the RCP dongle (step 4 above).
+SERIAL_BY_ID_GLOB="/dev/serial/by-id/usb-SONOFF_SONOFF_Dongle_Plus_MG24_*"
+FAILED_RESTARTS_BEFORE_USB_RESET=2
+USB_PORT_OFF_SECONDS=5
+USB_REENUMERATE_TIMEOUT_SECONDS=30
+# Last hub port the dongle was seen on, saved while healthy: a hung dongle can
+# drop its by-id link, and then its port can't be looked up any more.
+USB_PORT_STATE_FILE="/mnt/data/appdata/otbr/rcp-usb-port"
+# In a folder the owner can write without sudo (the otbr folder is root's).
+USB_RESET_REQUEST_FILE="/mnt/data/appdata/otbr-request-usb-reset"
 
 log() {
     local line="[otbr-watchdog] $(date '+%Y-%m-%d %H:%M:%S') $*"
@@ -216,11 +238,93 @@ reapply_jool() {
     fi
 }
 
+rcp_usb_port_from_link() {
+    # Hub-port sysfs folder of the dongle, from its by-id link:
+    # by-id -> /dev/ttyUSB1 -> .../1-1/1-1.1/1-1.1:1.0/ttyUSB1 -> device 1-1.1
+    # -> port 1 of hub 1-1 -> /sys/bus/usb/devices/1-1:1.0/1-1-port1.
+    # A device on a root port (e.g. "1-6") -> /sys/bus/usb/devices/1-0:1.0/usb1-port6.
+    local link tty devpath name hub n port
+    link="$(ls -d ${SERIAL_BY_ID_GLOB} 2>/dev/null | head -n1)"
+    [ -n "${link}" ] && [ -L "${link}" ] || return 1
+    tty="$(basename "$(readlink -f "${link}")")"
+    devpath="$(readlink -f "/sys/class/tty/${tty}/device" 2>/dev/null)" || return 1
+    name="$(basename "$(dirname "$(dirname "${devpath}")")")"
+    case "${name}" in
+        *.*) hub="${name%.*}"; n="${name##*.}"; port="/sys/bus/usb/devices/${hub}:1.0/${hub}-port${n}" ;;
+        *-*) hub="${name%%-*}"; n="${name#*-}"; port="/sys/bus/usb/devices/${hub}-0:1.0/usb${hub}-port${n}" ;;
+        *) return 1 ;;
+    esac
+    [ -e "${port}/disable" ] || return 1
+    echo "${port}"
+}
+
+remember_rcp_usb_port() {
+    # Called while otbr is healthy; cheap enough to run every loop.
+    local port
+    port="$(rcp_usb_port_from_link)" || return 0
+    if [ "$(cat "${USB_PORT_STATE_FILE}" 2>/dev/null)" != "${port}" ]; then
+        echo "${port}" > "${USB_PORT_STATE_FILE}" 2>/dev/null || true
+        log "RCP dongle is on USB port ${port}"
+    fi
+}
+
+reset_rcp_usb() {
+    # Like capture_diagnostics: nothing in here may abort the watchdog.
+    set +e
+    local port waited link
+    port="$(rcp_usb_port_from_link)"
+    [ -n "${port}" ] || port="$(cat "${USB_PORT_STATE_FILE}" 2>/dev/null)"
+    if [ -z "${port}" ] || [ ! -e "${port}/disable" ]; then
+        log "!! Can't find the RCP dongle's USB port -- skipping the USB reset (replug it by hand)"
+        set -e
+        return 1
+    fi
+    log "Resetting the RCP dongle: USB port ${port} off ${USB_PORT_OFF_SECONDS}s, then on"
+    record_failure "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "watchdog USB reset of the RCP dongle"
+    # Stopped first so Docker's restart policy doesn't start it mid-replug.
+    docker stop "${CONTAINER_NAME}" > /dev/null 2>&1
+    echo 1 > "${port}/disable"
+    sleep "${USB_PORT_OFF_SECONDS}"
+    echo 0 > "${port}/disable"
+    waited=0
+    link=""
+    while [ "${waited}" -lt "${USB_REENUMERATE_TIMEOUT_SECONDS}" ]; do
+        link="$(ls -d ${SERIAL_BY_ID_GLOB} 2>/dev/null | head -n1)"
+        [ -n "${link}" ] && [ -L "${link}" ] && break
+        link=""
+        sleep 1
+        waited=$((waited + 1))
+    done
+    if [ -n "${link}" ]; then
+        log "RCP dongle back after ${waited}s (${link} -> $(readlink "${link}"))"
+    else
+        log "!! RCP dongle did not come back within ${USB_REENUMERATE_TIMEOUT_SECONDS}s -- starting otbr anyway"
+    fi
+    docker start "${CONTAINER_NAME}" > /dev/null 2>&1
+    set -e
+    return 0
+}
+
+after_usb_reset() {
+    if wait_for_otbr_responsive; then
+        log "otbr-agent responsive again after the USB reset"
+        reapply_jool
+    else
+        log "!! otbr-agent still unresponsive after the USB reset -- HA will ask for a physical replug if this lasts"
+    fi
+}
+
 watch_loop() {
     log "Starting otbr watchdog (poll every ${POLL_INTERVAL_SECONDS}s)"
-    local last_started current_started
+    local last_started current_started failed_restarts=0
     last_started="$(container_started_at)"
     while true; do
+        if [ -e "${USB_RESET_REQUEST_FILE}" ]; then
+            rm -f "${USB_RESET_REQUEST_FILE}"
+            log "USB reset requested by hand (${USB_RESET_REQUEST_FILE})"
+            reset_rcp_usb && after_usb_reset || true
+            last_started="$(container_started_at)"
+        fi
         current_started="$(container_started_at)"
         if [ -n "${last_started}" ] && [ -n "${current_started}" ] && [ "${current_started}" != "${last_started}" ]; then
             log "otbr container restarted (now started ${current_started})"
@@ -238,9 +342,16 @@ watch_loop() {
             last_started="$(container_started_at)"
             if wait_for_otbr_responsive; then
                 log "otbr-agent responsive again after restart"
+                failed_restarts=0
                 reapply_jool
             else
-                log "!! otbr-agent still unresponsive ${RESTART_WAIT_TIMEOUT_SECONDS}s after restart -- will retry next loop iteration"
+                failed_restarts=$((failed_restarts + 1))
+                log "!! otbr-agent still unresponsive ${RESTART_WAIT_TIMEOUT_SECONDS}s after restart (${failed_restarts} in a row) -- will retry next loop iteration"
+                if [ "${failed_restarts}" -ge "${FAILED_RESTARTS_BEFORE_USB_RESET}" ]; then
+                    failed_restarts=0
+                    reset_rcp_usb && after_usb_reset || true
+                    last_started="$(container_started_at)"
+                fi
             fi
         elif otbr_nat64_drifted; then
             log "OTBR's own NAT64 translator is Active (drifted back on since the last check)"
@@ -248,6 +359,10 @@ watch_loop() {
         fi
         if otbr_txpower_drifted; then
             reapply_txpower
+        fi
+        if otbr_responsive; then
+            failed_restarts=0
+            remember_rcp_usb_port
         fi
         sleep "${POLL_INTERVAL_SECONDS}"
     done

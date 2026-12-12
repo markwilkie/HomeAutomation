@@ -1,0 +1,86 @@
+# Thread network health (red alert only; see the green / yellow / red rules in
+# packages/spa.yaml).
+#
+# The Thread network hangs on one radio: the SONOFF Dongle Plus MG24 in wyse,
+# run by the "otbr" container. Recovery is automatic first: otbr-watchdog
+# (Wyse5070DebSetup/setup-otbr-watchdog.sh) restarts the container, and after
+# two failed restarts switches the dongle's USB port off and on (~5 min in
+# all). This alert is the backstop for when that doesn't work, e.g.
+# 2026-12-12 07:05, when the dongle hung and only a physical replug fixed it.
+#
+# "Down" = both mains-powered Thread devices unavailable at once: the spa
+# monitor (Matter) and the mini-split bridge (Matter, also a Thread router).
+# One of them alone dropping out is that device's problem, not the network's.
+# The weather station isn't used: it is a sleepy child that reports over MQTT,
+# so its entities don't go unavailable quickly.
+
+input_boolean:
+  alert_sent_thread_down:
+    name: "Alert sent: Thread network down"
+    icon: mdi:bell-check
+
+template:
+  - binary_sensor:
+      - name: Thread network down
+        unique_id: thread_network_down
+        device_class: problem
+        icon: mdi:access-point-network-off
+        state: >-
+          {{ states('sensor.spa_ph_raw') in ['unavailable', 'unknown']
+             and states('sensor.minisplit_outdoor_temp') in ['unavailable', 'unknown'] }}
+
+automation:
+  - id: thread_alert_network_down
+    alias: "Thread alert: network down"
+    mode: restart
+    variables:
+      latch: input_boolean.alert_sent_thread_down
+    triggers:
+      # 15 min: the watchdog's own recovery (restart, restart, USB reset)
+      # takes ~5 min, so this only fires when that has failed.
+      - trigger: state
+        entity_id: binary_sensor.thread_network_down
+        to: "on"
+        for: "00:15:00"
+        id: red
+      - trigger: state
+        entity_id: binary_sensor.thread_network_down
+        to: "off"
+        id: clear
+      - trigger: homeassistant
+        event: start
+        id: clear
+    actions:
+      - choose:
+          - conditions: "{{ trigger.id == 'red' and is_state(latch, 'off') }}"
+            sequence:
+              - action: input_boolean.turn_on
+                target: { entity_id: "{{ latch }}" }
+              - action: notify.mobile_app_pixel_10_pro_xl
+                data:
+                  title: "Thread network down"
+                  message: >-
+                    Spa monitor and mini-split have been offline 15 min and the
+                    watchdog couldn't revive the radio. Unplug the SONOFF MG24
+                    dongle on wyse for 5 s and plug it back in.
+                  data: { tag: thread_down }
+              - action: persistent_notification.create
+                data:
+                  notification_id: thread_down
+                  title: "Thread network down"
+                  message: >-
+                    Spa monitor and mini-split have been offline 15 min and the
+                    watchdog couldn't revive the radio. Unplug the SONOFF MG24
+                    dongle on wyse for 5 s and plug it back in. Watchdog log:
+                    /mnt/data/appdata/otbr/watchdog.log on wyse.
+          - conditions: "{{ trigger.id == 'clear' and is_state(latch, 'on') }}"
+            sequence:
+              - wait_template: "{{ not is_state('binary_sensor.thread_network_down', 'off') }}"
+                timeout: "06:00:00"
+                continue_on_timeout: true
+              - if: "{{ not wait.completed }}"
+                then:
+                  - action: input_boolean.turn_off
+                    target: { entity_id: "{{ latch }}" }
+                  - action: persistent_notification.dismiss
+                    data: { notification_id: thread_down }
