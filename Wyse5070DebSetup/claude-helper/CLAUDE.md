@@ -26,6 +26,11 @@ HomeAutomation; it is copied in at every container start, so change it there.
   `git add -A`/`.`, never secrets). Before pushing: `git fetch` and push only
   if `git rev-list HEAD..origin/master --count` is 0; otherwise pull first.
   Never force-push.
+- Other conversations share this clone (Mark runs several at once for separate
+  investigations). Before editing or committing, `git status`: changes you
+  didn't make belong to another conversation, so leave them alone and never
+  stage, revert or stash them. Commit only your own files, soon after
+  editing, so the clone doesn't collect half-done work.
 - wyse host: `ssh wyse` (mwilkie). From there: `docker ps/logs/exec`,
   `sudo -n journalctl`, `sar`. The HA token stays on the host:
   `ssh wyse 'T=$(sed -n "s/^HA_TOKEN=//p" /mnt/data/appdata/homeassistant/.env); curl -s -H "Authorization: Bearer $T" http://localhost:8123/api/states'`.
