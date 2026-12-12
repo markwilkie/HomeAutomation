@@ -160,6 +160,21 @@ Two sparkline graphs display power flow history:
 - Uses NimBLE-Arduino 2.x (not ArduinoBLE) for better ESP32-S3 compatibility
 - Compile with: `arduino-cli compile --fqbn esp32:esp32:esp32s3:CDCOnBoot=cdc PowerMonitor.ino`
 
+**Building without touching a 3.x core install (measured 2026-12-12):**
+- Core 2.0.11 + libraries live in a separate arduino-cli setup: `%LOCALAPPDATA%\A15c2\arduino-cli.yaml` (data `A15c2\d`, libraries `A15c2\user`). Keep the path short: under `%LOCALAPPDATA%\Arduino15-esp32core2\data` the 2.0.11 toolchain fails with `bits/c++config.h: No such file or directory` (most likely the Windows 260-char path limit; not confirmed).
+- Libraries that build: NimBLE-Arduino **2.3.9**, LovyanGFX 1.3.1, ESP32Time 2.0.6, FixedPoints 1.1.2, ArduinoJson 7.4.3. NimBLE-Arduino 2.6.0 does **not** build: `BTDevice.hpp` uses `boolean` and gets `Arduino.h` only through NimBLE, which 2.6.0 no longer includes.
+- Build (output kept in `%LOCALAPPDATA%\arduino-builds\PowerMonitor`, outside the repo):
+  ```
+  arduino-cli --config-file %LOCALAPPDATA%\A15c2\arduino-cli.yaml compile --fqbn "esp32:esp32:esp32s3:PSRAM=disabled,FlashMode=qio,FlashSize=4M,LoopCore=1,EventsCore=1,USBMode=hwcdc,CDCOnBoot=cdc,PartitionScheme=default,CPUFreq=240" --build-path %LOCALAPPDATA%\arduino-builds\PowerMonitor --jobs 4 PowerMonitor.ino
+  ```
+- Flash offsets (core 2.0.11): `0x0` bootloader.bin, `0x8000` partitions.bin, `0xe000` `tools/partitions/boot_app0.bin` from the core, `0x10000` PowerMonitor.ino.bin.
+
+**Manual flashing / recovery:**
+- The DEBUG connector (MX1.25 7-pin) per RIOT-OS docs: 1 5V, 2 3V3, 3 TxD, 4 RxD, 5 EN, 6 BOOT (GPIO0), 7 GND. Pin 1's end isn't documented: find GND (pin 7) by continuity to the USB-C shell before shorting anything.
+- The only button on the back is reset. Download mode: hold pin 6 to pin 7 while powering up (or pressing reset).
+- With a DFRobot FTDI breakout at 3.3 V, the working wiring was FTDI GND→7, TX→3, RX→4 (measured: the ROM log came through only in this order). DTR isn't needed when BOOT/reset are done by hand.
+- 2026-12-12: the van's board failed. It boot-looped, its USB failed enumeration, and over UART its ROM printed `Download boot modes disabled` with continuous `RTC_SW_SYS_RST` resets once, then nothing at all, with 3.3 V and EN high (measured). esptool never connected. The cause is unknown; the board was set aside for replacement.
+
 **WT32-SC01 Plus Touch Screen (by Wireless-Tag):**
 - ESP32S3 processor  (use esp32s3 dev module for Arduino IDE)
 - ST7796UI touch panel
