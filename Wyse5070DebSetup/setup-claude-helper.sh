@@ -84,6 +84,7 @@ services:
   claude-helper:
     image: claude-helper:${CLAUDE_CODE_VERSION}
     container_name: ${CONTAINER_NAME}
+    hostname: wyse                 # Remote Control names the environment after the hostname
     restart: unless-stopped
     tty: true
     stdin_open: true
