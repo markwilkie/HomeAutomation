@@ -320,6 +320,20 @@ for job, (runs, inp, cached, out, searches) in sorted(totals.items()):
 PYEOF
 )"
 
+# ---- Home: urgent alerts, spa, weather station, MiniSplit, devices ----------
+# home_health_check.py (copied here by setup-daily-brief-cc.sh) reads Home
+# Assistant and prints markdown sections plus a last FLAGS=<n> line, counted
+# here like the other sections. Green/yellow/red rules: its header comment.
+HOME_OUT="$(python3 home_health_check.py 2>&1 || true)"
+HOME_FLAGS="$(printf '%s\n' "$HOME_OUT" | sed -n 's/^FLAGS=//p' | tail -1)"
+HOME_SECTIONS="$(printf '%s\n' "$HOME_OUT" | grep -v '^FLAGS=')"
+if ! [[ "${HOME_FLAGS:-}" =~ ^[0-9]+$ ]]; then
+  HOME_SECTIONS="## Home
+- **home_health_check.py failed:** $(printf '%s' "$HOME_OUT" | tail -3)"
+  HOME_FLAGS=1
+fi
+ISSUES=$((ISSUES + HOME_FLAGS))
+
 # ---- Compose report ------------------------------------------------------
 if [ "$ISSUES" -eq 0 ]; then
   STATUS_LINE="**Status: OK** -- nothing needs attention"
@@ -331,9 +345,11 @@ fi
 PHOTOS_LINE="$(python3 photo_check.py --weekly 2>/dev/null || echo 'Photos: check failed to run')"
 
 REPORT="$(cat <<EOF
-# Weekly Wyse Health Report -- ${REPORT_DATE}
+# Weekly Health Report (home + wyse) -- ${REPORT_DATE}
 
 ${STATUS_LINE}
+
+${HOME_SECTIONS}
 
 ## Memory
 - Now: ${MEM_NOW}
@@ -370,7 +386,7 @@ ${USAGE_LINES}
 - ${HELPER_NOTE}
 
 ---
-_Generated automatically every Sunday 7:00 AM from wilkie-home-server. Sources: sysstat, disk-usage.log, docker, otbr failures.log._
+_Generated automatically every Sunday 7:00 AM from wilkie-home-server. Sources: Home Assistant (history, logbook, statistics), sysstat, disk-usage.log, docker, otbr failures.log. **Bold** = needs attention._
 EOF
 )"
 

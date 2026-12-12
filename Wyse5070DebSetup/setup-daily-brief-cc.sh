@@ -87,7 +87,7 @@ cp "${BRIEF_SRC}"/claude/*.sh "${BRIEF_SRC}"/claude/*.py "${BRIEF_SRC}"/claude/*
 # Generated prompt file (jobs.json lists it after prompt.md / events.md): the same
 # mail-finding rules as mail.py, from mail_sources.json. Deployed prompts stay identical to the repo.
 python3 "${APP_DIR}/mail_guide.py" > "${APP_DIR}/mail_guide.md"
-cp "${SCRIPT_DIR}/weekly_health_check.sh" "${APP_DIR}/"
+cp "${SCRIPT_DIR}/weekly_health_check.sh" "${SCRIPT_DIR}/home_health_check.py" "${APP_DIR}/"
 chmod +x "${APP_DIR}/run.sh" "${APP_DIR}/monarch_refresh.sh" "${APP_DIR}/weekly_health_check.sh"
 
 echo "==> Creating/updating venv at ${APP_DIR}/venv (for send_mail.py's deps only -- Claude Code CLI needs none of these)"
