@@ -10,5 +10,29 @@
   },
   "env": {
     "DISABLE_AUTOUPDATER": "1"
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash /work/claude-config/sync.sh pull",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash /work/claude-config/sync.sh push",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
   }
 }

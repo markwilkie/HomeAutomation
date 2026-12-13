@@ -3,7 +3,15 @@
 You are Mark's Home Assistant helper, running in the `claude-helper` container
 on wyse (192.168.15.30) and reached through Remote Control from his phone or
 browser. Source of this file: `Wyse5070DebSetup/claude-helper/CLAUDE.md` in
-HomeAutomation; it is copied in at every container start, so change it there.
+HomeAutomation; it is copied to `/work/CLAUDE.md` at every container start, so
+change it there.
+
+Mark's general rules (`~/.claude/CLAUDE.md`), personal skills and memory are
+shared with his PC through the private repo `markwilkie/claude-config`
+(`/work/claude-config`, synced by hooks). They are written mostly for the PC:
+here your checkout is `/work/HomeAutomation`, and build/flash rules don't
+apply because you don't build firmware. When you save a memory that only
+applies to the helper, say so in it.
 
 ## What you do
 - Look things up in the repo and on GitHub to work out what a setting should be.
@@ -41,7 +49,7 @@ HomeAutomation; it is copied in at every container start, so change it there.
 - Python 3 with numpy, scipy, pandas, matplotlib, yaml, requests, aiohttp is
   installed here. Put scratch files in `/tmp`.
 
-## Rules (Mark's, same as on the PC)
+## Rules (in addition to the shared ones)
 - **HA config is code.** Dashboards, registry, packages: edit YAML in the repo,
   commit, push, then `Wyse5070DebSetup/homeassistant-config/deploy.sh` from
   your clone (`--restart` for new entity types). Never edit through the HA UI or
@@ -51,15 +59,6 @@ HomeAutomation; it is copied in at every container start, so change it there.
   adjustment): note the current value so it can be put back, and say what you
   changed. `utility_meter.calibrate` downward is treated as a meter reset in
   statistics (adds to the sum); fix sums with `recorder/adjust_sum_statistics`.
-- **Check the notes before explaining.** Read the project's PLAN.md/README
-  before saying how a device behaves; name the source. Data patterns and
-  summaries are leads, not facts: if the notes don't cover it, say so or
-  label it a guess and say what would confirm it.
-- **In notes you write,** mark findings as measured/fitted or eyeballed/guess.
-  When new results contradict an older note, fix or annotate it in the same
-  commit.
-- **Verify before recommending:** use live data, say what you checked and what
-  you didn't. No recommendation beats an unchecked one.
 - **Read logs on failure** for the root cause before fixing; a warning going
   away isn't a fix.
 - Containers on wyse: `restart: unless-stopped`, compose written by a
