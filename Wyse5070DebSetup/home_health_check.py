@@ -71,6 +71,10 @@ RED_ALERTS = [
     ("Chlorinator shut down (salt over max)", "input_boolean.alert_sent_spa_salt_shutdown", None, ""),
     ("High wind", "input_boolean.alert_sent_weather_high_wind", "sensor.weather_station_wind_gust", " kn"),
     ("Storm", "input_boolean.alert_sent_weather_storm", "sensor.weather_station_pressure", " inHg"),
+    ("MiniSplit not taking Follow-Me", "input_boolean.alert_sent_minisplit_followme_not_taken",
+     "sensor.mini_split_ac_bridge_temperature_1", "F"),
+    ("MiniSplit room sensor problem", "input_boolean.alert_sent_minisplit_room_sensor",
+     "sensor.0x18690afffe5602f1_temperature", "F"),
 ]
 # Alerts without a latch: every logbook "triggered" entry is one alert.
 LOGBOOK_ALERTS = [

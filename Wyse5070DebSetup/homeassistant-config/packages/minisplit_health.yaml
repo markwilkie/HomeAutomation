@@ -1,0 +1,218 @@
+# MiniSplit health checks (red alerts; see the green / yellow / red rules in
+# packages/spa.yaml). Owner 2026-12-13. Two checks:
+#
+# 1. "Follow-Me not taken": the unit's own indoor reading
+#    (sensor.mini_split_ac_bridge_temperature_1) is the Follow-Me value it
+#    received, so while band control runs it should match what band control
+#    sent (sensor.minisplit_follow_me_band_sent_f). Measured 2026-12-06..13:
+#    they disagreed 258 times, half cleared within 5 min, 99% within 23 min,
+#    longest normal one 25 min (new value on its way to the unit) -- so 30 min
+#    means the unit isn't following HA. 2026-12-12 08:04-21:03 they disagreed
+#    for 13 h: band sent 18C (heat) 1,028 times, matter-server logged no write,
+#    the unit stayed at 19C, no heat, room 3.5-4F under target. Why the resend
+#    didn't go out is still open (history/followme-experiment-2026-11-20.md).
+#    Band control only: relay mode (real reading, rounded by the unit) isn't
+#    measured yet.
+#
+# 2. "Room sensor problem": the Zigbee room sensor drives both band control and
+#    the relay, so it must be there and believable. No second sensor (owner's
+#    call); instead:
+#    - offline: unavailable/unknown for 15 min;
+#    - silent: no report for 3 h. It reports every change of 0.1C and at least
+#      hourly (Wyse5070DebSetup/README.md); longest gap between changes
+#      2026-12-03..13 was 129 min (measured).
+#    - implausible: below 50F or above 85F for 15 min (range 2026-12-03..13
+#      was 63.5-69.6F; bounds are a guess);
+#    - not seeing the heat: compressor on 15+ min in Heat and the room not even
+#      one sensor step (0.18F) above where it was at the start. In all 111 runs
+#      of 10+ min 2026-12-03..13 the room rose 0.36F or more in the first
+#      10 min (measured). A sensor that's stuck, fallen or moved away fails
+#      this; a defrost cycle at the start of a run might too (guess, not seen).
+#
+# Alerts follow thread_network.yaml: one phone alert per episode (latch),
+# re-armed after 6 h clear.
+
+input_boolean:
+  alert_sent_minisplit_followme_not_taken:
+    name: "Alert sent: MiniSplit not taking Follow-Me"
+    icon: mdi:bell-check
+  alert_sent_minisplit_room_sensor:
+    name: "Alert sent: MiniSplit room sensor problem"
+    icon: mdi:bell-check
+
+template:
+  - trigger:
+      - trigger: state
+        entity_id: binary_sensor.bedroom_mini_split_ac_bridge_occupancy_4
+        to: "on"
+    sensor:
+      - name: MiniSplit room at compressor start
+        unique_id: minisplit_room_at_compressor_start
+        unit_of_measurement: "°F"
+        device_class: temperature
+        icon: mdi:thermometer-chevron-up
+        state: "{{ states('sensor.0x18690afffe5602f1_temperature') }}"
+  - binary_sensor:
+      - name: MiniSplit Follow-Me not taken
+        unique_id: minisplit_followme_not_taken
+        device_class: problem
+        icon: mdi:thermometer-alert
+        state: >-
+          {% set u = states('sensor.mini_split_ac_bridge_temperature_1') %}
+          {% set s = states('sensor.minisplit_follow_me_band_sent_f') %}
+          {{ is_state('binary_sensor.minisplit_follow_me_band_active', 'on')
+             and is_number(u) and is_number(s) and (u | float - s | float) | abs >= 0.6 }}
+        attributes:
+          unit_reading: "{{ states('sensor.mini_split_ac_bridge_temperature_1') }}"
+          sent: "{{ states('sensor.minisplit_follow_me_band_sent_f') }}"
+      - name: MiniSplit room sensor problem
+        unique_id: minisplit_room_sensor_problem
+        device_class: problem
+        icon: mdi:thermometer-off
+        # Same tests as the reason attribute below (keep the two in step).
+        state: >-
+            {% set e = 'sensor.0x18690afffe5602f1_temperature' %}
+            {% set s = states.sensor['0x18690afffe5602f1_temperature'] %}
+            {% set r = states(e) %}
+            {% set comp = states.binary_sensor.bedroom_mini_split_ac_bridge_occupancy_4 %}
+            {% set start = states('sensor.minisplit_room_at_compressor_start') %}
+            {% set why %}{% if s is none or not is_number(r) %}offline
+            {% elif (now() - s.last_reported).total_seconds() > 3 * 3600 %}silent
+            {% elif r | float < 50 or r | float > 85 %}implausible
+            {% elif comp is not none and comp.state == 'on'
+                    and is_state('climate.mini_split_ac_bridge_thermostat_1', 'heat')
+                    and (now() - comp.last_changed).total_seconds() >= 15 * 60
+                    and is_number(start) and r | float - start | float < 0.1 %}not seeing the heat
+            {% endif %}{% endset %}
+            {{ why | trim != '' }}
+        attributes:
+          reason: >-
+            {% set e = 'sensor.0x18690afffe5602f1_temperature' %}
+            {% set s = states.sensor['0x18690afffe5602f1_temperature'] %}
+            {% set r = states(e) %}
+            {% set comp = states.binary_sensor.bedroom_mini_split_ac_bridge_occupancy_4 %}
+            {% set start = states('sensor.minisplit_room_at_compressor_start') %}
+            {% if s is none or not is_number(r) %}offline
+            {% elif (now() - s.last_reported).total_seconds() > 3 * 3600 %}silent
+            {% elif r | float < 50 or r | float > 85 %}implausible
+            {% elif comp is not none and comp.state == 'on'
+                    and is_state('climate.mini_split_ac_bridge_thermostat_1', 'heat')
+                    and (now() - comp.last_changed).total_seconds() >= 15 * 60
+                    and is_number(start) and r | float - start | float < 0.1 %}not seeing the heat
+            {% endif %}
+
+automation:
+  - id: minisplit_alert_followme_not_taken
+    alias: "MiniSplit alert: unit not taking Follow-Me"
+    mode: restart
+    variables:
+      latch: input_boolean.alert_sent_minisplit_followme_not_taken
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.minisplit_followme_not_taken
+        to: "on"
+        for: "00:30:00"
+        id: red
+      - trigger: state
+        entity_id: binary_sensor.minisplit_followme_not_taken
+        to: "off"
+        id: clear
+      - trigger: homeassistant
+        event: start
+        id: clear
+    actions:
+      - choose:
+          - conditions: "{{ trigger.id == 'red' and is_state(latch, 'off') }}"
+            sequence:
+              - action: input_boolean.turn_on
+                target: { entity_id: "{{ latch }}" }
+              - action: notify.mobile_app_pixel_10_pro_xl
+                data:
+                  title: "Mini-split isn't following HA"
+                  message: >-
+                    For 30 min band control has sent
+                    {{ states('sensor.minisplit_follow_me_band_sent_f') }}F but the unit
+                    still reports {{ states('sensor.mini_split_ac_bridge_temperature_1') }}F,
+                    so it isn't heating or stopping when asked
+                    (room {{ states('sensor.0x18690afffe5602f1_temperature') }}F,
+                    target {{ states('sensor.minisplit_follow_me_band_target') }}F).
+                  data: { tag: minisplit_followme_not_taken }
+              - action: persistent_notification.create
+                data:
+                  notification_id: minisplit_followme_not_taken
+                  title: "Mini-split isn't following HA"
+                  message: >-
+                    Since {{ (now() - timedelta(minutes=30)).strftime('%H:%M') }} band control has
+                    sent {{ states('sensor.minisplit_follow_me_band_sent_f') }}F but the unit reports
+                    {{ states('sensor.mini_split_ac_bridge_temperature_1') }}F. Same as 2026-12-12
+                    (13 h, no heat). See packages/minisplit_health.yaml.
+          - conditions: "{{ trigger.id == 'clear' and is_state(latch, 'on') }}"
+            sequence:
+              - wait_template: "{{ not is_state('binary_sensor.minisplit_followme_not_taken', 'off') }}"
+                timeout: "06:00:00"
+                continue_on_timeout: true
+              - if: "{{ not wait.completed }}"
+                then:
+                  - action: input_boolean.turn_off
+                    target: { entity_id: "{{ latch }}" }
+                  - action: persistent_notification.dismiss
+                    data: { notification_id: minisplit_followme_not_taken }
+
+  - id: minisplit_alert_room_sensor
+    alias: "MiniSplit alert: room sensor problem"
+    mode: restart
+    variables:
+      latch: input_boolean.alert_sent_minisplit_room_sensor
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.minisplit_room_sensor_problem
+        to: "on"
+        for: "00:15:00"
+        id: red
+      - trigger: state
+        entity_id: binary_sensor.minisplit_room_sensor_problem
+        to: "off"
+        id: clear
+      - trigger: homeassistant
+        event: start
+        id: clear
+    actions:
+      - choose:
+          - conditions: "{{ trigger.id == 'red' and is_state(latch, 'off') }}"
+            sequence:
+              - action: input_boolean.turn_on
+                target: { entity_id: "{{ latch }}" }
+              - variables:
+                  why: "{{ state_attr('binary_sensor.minisplit_room_sensor_problem', 'reason') }}"
+                  detail: >-
+                    {% if why == 'offline' %}it has been offline for 15 min
+                    {% elif why == 'silent' %}it hasn't reported for 3 h (battery?)
+                    {% elif why == 'implausible' %}it reads {{ states('sensor.0x18690afffe5602f1_temperature') }}F
+                    {% else %}the compressor has run 15+ min in Heat and the room reading hasn't risen
+                    (started at {{ states('sensor.minisplit_room_at_compressor_start') }}F, now
+                    {{ states('sensor.0x18690afffe5602f1_temperature') }}F) -- stuck, moved or fallen?{% endif %}
+              - action: notify.mobile_app_pixel_10_pro_xl
+                data:
+                  title: "Mini-split room sensor problem"
+                  message: >-
+                    The bedroom sensor the mini-split runs on looks wrong: {{ detail }}.
+                    The mini-split heats on that reading.
+                  data: { tag: minisplit_room_sensor }
+              - action: persistent_notification.create
+                data:
+                  notification_id: minisplit_room_sensor
+                  title: "Mini-split room sensor problem"
+                  message: >-
+                    Follow-Me sensor (sensor.0x18690afffe5602f1_temperature): {{ detail }}.
+                    See packages/minisplit_health.yaml.
+          - conditions: "{{ trigger.id == 'clear' and is_state(latch, 'on') }}"
+            sequence:
+              - wait_template: "{{ not is_state('binary_sensor.minisplit_room_sensor_problem', 'off') }}"
+                timeout: "06:00:00"
+                continue_on_timeout: true
+              - if: "{{ not wait.completed }}"
+                then:
+                  - action: input_boolean.turn_off
+                    target: { entity_id: "{{ latch }}" }
+                  - action: persistent_notification.dismiss
+                    data: { notification_id: minisplit_room_sensor }

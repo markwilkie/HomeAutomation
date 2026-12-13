@@ -201,6 +201,16 @@ entities:
     area: dormer
   automation.minisplit_follow_me_experiment_safety_stop:
     area: dormer
+  automation.minisplit_alert_followme_not_taken:
+    area: dormer
+  automation.minisplit_alert_room_sensor:
+    area: dormer
+  binary_sensor.minisplit_followme_not_taken:
+    area: dormer
+  binary_sensor.minisplit_room_sensor_problem:
+    area: dormer
+  sensor.minisplit_room_at_compressor_start:
+    area: dormer
   automation.minisplit_followme_temp_relay_to_firmware:
     area: dormer
   automation.minisplit_manual_override_detect:

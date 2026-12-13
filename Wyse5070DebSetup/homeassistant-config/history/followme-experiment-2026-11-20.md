@@ -167,3 +167,28 @@ flipped hold/stop (21/22C) every 10 s at 09:23 and 10:37-10:38 while the
 room read 69.44/69.62F against a 69F target (stop line 69.5F), compressor
 off -- the stop latch only held while the compressor ran. Now, with it off,
 stop is kept until the room is back to target+0.3F.
+
+## 2026-12-12: unit ignored band control for 13 h (found 2026-12-13)
+
+Measured (HA history/logbook, matter-server and HA logs; times PT):
+- 07:05-07:53 otbr exit burst; the bridge was unavailable 07:09-07:41.
+- 07:52:00 band sent 18C; matter-server started the write, lost the bridge at
+  07:53:01 before a reply. 07:52:52 HA restarted (cause not confirmed).
+- 08:04-21:03 band decided "18C, heat" on all 1,028 runs, but matter-server
+  logged no write to ep10. HA showed thermostat_10 at 66F (19C) and the unit
+  reported 19C throughout, so the "resend when thermostat_10 doesn't hold the
+  value" step should have fired every minute. No HA errors logged.
+- Compressor load 0 all day; target 67.5F from 08:55, room 63.5-64F. The
+  safety stop needs room < target-4F: the low was exactly 4.0F under, so it
+  never fired. "Follow-Me Engaged" (diagnostic) was off 10:57-16:36.
+- 22:01 a write of 20C went through and the unit took it at 22:06.
+
+Still open: why the 18C resend never reached matter-server (traces from that
+day are gone). A test write of 64.4F while thermostat_10 holds 68F, watching
+matter-server for the write, would show whether HA drops it.
+
+Added (packages/minisplit_health.yaml): red alert when the unit's reading
+and the sent value disagree for 30 min (normal max this week 25 min,
+measured), and a room-sensor sanity alert (offline, silent 3 h, outside
+50-85F, or no rise after 15 min of heating). Replayed over 2026-12-03..13:
+the first fires once (Sat 08:34), the second never.
