@@ -30,7 +30,7 @@ views:
         name: Room trend
       - entity: binary_sensor.minisplit_followme_engaged
         name: Follow-Me OK
-      - entity: binary_sensor.minisplit_followme_not_taken
+      - entity: binary_sensor.minisplit_follow_me_not_taken
         name: Unit not taking Follow-Me
       - entity: binary_sensor.minisplit_room_sensor_problem
         name: Room sensor problem

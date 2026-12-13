@@ -109,12 +109,12 @@ automation:
       latch: input_boolean.alert_sent_minisplit_followme_not_taken
     triggers:
       - trigger: state
-        entity_id: binary_sensor.minisplit_followme_not_taken
+        entity_id: binary_sensor.minisplit_follow_me_not_taken
         to: "on"
         for: "00:30:00"
         id: red
       - trigger: state
-        entity_id: binary_sensor.minisplit_followme_not_taken
+        entity_id: binary_sensor.minisplit_follow_me_not_taken
         to: "off"
         id: clear
       - trigger: homeassistant
@@ -148,7 +148,7 @@ automation:
                     (13 h, no heat). See packages/minisplit_health.yaml.
           - conditions: "{{ trigger.id == 'clear' and is_state(latch, 'on') }}"
             sequence:
-              - wait_template: "{{ not is_state('binary_sensor.minisplit_followme_not_taken', 'off') }}"
+              - wait_template: "{{ not is_state('binary_sensor.minisplit_follow_me_not_taken', 'off') }}"
                 timeout: "06:00:00"
                 continue_on_timeout: true
               - if: "{{ not wait.completed }}"
