@@ -1,4 +1,5 @@
 {
+  "model": "opus",
   "permissions": {
     "deny": [
       "Bash(git push --force:*)",
