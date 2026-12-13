@@ -10,7 +10,10 @@ Colours (owner 2026-12-11, homeassistant-config/packages/spa.yaml):
   green  = ideal, red = urgent (HA sends one phone alert per episode),
   yellow = in between: never alerted in HA, reported here.
 This report lists every red alert HA sent this week, and flags (bold +
-counted) anything yellow, still red, or red with no alert sent.
+counted) anything yellow, still red, or red with no alert sent. Only
+actionable items are flagged; weekly_health_check.sh repeats every flagged
+line in a list at the top (owner 2026-12-13). Cleared alerts and OTA
+restarts are not actionable.
 
 Data: HA REST API (current state, 7 days of history, logbook) with the
 token in /mnt/data/appdata/homeassistant/.env; HA's long-term hourly
@@ -48,7 +51,7 @@ WX_FULL_V = 4.05                 # (fitted) daily max was 4.12-4.15 V Dec 6-11 (
 WX_RSSI_WEAK = -80               # (guess) dBm
 WX_RSSI_WEAK_HOURS = 6           # (guess) hours/week with hourly mean below WX_RSSI_WEAK
 WX_OFFLINE_EPISODE_MIN = 30      # (guess)
-WX_RESTARTS_YELLOW = 4           # (guess) restarts/week; OTA updates count (each is "software")
+WX_RESTARTS_YELLOW = 4           # (guess) restarts/week, not counting OTA updates
 WX_BAD_RESETS = {"panic", "interrupt watchdog", "task watchdog", "other watchdog", "brownout"}
 # MiniSplit
 MS_STARTS_HIGH = 3               # (fitted) Nov 20-Dec 11: 12 hours at 3 starts, never 4
@@ -244,7 +247,8 @@ def dur(h):
 
 # --- Sections -----------------------------------------------------------------
 def section_urgent(states):
-    out.append("## Urgent alerts this week (already sent to your phone by HA)")
+    head = len(out)
+    out.append("")  # heading filled in below, once we know if any are still active
     latches = [a[1] for a in RED_ALERTS]
     values = sorted({a[2] for a in RED_ALERTS if a[2]})
     hist = history(latches + values)
@@ -278,6 +282,11 @@ def section_urgent(states):
             flag(f"{label}: {len(times)}x -- {', '.join(when(t) for t in times)}")
     if not sent_any:
         info("None this week.")
+    # Cleared alerts are history, not action items (owner 2026-12-13): say so in the heading.
+    active_any = any(l.startswith("- **") for l in out[head + 1:])
+    out[head] = ("## Phone alerts this week -- some STILL ACTIVE" if active_any else
+                 "## Phone alerts this week -- all cleared, nothing to do" if sent_any else
+                 "## Phone alerts this week")
     return hist
 
 
@@ -416,7 +425,8 @@ def section_weather(states):
                     "sensor.weather_station_uptime", "sensor.weather_station_last_reset",
                     "sensor.weather_station_wind_speed", "sensor.weather_station_uv_sensor_1",
                     "sensor.weather_station_uv_sensor_2", "sensor.weather_station_uv_sensor_3",
-                    "sensor.weather_station_temperature", "sensor.weather_station_humidity"])
+                    "sensor.weather_station_temperature", "sensor.weather_station_humidity",
+                    "sensor.weather_station_firmware"])
     lb = hours(segments(hist.get("binary_sensor.weather_station_low_battery_mode", [])), lambda s: s == "on")
     if lb > 0:
         flag(f"Low-battery mode for {dur(lb)} this week (reports slowed to hourly)")
@@ -449,12 +459,29 @@ def section_weather(states):
     for t in restarts:
         r = [v for t2, v in reset_pts if t2 <= t + dt.timedelta(minutes=10)]
         reasons.append((t, r[-1] if r else "?"))
-    bad = [x for x in reasons if x[1] in WX_BAD_RESETS]
-    text = f"Restarts: {len(reasons)}" + (" (" + ", ".join(f"{when(t)} {r}" for t, r in reasons) + ")" if reasons else "")
-    many = len(reasons) >= WX_RESTARTS_YELLOW
+    # A restart within 15 min of a firmware version change is that OTA update: expected,
+    # not listed one by one (owner 2026-12-13). Only the other restarts can be flagged.
+    fw = [(t, v) for t, v in hist.get("sensor.weather_station_firmware", [])
+          if v not in ("unavailable", "unknown")]
+    fw_changes = [(t, a, b) for (_, a), (t, b) in zip(fw, fw[1:]) if a != b]
+    is_ota = lambda t: any(abs((tc - t).total_seconds()) <= 900 for tc, _, _ in fw_changes)
+    ota = [x for x in reasons if is_ota(x[0])]
+    other = [x for x in reasons if not is_ota(x[0])]
+    bad = [x for x in other if x[1] in WX_BAD_RESETS]
+    fw_now = states.get("sensor.weather_station_firmware", {}).get("state")
+    week_fw = [(a, b) for t, a, b in fw_changes if t >= START]
+    upd = "firmware updates" + (f" {week_fw[0][0]} -> {week_fw[-1][1]}" if week_fw else "")
+    if not reasons:
+        text = "Restarts: 0"
+    elif not other:
+        text = f"Restarts: {len(reasons)}, all expected ({upd})"
+    else:
+        text = (f"Restarts: {len(reasons)}" + (f" -- {len(ota)} expected ({upd})" if ota else "") +
+                f"; {len(other)} unexpected: " + ", ".join(f"{when(t)} {r}" for t, r in other))
+    many = len(other) >= WX_RESTARTS_YELLOW
     (flag if bad or many else info)(text + (" -- crash/power restarts" if bad else "") +
-                            (" -- more than usual (firmware updates count too)" if many and not bad else "") +
-                            f". Firmware {states.get('sensor.weather_station_firmware', {}).get('state')}.")
+                                    (" -- more than usual" if many and not bad else "") +
+                                    f". Firmware {fw_now}.")
     stuck = []
     w = [num(s) for _, s in hist.get("sensor.weather_station_wind_speed", []) if num(s) is not None]
     if w and max(w) == 0:
@@ -556,17 +583,25 @@ def main():
     except Exception as e:  # HA down is itself the finding
         print("## Home Assistant\n- **Couldn't read Home Assistant: " + str(e)[:200] + "**\nFLAGS=1")
         return
+    urgent_block = []
     for name, fn in (("urgent", None), ("spa", section_spa), ("weather", section_weather),
                      ("minisplit", section_minisplit), ("devices", section_devices)):
         try:
             if name == "urgent":
                 latch_hist = section_urgent(states)
                 check_red_without_alert(states, latch_hist)
+                urgent_block = out[:]
+                del out[:]
             else:
                 fn(states)
         except Exception as e:
             flag(f"{name} check failed to run: {type(e).__name__}: {str(e)[:200]}")
-    print("\n".join(out))
+    # Nothing to do in the alerts block -> it goes last, so the email opens on real items.
+    if any(l.startswith("- **") for l in urgent_block):
+        lines = urgent_block + out
+    else:
+        lines = out[1:] + [""] + urgent_block   # out[0] is the blank line before ## Spa
+    print("\n".join(lines))
     print(f"FLAGS={flags}")
 
 

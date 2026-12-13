@@ -379,11 +379,7 @@ fi
 # Photo workflow (setup-photo-sync.sh): one line, always -- photo_check.py is copied here with shared/*.py
 PHOTOS_LINE="$(python3 photo_check.py --weekly 2>/dev/null || echo 'Photos: check failed to run')"
 
-REPORT="$(cat <<EOF
-# Weekly Health Report (home + wyse) -- ${REPORT_DATE}
-
-${STATUS_LINE}
-
+BODY="$(cat <<EOF
 ${HOME_SECTIONS}
 
 ## Memory
@@ -421,9 +417,38 @@ ${USAGE_LINES}
 - ${HELPER_NOTE}
 
 ---
-_Generated automatically every Sunday 7:00 AM from wilkie-home-server. Sources: Home Assistant (history, logbook, statistics), sysstat, disk-usage.log, docker, otbr failures.log. **Bold** = needs attention._
+_Generated automatically every Sunday 7:00 AM from wilkie-home-server. Sources: Home Assistant (history, logbook, statistics), sysstat, disk-usage.log, docker, otbr failures.log. **Bold** = needs attention (all listed at the top)._
 EOF
 )"
+
+# Every flagged (bold) line again at the top, prefixed with its section, so the
+# owner doesn't have to hunt for bold below (owner 2026-12-13). Only actionable
+# items are bold; cleared alerts and OTA restarts are not.
+ATTENTION="$(printf '%s\n' "$BODY" | python3 -c '
+import re, sys
+sec = ""
+for line in sys.stdin:
+    line = line.rstrip("\n")
+    if line.startswith("## "):
+        sec = re.sub(r"\s*\(.*\)$", "", line[3:]).split(" -- ")[0]
+    elif line.startswith("- ") and "**" in line:
+        text = line[2:].replace("**", "").strip()
+        print(f"- {sec}: {text}" if sec else f"- {text}")
+')"
+if [ -n "$ATTENTION" ]; then
+  N_ATT="$(printf '%s\n' "$ATTENTION" | grep -c '^- ')"
+  STATUS_LINE="**Status: NEEDS ATTENTION** -- ${N_ATT} item(s):
+
+${ATTENTION}"
+elif [ "$ISSUES" -gt 0 ]; then
+  STATUS_LINE="**Status: NEEDS ATTENTION** (${ISSUES} item(s) flagged below)"
+fi
+
+REPORT="# Weekly Health Report (home + wyse) -- ${REPORT_DATE}
+
+${STATUS_LINE}
+
+${BODY}"
 
 if [ "${1:-}" = "--dry-run" ]; then
   echo "$REPORT"
