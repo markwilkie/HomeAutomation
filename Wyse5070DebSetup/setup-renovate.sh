@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+#
+# setup-renovate.sh
+# Renovate, self-hosted on wyse: opens PRs that move the image pins in six
+# repos (HomeAutomation, kindle-highlights, personal-shopper,
+# restaurant-finder, RaceTimes, TripTracker). Plan and rules: issue #39;
+# the rules themselves are in renovate/config.js.
+#
+# Not a long-running container: run.sh starts a one-shot `docker compose
+# run --rm` from cron, so there's no restart policy and no port.
+# Merging a Renovate PR only changes a pin in git; nothing on wyse changes
+# until an upgrade is applied on purpose.
+#
+# Files (/mnt/data/appdata/renovate): docker-compose.yml (written below),
+# config.js + run.sh (copied from renovate/ in this repo), cache/
+# (Renovate's clones and registry cache), logs/ (one log per run, 30 days).
+#
+# Token: claude-helper's GitHub CLI login, read by run.sh at each run.
+#
+# Usage (on wyse, from ~/github/HomeAutomation after git pull):
+#   ./Wyse5070DebSetup/setup-renovate.sh             # install/update files, no schedule
+#   ./Wyse5070DebSetup/setup-renovate.sh --schedule  # same, plus the nightly cron line
+#   /mnt/data/appdata/renovate/run.sh --dry-run      # what it would do, changes nothing
+#
+# Rollback: remove the cron line (crontab -e, "renovate/run.sh"); nothing
+# else runs on its own. Renovate updates its own image pin below like any other.
+
+set -euo pipefail
+
+APPDATA_ROOT="/mnt/data/appdata/renovate"
+IMAGE="renovate/renovate:45.32.5@sha256:96a5f517a981449ae2096c5c773056b333909859c26de77a5231af22511254ec"
+CRON_LINE="23 4 * * * ${APPDATA_ROOT}/run.sh >/dev/null 2>&1"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+mkdir -p "${APPDATA_ROOT}/cache" "${APPDATA_ROOT}/logs"
+install -m 0644 "${SCRIPT_DIR}/renovate/config.js" "${APPDATA_ROOT}/config.js"
+install -m 0755 "${SCRIPT_DIR}/renovate/run.sh" "${APPDATA_ROOT}/run.sh"
+
+cat > "${APPDATA_ROOT}/docker-compose.yml" <<EOF
+services:
+  renovate:
+    image: ${IMAGE}
+    environment:
+      - RENOVATE_TOKEN
+      - RENOVATE_CONFIG_FILE=/config/config.js
+      - RENOVATE_BASE_DIR=/cache
+      - LOG_LEVEL=info
+    volumes:
+      - ./config.js:/config/config.js:ro
+      - ./cache:/cache
+EOF
+
+echo "==> Pulling ${IMAGE}"
+docker pull -q "${IMAGE}"
+
+# The cache must be writable by the image's own user.
+RUN_UID="$(docker run --rm --entrypoint id "${IMAGE}" -u)"
+if [ "$(stat -c %u "${APPDATA_ROOT}/cache")" != "${RUN_UID}" ]; then
+  sudo -n chown -R "${RUN_UID}" "${APPDATA_ROOT}/cache"
+fi
+
+if [ "${1:-}" = "--schedule" ]; then
+  ( crontab -l 2>/dev/null | grep -v "${APPDATA_ROOT}/run.sh"; echo "${CRON_LINE}" ) | crontab -
+  echo "==> Nightly run scheduled: ${CRON_LINE}"
+else
+  echo "==> Not scheduled (pass --schedule to add the nightly cron line)."
+fi
+
+echo "==> Done. Dry run: ${APPDATA_ROOT}/run.sh --dry-run; logs in ${APPDATA_ROOT}/logs/"
