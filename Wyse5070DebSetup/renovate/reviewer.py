@@ -500,13 +500,17 @@ Ordinary fixes and improvements in a subsystem this setup uses are not "affects_
 summary instead. Gaps in version numbers usually mean no release was published for that number; only treat
 notes as missing when Coverage says so.
 
+Also list "worth_having": up to 5 improvements, fixes or new features in these notes that are relevant to
+THIS setup (they fix a problem with, or add something useful for, an integration/device/option it uses).
+Skip generic items and things for hardware or integrations it doesn't have. They don't change the verdict.
+
 Rules: quote notes verbatim (short, the key sentence); never invent items; ignore new features and fixes
 unless they change existing behaviour this setup relies on. Name the specific integration/device/option
 from the usage that is hit. Write plain English for the owner. Keep the summary to one or two sentences."""
 
 SCHEMA = {
     "type": "object", "additionalProperties": False,
-    "required": ["verdict", "summary", "findings"],
+    "required": ["verdict", "summary", "findings", "worth_having"],
     "properties": {
         "verdict": {"type": "string", "enum": ["affects_you", "probably_fine", "couldnt_tell"]},
         "summary": {"type": "string"},
@@ -515,6 +519,11 @@ SCHEMA = {
             "required": ["version", "quote", "affects", "action"],
             "properties": {"version": {"type": "string"}, "quote": {"type": "string"},
                            "affects": {"type": "string"}, "action": {"type": "string"}}}},
+        "worth_having": {"type": "array", "items": {
+            "type": "object", "additionalProperties": False,
+            "required": ["version", "quote", "why"],
+            "properties": {"version": {"type": "string"}, "quote": {"type": "string"},
+                           "why": {"type": "string"}}}},
     },
 }
 
@@ -595,6 +604,10 @@ def comment_body(results: list[dict], verdict: str, sha: str, merge_note: str) -
         lines.append(f"**{r['dep']}** `{r['from']}` → `{r['to']}` ({r['type']}): **{WORDS[r['verdict']]}**. {r['summary']}")
         for f in r.get("findings", []):
             lines.append(f"- {f['version']}: > {f['quote']}  \n  Affects: {f['affects']}. Action: {f['action']}")
+        if r.get("worth_having"):
+            lines.append("  \n*Worth having for this setup:*")
+            for w in r["worth_having"]:
+                lines.append(f"- {w['version']}: > {w['quote']}  \n  {w['why']}")
         if r.get("coverage"):
             lines.append(f"<sub>Notes read: {r['coverage']}.</sub>")
         lines.append("")
@@ -738,6 +751,8 @@ def weekly() -> str:
             for r in rec.get("results", []):
                 for f in r.get("findings", [])[:3]:
                     lines.append(f"    - {r['dep'].split('/')[-1]} {f['version']}: \"{f['quote'][:300]}\" ({f['affects']})")
+                for w in r.get("worth_having", [])[:2]:
+                    lines.append(f"    - Worth having, {r['dep'].split('/')[-1]} {w['version']}: {w['why']}")
     else:
         lines.append("- Nothing waiting.")
     merged = [r for r in st["prs"].values() if r.get("merged") and dt.datetime.fromisoformat(r["merged"]) > week_ago]

@@ -173,9 +173,16 @@ module.exports = {
       groupSlug: 'base-images-routine',
     },
     {
+      description: 'Python rebuilds (same version) go with the routine base images',
+      matchPackageNames: ['python'],
+      matchUpdateTypes: ['digest'],
+      groupName: 'base images (routine)',
+      groupSlug: 'base-images-routine',
+    },
+    {
       description: 'Python patches and rebuilds: their own routine PR. Renovate always splits patches into a separate branch when separateMinorPatch is on (needed so they are not stuck behind the dashboard-gated minor); dry run 2026-12-14',
       matchPackageNames: ['python'],
-      matchUpdateTypes: ['patch', 'digest'],
+      matchUpdateTypes: ['patch'],
       groupName: 'Python patches (routine)',
       groupSlug: 'python-routine',
     },
