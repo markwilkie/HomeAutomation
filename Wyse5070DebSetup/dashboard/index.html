@@ -470,6 +470,19 @@
         </div>
       </div>
       <div class="card disabled">
+        <div class="row"><span class="name">Image updates (Renovate)</span><span class="badge ok">4:23am daily</span></div>
+        <div class="desc">Renovate opens PRs that move the pinned Docker image versions in six repos; a
+          reviewer reads every skipped version's release notes against what wyse runs and labels each PR
+          "affects you", "probably fine" or "couldn't tell", with what's worth having. HA, the radio stack and
+          majors wait for Mark. Nothing on wyse changes until an upgrade is applied. Summary in the Sunday email.</div>
+        <div class="meta"><code>/mnt/data/appdata/renovate</code> · logs <code>/mnt/data/appdata/renovate/logs/</code></div>
+        <div class="links">
+          <a href="https://github.com/pulls?q=is%3Aopen+is%3Apr+user%3Amarkwilkie+label%3Arenovate" target="_blank" rel="noopener">Open PRs</a>
+          <a href="https://github.com/markwilkie/HomeAutomation/blob/master/Wyse5070DebSetup/setup-renovate.sh" target="_blank" rel="noopener">Setup &amp; notes</a>
+          <a href="https://github.com/markwilkie/HomeAutomation/issues/39" target="_blank" rel="noopener">Plan (#39)</a>
+        </div>
+      </div>
+      <div class="card disabled">
         <div class="row"><span class="name">Home Assistant backup</span><span class="badge ok">3:15am daily</span></div>
         <div class="desc">Tars HA's config to <code>/mnt/data/appdata/homeassistant-backups/</code> and prunes old
           ones. Local only — same disk.</div>
