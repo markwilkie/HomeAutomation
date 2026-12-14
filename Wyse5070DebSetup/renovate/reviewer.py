@@ -68,7 +68,6 @@ LABEL_COLORS = {"affects_you": "d73a4a", "probably_fine": "0e8a16", "couldnt_tel
 WORDS = {"affects_you": "Affects you", "probably_fine": "Probably fine", "couldnt_tell": "Couldn't tell"}
 RANK = {"probably_fine": 0, "couldnt_tell": 1, "affects_you": 2}
 NOTES_CAP = 240_000       # characters of release notes sent to the model
-BIG_RELEASE = 12_000      # release bodies longer than this are filtered to relevant lines
 KEYWORDS = re.compile(r"breaking|incompatib|remov|deprecat|renam|migrat|no longer|must |require|drop|default|config|"
                       r"option|setting|adapter|firmware|ember|ezsp|zstack|security|cve", re.I)
 BLOG = re.compile(r"(https://www\.home-assistant\.io)?(/blog/\d{4}/\d\d/\d\d/release-\d+/?)")
@@ -210,8 +209,6 @@ def html_text(s: str) -> str:
 
 
 def shrink(body: str, terms: list[str]) -> tuple[str, bool]:
-    if len(body) <= BIG_RELEASE:
-        return body, False
     low_terms = [t.lower() for t in terms if t and len(t) > 2]
     keep = [ln for ln in body.splitlines()
             if ln.lstrip().startswith("#") or KEYWORDS.search(ln) or any(t in ln.lower() for t in low_terms)]
@@ -233,12 +230,17 @@ def github_notes(repo: str, old: str, new: str, terms: list[str]) -> tuple[str, 
     if not picked:
         return "", f"no GitHub releases of {repo} found between {old} and {new}"
     picked.sort()
-    parts, filtered = [], []
-    for _, tag, body in picked:
-        body, cut = shrink(body, terms)
-        if cut:
-            filtered.append(tag)
-        parts.append(f"## {repo} {tag}\n{body.strip() or '(empty release notes)'}")
+    bodies = {tag: body for _, tag, body in picked}
+    filtered = []
+    # Only filter when everything wouldn't fit, biggest release first (first test: filtering
+    # every long release made the model refuse to clear Zigbee2MQTT and Claude Code).
+    while sum(len(b) for b in bodies.values()) > NOTES_CAP:
+        tag = max((t for t in bodies if t not in filtered), key=lambda t: len(bodies[t]), default=None)
+        if tag is None:
+            break
+        bodies[tag], cut = shrink(bodies[tag], terms)
+        filtered.append(tag)
+    parts = [f"## {repo} {tag}\n{bodies[tag].strip() or '(empty release notes)'}" for _, tag, _ in picked]
     cov = f"GitHub releases of {repo}: {', '.join(t for _, t, _ in picked)}"
     if filtered:
         cov += (f". Long notes ({', '.join(filtered)}) were filtered to headings, lines with breaking/config/"
@@ -336,7 +338,8 @@ def _devices_by_domain() -> dict[str, list[str]]:
     for d in json.loads((HA_STORAGE / "core.device_registry").read_text())["data"]["devices"]:
         desc = " ".join(x for x in [d.get("manufacturer"), d.get("model"), d.get("model_id"),
                                     f"fw {d['sw_version']}" if d.get("sw_version") else None] if x)
-        for eid in d.get("config_entries", []):
+        ids = d.get("config_entries") or [d.get("config_entry_id") or d.get("primary_config_entry")]
+        for eid in [i for i in ids if i]:
             out.setdefault(entries.get(eid, "?"), []).append(f"{d.get('name_by_user') or d.get('name')}: {desc}")
     return out
 
@@ -429,7 +432,7 @@ def usage(kinds: list[str], files: dict[str, str], ha_domains: set[str] | None =
         parts.append("OTBR: Sonoff MG24 dongle as RCP over USB; RCP firmware files on wyse: " + ", ".join(fw[:20])
                      + ". Home Assistant uses it through its otbr and thread integrations; Matter devices join over Thread.")
         terms += ["RCP", "spinel", "TREL", "NAT64", "DHCPv6", "backbone", "web"]
-    if {"script", "dockerfile"} & set(kinds) and files:
+    if files:
         for name, text in files.items():
             parts.append(f"File that pins this image ({name}):\n{text[:20000]}")
     return "\n\n".join(parts), terms
@@ -460,6 +463,24 @@ def usage_fingerprint() -> str:
     return h.hexdigest()[:16]
 
 
+SECRET_LINE = re.compile(r"(?i)(token|password|passwd|secret|api[_-]?key|auth)(\S*\s*[:= ]\s*)\S+")
+
+
+def configured_files(src: dict) -> dict[str, str]:
+    """sources.json "files": live config on wyse and files in its deploy clones (~/github/<repo>/...).
+    Secret-looking values are masked."""
+    out = {}
+    for name in src.get("files", []):
+        path = Path(os.path.expanduser(name))
+        try:
+            text = path.read_text(errors="replace")
+        except OSError as exc:
+            out[name] = f"(couldn't read: {exc})"
+            continue
+        out[name] = SECRET_LINE.sub(lambda m: m.group(1) + m.group(2) + "<redacted>", text)
+    return out
+
+
 # ---- Model ------------------------------------------------------------------------------------------------
 
 PROMPT = """You review one Docker image update for a single home server ("wyse") before it is merged.
@@ -473,6 +494,11 @@ Decide whether anything in those notes affects THIS setup:
   an action before/after upgrading. Include each such item.
 - "probably_fine": the notes cover every version and nothing in them touches what this setup uses.
 - "couldnt_tell": notes are missing or cut for some version, or too vague to judge against this setup.
+
+Only use "affects_you" for an item that needs an action or breaks/changes something this setup relies on.
+Ordinary fixes and improvements in a subsystem this setup uses are not "affects_you": mention them in the
+summary instead. Gaps in version numbers usually mean no release was published for that number; only treat
+notes as missing when Coverage says so.
 
 Rules: quote notes verbatim (short, the key sentence); never invent items; ignore new features and fixes
 unless they change existing behaviour this setup relies on. Name the specific integration/device/option
@@ -531,6 +557,7 @@ def review_change(change: dict, files: dict[str, str]) -> dict:
             return {**base, "verdict": "probably_fine", "how": "rule", "summary": src["why"].capitalize() + "."}
         return {**base, "verdict": "couldnt_tell", "how": "rule",
                 "summary": f"A {typ} update of {dep}: no release notes are read for it, so it needs a look."}
+    files = {**configured_files(src), **files}
     comps = ha_components() if src["notes"] == "ha" else None
     try:
         if src["notes"] == "ha":
