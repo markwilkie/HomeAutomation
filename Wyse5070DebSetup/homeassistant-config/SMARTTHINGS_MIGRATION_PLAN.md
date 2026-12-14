@@ -2,8 +2,9 @@
 
 Goal: retire the SmartThings v3 hub. Everything local moves to HA's own radios on wyse
 (Z-Wave JS UI + Z-Stick Gen5, Zigbee2MQTT + EmberZNet coordinator on channel 11, OTBR +
-matter-server). Cloud-only devices with no good native HA route (fridge, Mysa baseboards,
-Arlo) stay on the SmartThings **cloud** integration, which keeps working without the hub.
+matter-server). Nothing stays on SmartThings (Mark, 2026-12-13): the **refrigerator and Arlo
+come out of HA entirely**, the **Mysa baseboards move to the community Mysa integration**, and
+at the end HA's SmartThings integration itself is removed.
 
 Who does what: **Claude** = everything that is config, code, deploys, CLI, and running
 inclusion/exclusion from wyse. **Mark** = only what needs hands or a phone: pressing buttons
@@ -33,7 +34,8 @@ inference, to confirm at that step.
 | Matter/Wi-Fi | Mini-Split AC Bridge | our board | already in HA directly; only remove from ST |
 | Cloud | FRONT DOOR (August), Downstairs door (Yale) | | -> HA August/Yale integration |
 | Cloud | String lights | Kasa KP405 | -> HA TP-Link integration (local) |
-| Cloud | Refrigerator, Baseboards (Mysa), Arlo | | **stay** on ST cloud integration |
+| Cloud | Refrigerator, Arlo | Samsung, Arlo VMC2030A | **remove from HA entirely** (step 0) |
+| Cloud | Baseboards | Mysa | -> community Mysa integration via HA's Marketplace (step 0) |
 | LAN (ours) | MQTT Side Shades, MQTT End Shades | blind_controller via MQTTDevices driver | publishes `{"group":"sideblinds"/"endblinds","action":"up"/"down"}` to `blinds/control` on the **NAS broker 192.168.15.10** (port open from wyse) |
 | LAN (ours) | Shade Checker | own `wilkie.shadechecker` driver | two switches remembering end/side shade state (RF is one-way) |
 | LAN (ours) | 4 soil sensors + Soil Gateway | Soiler | OFFLINE (gateway since 2026-11-15, sensors since 2026-10-09)* |
@@ -53,6 +55,15 @@ Facts that shape the plan [measured]:
   reset + recommission onto `WilkieMatterNet` (step 7).
 - OTBR has 3 other routers on `WilkieMatterNet`; which one is near the deck (Spa Monitor?) is
   **[guess]**, checked at step 7.
+- **SmartThings API goes paid on 2026-12-15** (SmartThings community post 311942 and
+  home-assistant.io/integrations/smartthings, read 2026-12-13): after that date HA's SmartThings
+  integration needs a paid SmartThings "Developer Plan" or it stops talking to SmartThings. Price
+  not published by SmartThings (one forum user quotes GBP 59.88/year, unverified). The SmartThings
+  app and the hub's local routines stay free. wyse runs HA 2026.8.0 with the cloud-linked
+  SmartThings integration [measured], so everything HA sees through SmartThings goes dark on the
+  15th unless the plan is bought or that device has already moved. **Open decision (Mark):** buy
+  the plan as a bridge, rush steps 1-4, or let it lapse. The SmartThings CLI used in this plan may
+  be affected too [guess].
 - ST app-made routines are invisible to the public API (history/smartthings-routines-2026-12-07.md),
   so turning them off is done on my.smartthings.com (Claude via Chrome if signed in) or in the app.
 
@@ -69,6 +80,27 @@ Facts that shape the plan [measured]:
 - Each step ends with a check that the device reports in HA and its automation fires.
 
 ## Steps
+
+### Step 0: upgrade Home Assistant, drop the fridge and Arlo, add Mysa
+1. *Claude:* **upgrade HA** from 2026.8.0 to the current stable (2026.12.2 or later; the HA docs
+   flag a critical security fix). wyse never pulls images on its own [measured: no Watchtower,
+   cron or timer], so: tag the running image `home-assistant:2026.8.0` (the no-download
+   rollback), confirm last night's backup, read the 2026.9-2026.12 breaking changes for the
+   integrations in use, pull + recreate, then check devices, automations, dashboards and
+   `./deploy.sh --registry-check`. HA is down a few minutes; done when Mark says.
+2. *Claude:* **remove the refrigerator and Arlo** from HA: their devices in
+   `registry/registry.yaml` (`Refrigerator`, `Arlo`), the fridge cards in `dashboards/home.yaml`
+   and `dashboards/config.yaml`, and their entities in `dashboards/system.yaml`
+   (`sensor.deck_arlo_battery`, `switch.deck_arlo`, `binary_sensor.deck_arlo_motion`,
+   `sensor.kitchen_refrigerator_fridge_temperature`). They stay in the SmartThings app; they
+   just aren't in HA.
+3. **Mysa baseboards** -> the community Mysa integration from HA's Marketplace (built in since
+   2026.11, so after 0.1). *Claude:* installs it. *Mark:* signs in with the Mysa account when the
+   HA login opens. *Claude:* keeps `sensor.upstairs_baseboards_temperature` /
+   `_heating_setpoint` as entity ids (or updates the dashboards), puts the thermostat on the Home
+   dashboard (it's read-only today via SmartThings; dashboards/config.yaml says so), removes the
+   SmartThings copy. How well this integration works is unverified [guess]; a forum report says
+   some changes made in the Mysa app don't always show in HA.
 
 ### Step 1: no hands needed except the phone (~20 min of Mark's time)
 1. **Kasa string lights** -> TP-Link integration. *Claude.*
@@ -144,5 +176,6 @@ partition `0x2d2f19a4`, restores entity ids.
 *Claude:* delete retired ST devices (old weather x4, Spa, Spa View, Web Requestor, MQTT Device
 Creator, Shade Checker, Awning State, soil devices once step 6 is done), remove the Mini-Split's ST
 copy, turn off the old weather routines and the rest, update registry/dashboards and notes.
-*Mark:* unplug the hub and keep it in a drawer for ~2 weeks as the rollback. The ST cloud
-integration stays for the fridge, Mysa and Arlo.
+*Mark:* unplug the hub and keep it in a drawer for ~2 weeks as the rollback. *Claude:* remove
+HA's SmartThings integration (nothing is left on it after step 0) and the `SmartThings Stream
+Watchdog` automation in automations.yaml.
