@@ -26,7 +26,7 @@ set -euo pipefail
 # ---- Config you may want to tweak -----------------------------------------
 APPDATA_ROOT="/mnt/data/appdata/trilium"
 CONTAINER_NAME="trilium"
-IMAGE="triliumnext/trilium:v0.104.1@sha256:3332fa03198f0b3ecddf11fcf37f3aace352a664728d669a1ffa7a5594a6f2d6"
+IMAGE="triliumnext/trilium:v0.108.1@sha256:a023f1a6ffec527b0c4bff509f2f9a910aabeed7ec9be7858067646b99487bce"
 WEB_UI_PORT="8090"
 # -----------------------------------------------------------------------------
 
