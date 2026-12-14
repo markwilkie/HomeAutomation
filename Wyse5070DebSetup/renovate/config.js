@@ -38,8 +38,10 @@ module.exports = {
   requireConfig: 'optional',
 
   enabledManagers: ['dockerfile', 'docker-compose', 'custom.regex'],
-  dependencyDashboard: true,
-  dependencyDashboardTitle: 'Renovate: image updates (wyse)',
+  dependencyDashboard: { enabled: true, title: 'Renovate: image updates (wyse)' },
+  // Not Mend's default author address (Renovate warns: that account belongs
+  // to Mend). Commits show as unverified, which is expected.
+  gitAuthor: 'Renovate on wyse <renovate@wyse.invalid>',
   labels: ['renovate'],
   prConcurrentLimit: 0,
   prHourlyLimit: 0,
@@ -117,6 +119,11 @@ module.exports = {
     {
       description: 'HA monthly releases (YYYY.MM) carry backward-incompatible changes: one PR per release, never grouped',
       matchPackageNames: ['ghcr.io/home-assistant/home-assistant'],
+      separateMinorPatch: true,
+    },
+    {
+      description: 'Python and 0.x packages: patch updates in their own PR, so they can merge while the minor waits (dry run 2026-12-14 offered only 3.12 -> 3.15)',
+      matchPackageNames: ['python', 'triliumnext/trilium', 'Sealjay/mcp-whatsapp'],
       separateMinorPatch: true,
     },
     {
