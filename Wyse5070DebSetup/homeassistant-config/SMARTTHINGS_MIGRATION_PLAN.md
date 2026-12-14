@@ -3,7 +3,7 @@
 Goal: retire the SmartThings v3 hub. Everything local moves to HA's own radios on wyse
 (Z-Wave JS UI + Z-Stick Gen5, Zigbee2MQTT + EmberZNet coordinator on channel 11, OTBR +
 matter-server). Nothing stays on SmartThings (Mark, 2026-12-13): the **refrigerator and Arlo
-come out of HA entirely**, the **Mysa baseboards move to the community Mysa integration**, and
+come out of HA entirely**, the **Mysa baseboards move to mysa2mqtt** (a bridge on wyse publishing to wyse's broker), and
 at the end HA's SmartThings integration itself is removed.
 
 Who does what: **Claude** = everything that is config, code, deploys, CLI, and running
@@ -35,7 +35,7 @@ inference, to confirm at that step.
 | Cloud | FRONT DOOR (August), Downstairs door (Yale) | | -> HA August/Yale integration |
 | Cloud | String lights | Kasa KP405 | -> HA TP-Link integration (local) |
 | Cloud | Refrigerator, Arlo | Samsung, Arlo VMC2030A | **remove from HA entirely** (step 0) |
-| Cloud | Baseboards | Mysa | -> community Mysa integration via HA's Marketplace (step 0) |
+| Cloud | Baseboards | Mysa Baseboard V1 (ST name `MysaV1`) | -> mysa2mqtt container on wyse, MQTT discovery into HA (step 0) |
 | LAN (ours) | MQTT Side Shades, MQTT End Shades | blind_controller via MQTTDevices driver | publishes `{"group":"sideblinds"/"endblinds","action":"up"/"down"}` to `blinds/control` on the **NAS broker 192.168.15.10** (port open from wyse) |
 | LAN (ours) | Shade Checker | own `wilkie.shadechecker` driver | two switches remembering end/side shade state (RF is one-way) |
 | LAN (ours) | 4 soil sensors + Soil Gateway | Soiler | OFFLINE (gateway since 2026-11-15, sensors since 2026-10-09)* |
@@ -83,24 +83,37 @@ Facts that shape the plan [measured]:
 
 ### Step 0: upgrade Home Assistant, drop the fridge and Arlo, add Mysa
 1. *Claude:* **upgrade HA** from 2026.8.0 to the current stable (2026.12.2 or later; the HA docs
-   flag a critical security fix). wyse never pulls images on its own [measured: no Watchtower,
-   cron or timer], so: tag the running image `home-assistant:2026.8.0` (the no-download
-   rollback), confirm last night's backup, read the 2026.9-2026.12 breaking changes for the
-   integrations in use, pull + recreate, then check devices, automations, dashboards and
-   `./deploy.sh --registry-check`. HA is down a few minutes; done when Mark says.
+   flag a critical security fix). Not needed for Mysa any more (0.3 uses MQTT), only for the
+   security fix, so it can go anywhere in the plan. wyse never pulls images on its own
+   [measured: no Watchtower, cron or timer], so: tag the running image `home-assistant:2026.8.0`
+   (the no-download rollback), confirm last night's backup, read the 2026.9-2026.12 breaking
+   changes for the integrations in use, pull + recreate, then check devices, automations,
+   dashboards and `./deploy.sh --registry-check`. HA is down a few minutes; done when Mark says.
 2. *Claude:* **remove the refrigerator and Arlo** from HA: their devices in
    `registry/registry.yaml` (`Refrigerator`, `Arlo`), the fridge cards in `dashboards/home.yaml`
    and `dashboards/config.yaml`, and their entities in `dashboards/system.yaml`
    (`sensor.deck_arlo_battery`, `switch.deck_arlo`, `binary_sensor.deck_arlo_motion`,
    `sensor.kitchen_refrigerator_fridge_temperature`). They stay in the SmartThings app; they
    just aren't in HA.
-3. **Mysa baseboards** -> the community Mysa integration from HA's Marketplace (built in since
-   2026.11, so after 0.1). *Claude:* installs it. *Mark:* signs in with the Mysa account when the
-   HA login opens. *Claude:* keeps `sensor.upstairs_baseboards_temperature` /
-   `_heating_setpoint` as entity ids (or updates the dashboards), puts the thermostat on the Home
-   dashboard (it's read-only today via SmartThings; dashboards/config.yaml says so), removes the
-   SmartThings copy. How well this integration works is unverified [guess]; a forum report says
-   some changes made in the Mysa app don't always show in HA.
+3. **Mysa baseboards -> mysa2mqtt** (github.com/bourquep/mysa2mqtt; Mark chose it 2026-12-13).
+   Why this one (read 2026-12-13): its table lists `BB-V1-X` "Tested and working"; latest
+   release 3.3.1 on 2026-11-14, the most active of the three Mysa options; commands fall back
+   to Mysa's REST API when its cloud MQTT drops them. The alternatives: kgelinas/Mysa_HA (BB-V1
+   still "call for testers", open issue #12 "BB-V1 ... not updating temperature in HA", last
+   release March) and axelrtgs/mysa (claims BB-V1 verified, no users visible). Risks [guess,
+   from its issues]: open #323, cloud connection hangups with memory growth; and every option
+   depends on Mysa's undocumented cloud API and the internet.
+   - *Claude:* `setup-mysa2mqtt.sh` writing a compose file (`restart: unless-stopped`, image
+     pinned to a version tag, memory limit because of #323), env file on the host only
+     (Mysa login + wyse MQTT user; mind its README note that `$`/`#` in the password get mangled
+     by Compose/dotenv), pointed at wyse's mosquitto. Dashboard card (8085) + README port/service
+     row in the same change.
+   - *Mark:* give the Mysa account login (typed into the host's env file, not into chat or git).
+   - *Claude:* check the thermostat appears via MQTT discovery, set a setpoint from HA and see it
+     on the thermostat, keep `sensor.upstairs_baseboards_temperature` / `_heating_setpoint` ids
+     (or update dashboards), add the thermostat to the Home dashboard (read-only today, per
+     dashboards/config.yaml), remove the SmartThings copy. Rollback: stop the container; the
+     SmartThings copy keeps working until the 2026-12-15 API change.
 
 ### Step 1: no hands needed except the phone (~20 min of Mark's time)
 1. **Kasa string lights** -> TP-Link integration. *Claude.*
