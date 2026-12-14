@@ -66,12 +66,14 @@ LABELS = {"affects_you": "review: affects you", "probably_fine": "review: probab
           "couldnt_tell": "review: couldn't tell"}
 LABEL_COLORS = {"affects_you": "d73a4a", "probably_fine": "0e8a16", "couldnt_tell": "fbca04"}
 WORDS = {"affects_you": "Affects you", "probably_fine": "Probably fine", "couldnt_tell": "Couldn't tell"}
+# Bump when review logic changes: every open PR is reviewed again on the next run.
+REVIEWER_VERSION = 2
 RANK = {"probably_fine": 0, "couldnt_tell": 1, "affects_you": 2}
 NOTES_CAP = 240_000       # characters of release notes sent to the model
 KEYWORDS = re.compile(r"breaking|incompatib|remov|deprecat|renam|migrat|no longer|must |require|drop|default|config|"
                       r"option|setting|adapter|firmware|ember|ezsp|zstack|security|cve", re.I)
 BLOG = re.compile(r"(https://www\.home-assistant\.io)?(/blog/\d{4}/\d\d/\d\d/release-\d+/?)")
-REF = re.compile(r"(?<![\w./-])([a-z0-9][a-z0-9._/-]*[a-z0-9]):([A-Za-z0-9][A-Za-z0-9._-]*)@(sha256:[a-f0-9]{64})")
+REF = re.compile(r"(?<![\w./])([a-z0-9][a-z0-9._/-]*[a-z0-9]):([A-Za-z0-9][A-Za-z0-9._-]*)@(sha256:[a-f0-9]{64})")
 
 
 def env_file(path: Path) -> dict:
@@ -176,22 +178,33 @@ def changes_from_patch(patch: str) -> list[dict]:
         (re.compile(r'CLAUDE_CODE_VERSION[=]"?([0-9][^"\s]*)'), "@anthropic-ai/claude-code"),
         (re.compile(r'PINNED_REF="(v[^"]+)"'), "Sealjay/mcp-whatsapp"),
     ]
+    unread = []
     for line in patch.splitlines():
         if line[:1] not in "+-" or line[:3] in ("+++", "---"):
             continue
         side = old if line[0] == "-" else new
+        found = False
         for dep, ver, digest in REF.findall(line):
             side.setdefault(dep, (ver, digest))
+            found = True
         for rx, dep in special:
             m = rx.search(line)
             if m:
                 side.setdefault(dep, (m.group(1), ""))
+                found = True
+        # A changed pin line it can't read must not let the rest of the PR pass as reviewed.
+        if line[0] == "+" and not found and re.search(r"sha256:[a-f0-9]{64}|_VERSION=|PINNED_REF=", line):
+            unread.append(line[1:].strip()[:160])
     out = []
     for dep, (nv, nd) in new.items():
         if dep in old:
             ov, od = old[dep]
             if (ov, od) != (nv, nd):
                 out.append({"dep": dep, "from": ov, "to": nv, "type": update_type(ov, nv)})
+        else:
+            unread.append(f"{dep}:{nv} (no matching old line)")
+    for u in unread:
+        out.append({"dep": "(unread line)", "from": "?", "to": u, "type": "unread"})
     return out
 
 
@@ -555,6 +568,9 @@ def review_change(change: dict, files: dict[str, str]) -> dict:
     dep, typ = change["dep"], change["type"]
     src = SOURCES["deps"].get(dep)
     base = {"dep": dep, "from": change["from"], "to": change["to"], "type": typ, "findings": [], "coverage": ""}
+    if typ == "unread":
+        return {**base, "verdict": "couldnt_tell", "how": "rule",
+                "summary": "The reviewer couldn't read this changed line, so the PR isn't cleared."}
     if typ == "digest":
         return {**base, "verdict": "probably_fine", "how": "rule",
                 "summary": "Same version, rebuilt image (usually base-OS security patches)."}
@@ -678,7 +694,8 @@ def review_prs(only: str | None = None, write: bool = True) -> int:
             labels = [l["name"] for l in pr.get("labels", [])]
             prev = st["prs"].get(key, {})
             try:
-                fresh = prev.get("sha") == sha and prev.get("fp") == fp and not fp.startswith("unavailable")
+                fresh = (prev.get("sha") == sha and prev.get("fp") == fp and not fp.startswith("unavailable")
+                         and prev.get("rv") == REVIEWER_VERSION)
                 if fresh and prev.get("verdict") and write:
                     verdict, results = prev["verdict"], prev["results"]
                 else:
@@ -697,7 +714,7 @@ def review_prs(only: str | None = None, write: bool = True) -> int:
                 if not fresh:
                     upsert_comment(repo, num, body)
                     set_labels(repo, num, labels, verdict)
-                rec = {"sha": sha, "fp": fp, "verdict": verdict, "results": results, "title": pr["title"],
+                rec = {"sha": sha, "fp": fp, "rv": REVIEWER_VERSION, "verdict": verdict, "results": results, "title": pr["title"],
                        "url": pr["html_url"], "waits": waits, "opened": pr["created_at"],
                        "reviewed": prev.get("reviewed") if fresh else dt.datetime.now(dt.timezone.utc).isoformat()}
                 if will_merge:
