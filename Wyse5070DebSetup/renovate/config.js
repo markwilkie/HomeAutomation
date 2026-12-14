@@ -173,11 +173,11 @@ module.exports = {
       groupSlug: 'base-images-routine',
     },
     {
-      description: 'Python: patches and rebuilds join the routine base images; minors do not (below)',
+      description: 'Python patches and rebuilds: their own routine PR. Renovate always splits patches into a separate branch when separateMinorPatch is on (needed so they are not stuck behind the dashboard-gated minor); dry run 2026-12-14',
       matchPackageNames: ['python'],
       matchUpdateTypes: ['patch', 'digest'],
-      groupName: 'base images (routine)',
-      groupSlug: 'base-images-routine',
+      groupName: 'Python patches (routine)',
+      groupSlug: 'python-routine',
     },
     {
       description: 'Routine services: one PR per repo, separate from base images so a flagged service does not hold them back',
