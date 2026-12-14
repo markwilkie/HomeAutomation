@@ -71,6 +71,7 @@ NOTES_CAP = 240_000       # characters of release notes sent to the model
 BIG_RELEASE = 12_000      # release bodies longer than this are filtered to relevant lines
 KEYWORDS = re.compile(r"breaking|incompatib|remov|deprecat|renam|migrat|no longer|must |require|drop|default|config|"
                       r"option|setting|adapter|firmware|ember|ezsp|zstack|security|cve", re.I)
+BLOG = re.compile(r"(https://www\.home-assistant\.io)?(/blog/\d{4}/\d\d/\d\d/release-\d+/?)")
 REF = re.compile(r"(?<![\w./-])([a-z0-9][a-z0-9._/-]*[a-z0-9]):([A-Za-z0-9][A-Za-z0-9._-]*)@(sha256:[a-f0-9]{64})")
 
 
@@ -283,16 +284,22 @@ def ha_notes(old: str, new: str, comps: set[str]) -> tuple[str, str, set[str]]:
     parts, hit_domains, dropped, cov = [], set(), 0, []
     for v, tag, body in rels:
         if len(v) >= 3 and v[2] == 0:
-            m = re.search(r"\((https://www\.home-assistant\.io/blog/[^)\s]+)\)", body)
+            m = BLOG.search(body)
+            if not m:  # fall back to the changelog page, which links its release post
+                try:
+                    m = BLOG.search(fetch(f"https://www.home-assistant.io/changelogs/core-{v[0]}.{v[1]}/"))
+                except urllib.error.URLError:
+                    m = None
             if not m:
                 parts.append(f"## {tag}: blog post link not found in the GitHub release")
                 cov.append(f"{tag} (no blog link)")
                 continue
-            page = fetch(m.group(1))
+            url = "https://www.home-assistant.io" + m.group(2)
+            page = fetch(url)
             i = page.find("<h2>Backward-incompatible changes")
             j = page.find("<h2>", i + 10)
             if i < 0:
-                parts.append(f"## {tag}: no 'Backward-incompatible changes' section in {m.group(1)}")
+                parts.append(f"## {tag}: no 'Backward-incompatible changes' section in {url}")
                 cov.append(f"{tag} (section not found)")
                 continue
             blocks = re.split(r"(?=<details)", page[i:j])
@@ -304,7 +311,7 @@ def ha_notes(old: str, new: str, comps: set[str]) -> tuple[str, str, set[str]]:
                     hit_domains |= doms & comps
                 else:
                     dropped += 1
-            parts.append(f"## Home Assistant {tag}: Backward-incompatible changes ({m.group(1)})\n" + "\n".join(kept))
+            parts.append(f"## Home Assistant {tag}: Backward-incompatible changes ({url})\n" + "\n".join(kept))
             cov.append(f"{tag} blog")
         else:
             keep = []
@@ -351,6 +358,28 @@ def _yaml_redacted(path: Path) -> str:
     return "\n".join(out)
 
 
+def service_versions() -> str:
+    import subprocess
+    def sh(*cmd):
+        try:
+            return subprocess.run(cmd, capture_output=True, text=True, timeout=30).stdout.strip()
+        except (OSError, subprocess.TimeoutExpired):
+            return ""
+    out = []
+    for c in ("zwavejsui", "zigbee2mqtt", "matter-server", "otbr", "mosquitto"):
+        img = sh("docker", "inspect", "-f", "{{.Config.Image}}", c)
+        if img:
+            out.append(f"{c} {img.split('@')[0]}")
+    zs = sh("docker", "exec", "zwavejsui", "sh", "-c",
+            "grep -m1 '\"version\"' /usr/src/app/node_modules/@zwave-js/server/package.json")
+    zj = sh("docker", "exec", "zwavejsui", "sh", "-c",
+            "grep -m1 '\"version\"' /usr/src/app/node_modules/zwave-js/package.json")
+    v = lambda t: re.sub(r'[^0-9.]', '', t.split(":", 1)[-1]) if t else "unknown"
+    out.append(f"Z-Wave JS UI bundles zwave-js-server {v(zs)} and zwave-js driver {v(zj)}; Home Assistant's zwave_js "
+               f"integration connects to that server")
+    return "; ".join(out)
+
+
 def usage(kinds: list[str], files: dict[str, str], ha_domains: set[str] | None = None,
           comps: set[str] | None = None) -> tuple[str, list[str]]:
     """Text describing what wyse runs for this image, and terms (device models etc.) for filtering notes."""
@@ -361,6 +390,7 @@ def usage(kinds: list[str], files: dict[str, str], ha_domains: set[str] | None =
     if "ha" in kinds:
         comps = comps or ha_components()
         parts.append("Home Assistant integrations loaded on wyse:\n" + ", ".join(sorted(comps)))
+        parts.append("Services Home Assistant talks to, as running now: " + service_versions())
         reg = json.loads((HA_STORAGE / "core.entity_registry").read_text())["data"]["entities"]
         cfg_text = ""
         for p in list(HA_CONFIG.rglob("*.yaml"))[:400] + list(HA_STORAGE.glob("lovelace*")):
@@ -411,9 +441,20 @@ def usage_fingerprint() -> str:
     import hashlib
     h = hashlib.sha256()
     try:
+        # Only what can change a verdict: loaded integrations and each device's make/model.
+        # Not firmware versions, names or Zigbee last-seen data, which change all the time
+        # and would re-review every open PR nightly (Mark, 2026-12-14).
         h.update(",".join(sorted(ha_components())).encode())
-        h.update(json.dumps(sorted(v for vs in _devices_by_domain().values() for v in vs)).encode())
-        h.update((Z2M_DIR / "database.db").read_bytes())
+        makes = set()
+        for d in json.loads((HA_STORAGE / "core.device_registry").read_text())["data"]["devices"]:
+            makes.add(f"{d.get('manufacturer')}|{d.get('model')}|{d.get('model_id')}")
+        for line in (Z2M_DIR / "database.db").read_text().splitlines():
+            try:
+                z = json.loads(line)
+            except ValueError:
+                continue
+            makes.add(f"z2m|{z.get('manufName')}|{z.get('modelId')}")
+        h.update(json.dumps(sorted(makes)).encode())
     except (OSError, urllib.error.URLError, KeyError, ValueError) as exc:
         return f"unavailable:{type(exc).__name__}"
     return h.hexdigest()[:16]
