@@ -1423,6 +1423,30 @@ delay turns out to matter.
   try again (one try each, station.c `ota_maybe_check`). Rollback if
   0.9.2 misbehaves once in: point the manifest and the HA OTA helper back
   at 0.9.1.
+  **Why the link is bad (measured 2026-12-14, HA history + wyse docker
+  log + `ot-ctl meshdiag`):** Dec 10-12 the station was 0x2c01, a child
+  of wyse's border router itself, at -63..-67 dBm. The `otbr` container
+  crash-looped 2026-12-12 14:12-15:41 UTC (175+ restarts, exit code 1;
+  cause not investigated); at 15:42 the station re-attached as 0x1403,
+  child of the Spa Monitor (router 0x1400, the Thread leader), and has
+  been at -80..-94 since. Route now: border router 0x2c00 -> ThreadRouter
+  0xe400 -> Spa Monitor 0x1400 -> station. Router <-> device (from each
+  Matter node's neighbor table): Spa Monitor 0x1400, MiniSplit 0x2800
+  (so the Dec 7 parent 0x2801's router was the MiniSplit), ThreadRouter
+  0xe400. OpenThread only picks a parent at attach: periodic parent
+  search is compiled out by default (ESP-IDF 5.4.1), so it never moved
+  back.
+  **0.9.3 (Mark, 2026-12-14): periodic parent search on, threshold -70
+  dBm** (`CMakeLists.txt`, OpenThread defaults otherwise: check every ~9
+  min, 10 h backoff after a search). Includes the 0.9.2 change. Image
+  894,320 B (measured), 55 % free; ParentSearch symbols confirmed in the
+  ELF. Not yet confirmed on the device that a search switches parent.
+  **OTA failed the same way** 09:31 local: three GETs (17:33:56,
+  17:36:59, 17:39:27 UTC), RSSI -85, still 0.9.1. 0.9.3 is now what the
+  manifest offers, for the daily backstop. Getting it in needs a better
+  link first: a reboot of the station or the Spa Monitor would make the
+  station re-attach (neither can be restarted remotely; SpaV2 has no OTA
+  and no restart command).
 
 
 New questions go here — ask Mark, don't guess.
