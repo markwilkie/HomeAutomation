@@ -56,7 +56,8 @@ docker pull -q "${IMAGE}"
 # The cache must be writable by the image's own user.
 RUN_UID="$(docker run --rm --entrypoint id "${IMAGE}" -u)"
 if [ "$(stat -c %u "${APPDATA_ROOT}/cache")" != "${RUN_UID}" ]; then
-  sudo -n chown -R "${RUN_UID}" "${APPDATA_ROOT}/cache"
+  # No passwordless sudo for chown on wyse: do it from a root container.
+  docker run --rm --user 0 --entrypoint chown -v "${APPDATA_ROOT}/cache:/c" "${IMAGE}" -R "${RUN_UID}" /c
 fi
 
 if [ "${1:-}" = "--schedule" ]; then
