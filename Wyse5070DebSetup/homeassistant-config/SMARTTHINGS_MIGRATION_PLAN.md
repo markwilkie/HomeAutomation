@@ -107,15 +107,28 @@ rename, delete the ST record, rebuild "Hottub Button" (toggle Landscape), "Deck 
 if the basement Hottub button is weak, buy one more Zigbee router plug. Sengled remote: migrate
 or retire (Mark's call).
 
-### Step 5: A-OK blinds (no hands except watching)
-No firmware change: *Claude* adds a bridge in `setup-mosquitto.sh` forwarding `blinds/control` to
-the NAS broker, two MQTT covers in a package, and `input_boolean`s replacing Shade Checker;
-re-points weather_automations.yaml at them. *Mark:* watch both groups go down/up once.
-(Later option: point blind_controller straight at wyse's broker; its `credentials.h` is not in this
-checkout.)
+### Step 5: A-OK blinds, and one MQTT broker (Mark: plug in the controller, watch the blinds)
+Goal (Mark, 2026-12-13): **one MQTT broker, the mosquitto on wyse**; the NAS broker
+(192.168.15.10) is retired. Checked 2026-12-13 [measured]: listening to everything on the NAS
+broker for 25 s showed only the blind controller's retained `blinds/status` (online, IP
+192.168.15.151); the NAS hides `$SYS`, so its full client list is unknown. In the repos only
+blind_controller (firmware + `mqtt_pub.py`) points at the NAS.
+1. *Claude:* MQTT covers for the side and end groups in a package, plus `input_boolean`s that
+   replace Shade Checker; weather_automations.yaml re-pointed at them.
+2. *Mark:* bring the blind controller (ESP32 DevKit at .151, no OTA in its firmware) to the PC
+   on USB. *Claude:* read back its current flash with esptool (the rollback), write
+   `credentials.h` (not in this checkout) pointing at wyse 192.168.15.30 with the wyse MQTT
+   user, flash, check `blinds/status` arrives on wyse. *Mark:* put it back, watch both groups go
+   down/up once from HA. Wi-Fi SSID/password: reuse MiniSplit's `secrets.h` if it's the same
+   network **[guess]**, else Mark supplies them.
+3. *Claude:* point `mqtt_pub.py` and blind_controller/README.md at wyse.
+4. After step 8 (ST's MQTTDevices driver gone): *Mark:* stop the MQTT broker package on the NAS
+   (DSM). *Claude* first listens on it again to confirm nothing else is connected.
 
 ### Step 6: Soiler (separate project, does not block retiring the hub)
-It's already offline in ST, so nothing is lost meanwhile. Needs: HA MQTT sensor package, Rachio
+It's already offline in ST, so nothing is lost meanwhile. Its unflashed firmware points at
+`192.168.15.24` (`SoilerGateway/MyMqtt.h`), which no longer answers [measured 2026-12-13]:
+change it to wyse 192.168.15.30 before flashing. Needs: HA MQTT sensor package, Rachio
 integration (*Mark:* API key/login), and flashing the gateway (*Mark:* plug the Heltec into the PC;
 *Claude* reads back the current flash first as rollback). See ../../Soiler/HOME_ASSISTANT_MIGRATION_PLAN.md.
 
