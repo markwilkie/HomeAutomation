@@ -16,6 +16,9 @@ reloads (or `--restart`), and applies the registry on every run, printing each c
 HA UI that the registry file doesn't say gets reset; `./deploy.sh --registry-check` shows that drift without
 changing anything. Areas follow the SmartThings rooms while devices migrate from SmartThings into HA.
 
+**SmartThings migration:** what's left on SmartThings and the step-by-step plan to retire the hub is
+[SMARTTHINGS_MIGRATION_PLAN.md](SMARTTHINGS_MIGRATION_PLAN.md); progress is tracked in issue #38.
+
 Not code (and can't usefully be): integrations and their logins (SmartThings OAuth, Matter, Z-Wave, MQTT,
 Cast, mobile app), users/auth, `secrets.yaml`, the recorder database, and helper *values* (the current
 setting of an `input_number`). The nightly `homeassistant-backup.timer` on wyse covers those.
