@@ -1378,6 +1378,35 @@ delay turns out to matter.
   with a reed-switch anemometer (no rest current, LP core counts it the
   same way); or switch it off at night or in low-battery mode (loses wind
   then). Mark to decide.
+- **Primary wind direction instead of the vector mean (Mark, 2026-12-14,
+  issue #40) — PC session to build/flash.** Readings are already 8-point
+  (`vane_direction` returns `best * 45`), so the mean of a wind flipping
+  between two points reports a third one the vane hardly visited (N/E →
+  NE). Change to make in `sensors_wind_dir_avg` (sensors.c), keeping the
+  ring, window and `VANE_MIN_N` fallback as they are:
+  ```c
+  int cnt[8] = {0};
+  // in the loop, besides sx/sy/n:  cnt[((s_ring[i].deg + 22) % 360) / 45]++;
+  // after the n check, mean as now -> int mean = (d % 360 + 360) % 360;
+  int best = -1;
+  for (int b = 0; b < 8; b++) {
+      if (best < 0 || cnt[b] > cnt[best]) { best = b; continue; }
+      if (cnt[b] == cnt[best]) {          // tie: nearer the mean (Mark to confirm)
+          int db = abs(((b * 45 - mean) % 360 + 540) % 360 - 180);
+          int dk = abs(((best * 45 - mean) % 360 + 540) % 360 - 180);
+          if (db < dk) best = b;
+      }
+  }
+  *deg = best * 45;
+  ```
+  **Question for Mark:** on a tie, the point nearer the vector mean (as
+  above) or the most recent reading? Return the mean and the winning share too (signature change, e.g.
+  `int *mean, float *share`) so station.c's diag can add `dir_mean` and
+  `dir_share` (fraction of readings in the winning point) next to
+  `dir_steadiness` / `dir_now`. Bump version.txt (0.9.2). HA needs no
+  change (still degrees + vane offset). When it's flashed, rewrite the
+  0.9.0 note above ("reports the vector mean") to say what's reported now,
+  and close #40.
 
 
 New questions go here — ask Mark, don't guess.
