@@ -31,7 +31,16 @@ EXTRA=()
 
 status=0
 docker compose run --rm "${EXTRA[@]}" renovate > "${LOG}" 2>&1 || status=$?
-echo "$(date -Is) exit=${status}" >> "${LOG}"
+echo "$(date -Is) renovate exit=${status}" >> "${LOG}"
+
+# Breaking-change review of the open PRs (comments, labels, and merges when
+# sources.json "merge" is on). Not in a dry run: there are no new PRs then.
+if [ "${1:-}" != "--dry-run" ]; then
+  rstatus=0
+  venv/bin/python reviewer.py >> "${LOG}" 2>&1 || rstatus=$?
+  echo "$(date -Is) reviewer exit=${rstatus}" >> "${LOG}"
+  [ "${status}" = 0 ] && status="${rstatus}"
+fi
 
 # Keep 30 days of logs.
 find logs -name 'renovate-*.log' -mtime +30 -delete

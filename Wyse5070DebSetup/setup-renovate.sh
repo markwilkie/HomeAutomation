@@ -12,7 +12,8 @@
 # until an upgrade is applied on purpose.
 #
 # Files (/mnt/data/appdata/renovate): docker-compose.yml (written below),
-# config.js + run.sh (copied from renovate/ in this repo), cache/
+# config.js + run.sh + reviewer.py + sources.json (copied from renovate/
+# in this repo), venv/ (the reviewer's Python), reviewer-state.json, cache/
 # (Renovate's clones and registry cache), logs/ (one log per run, 30 days).
 #
 # Token: claude-helper's GitHub CLI login, read by run.sh at each run.
@@ -35,6 +36,14 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 mkdir -p "${APPDATA_ROOT}/cache" "${APPDATA_ROOT}/logs"
 install -m 0644 "${SCRIPT_DIR}/renovate/config.js" "${APPDATA_ROOT}/config.js"
 install -m 0755 "${SCRIPT_DIR}/renovate/run.sh" "${APPDATA_ROOT}/run.sh"
+install -m 0755 "${SCRIPT_DIR}/renovate/reviewer.py" "${APPDATA_ROOT}/reviewer.py"
+install -m 0644 "${SCRIPT_DIR}/renovate/sources.json" "${APPDATA_ROOT}/sources.json"
+
+# Breaking-change reviewer's own venv (Azure OpenAI client, pinned like the daily brief's).
+if [ ! -x "${APPDATA_ROOT}/venv/bin/python" ]; then
+  python3 -m venv "${APPDATA_ROOT}/venv"
+fi
+"${APPDATA_ROOT}/venv/bin/pip" install -q "openai==3.26.1"
 
 cat > "${APPDATA_ROOT}/docker-compose.yml" <<EOF
 services:

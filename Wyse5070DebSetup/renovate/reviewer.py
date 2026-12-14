@@ -1,0 +1,705 @@
+#!/usr/bin/env python3
+"""Breaking-change reviewer for Renovate's image-update PRs (issue #39, step 5).
+
+For every open Renovate PR in the six repos it:
+  1. reads which images the PR changes and from/to which version (from the
+     PR's diff: repo:version@sha256 pins, Claude Code's version, the
+     WhatsApp gateway's upstream tag);
+  2. collects the release notes for every version in between (sources.json:
+     Home Assistant's blog "Backward-incompatible changes" + patch release
+     notes, GitHub releases, a ChangeLog file, or a fixed rule);
+  3. collects what wyse actually runs for that image (HA's loaded
+     integrations, entities and devices; Zigbee/Z-Wave/Matter devices; the
+     setup script or Dockerfile that runs it);
+  4. asks Azure OpenAI (the daily brief's deployment) whether anything in
+     the notes affects this setup: "affects you", "probably fine" or
+     "couldn't tell", with exact quotes;
+  5. posts/updates one comment on the PR and a "review: ..." label, and,
+     only if sources.json "merge" is on, merges PRs that are "probably fine"
+     and don't carry the waits-for-mark label (Renovate's own automerge
+     stays off: this is the gate).
+
+Deterministic where it can be: digest-only rebuilds and the rules in
+sources.json need no model; HA's notes are filtered to the integrations
+loaded on wyse before the model sees them (the filter is stated in the
+comment). Everything it decides is kept in reviewer-state.json, which
+--weekly turns into the Sunday email's "Image updates" section.
+
+Usage (installed in /mnt/data/appdata/renovate by setup-renovate.sh):
+  reviewer.py                         review open Renovate PRs (run.sh calls this after Renovate)
+  reviewer.py --pr OWNER/REPO#N       review one PR, print the comment, change nothing
+  reviewer.py --dep IMAGE --from V --to V   review one update, print, change nothing
+  reviewer.py --weekly                print the Sunday email section (markdown)
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import html
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+SOURCES = json.loads((HERE / "sources.json").read_text())
+STATE_FILE = HERE / "reviewer-state.json"
+REPOS = [
+    "markwilkie/HomeAutomation", "markwilkie/kindle-highlights", "markwilkie/personal-shopper",
+    "markwilkie/restaurant-finder", "markwilkie/RaceTimes", "markwilkie/TripTracker",
+]
+GH_HOSTS = Path("/mnt/data/appdata/claude-helper/home/.config/gh/hosts.yml")
+AZURE_ENV = Path("/mnt/data/appdata/daily-brief-oai/config/.env")
+HA_ENV = Path("/mnt/data/appdata/homeassistant/.env")
+HA_URL = "http://localhost:8123"
+HA_STORAGE = Path("/mnt/data/appdata/homeassistant/config/.storage")
+HA_CONFIG = Path("/mnt/data/appdata/homeassistant/config")
+Z2M_DIR = Path("/mnt/data/appdata/zigbee2mqtt/data")
+RCP_DIR = Path("/mnt/data/appdata/otbr-rcp-firmware")
+
+MARKER = "<!-- breaking-change-review -->"
+WAIT_LABEL = "waits-for-mark"
+LABELS = {"affects_you": "review: affects you", "probably_fine": "review: probably fine",
+          "couldnt_tell": "review: couldn't tell"}
+LABEL_COLORS = {"affects_you": "d73a4a", "probably_fine": "0e8a16", "couldnt_tell": "fbca04"}
+WORDS = {"affects_you": "Affects you", "probably_fine": "Probably fine", "couldnt_tell": "Couldn't tell"}
+RANK = {"probably_fine": 0, "couldnt_tell": 1, "affects_you": 2}
+NOTES_CAP = 240_000       # characters of release notes sent to the model
+BIG_RELEASE = 12_000      # release bodies longer than this are filtered to relevant lines
+KEYWORDS = re.compile(r"breaking|incompatib|remov|deprecat|renam|migrat|no longer|must |require|drop|default|config|"
+                      r"option|setting|adapter|firmware|ember|ezsp|zstack|security|cve", re.I)
+REF = re.compile(r"(?<![\w./-])([a-z0-9][a-z0-9._/-]*[a-z0-9]):([A-Za-z0-9][A-Za-z0-9._-]*)@(sha256:[a-f0-9]{64})")
+
+
+def env_file(path: Path) -> dict:
+    out = {}
+    for line in path.read_text().splitlines():
+        if "=" in line and not line.lstrip().startswith("#"):
+            k, v = line.split("=", 1)
+            out[k.strip()] = v.strip().strip('"').strip("'")
+    return out
+
+
+def gh_token() -> str:
+    seen = False
+    for line in GH_HOSTS.read_text().splitlines():
+        if line.startswith("github.com:"):
+            seen = True
+        elif seen and "oauth_token:" in line:
+            return line.split("oauth_token:", 1)[1].strip()
+    raise SystemExit(f"no GitHub token in {GH_HOSTS}")
+
+
+# ---- HTTP -----------------------------------------------------------------------------------------------
+
+def http(url: str, method: str = "GET", body=None, headers: dict | None = None, timeout: int = 60):
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(url, data=data, method=method, headers=headers or {})
+    if data is not None:
+        req.add_header("Content-Type", "application/json")
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        raw = r.read()
+        return r.status, raw
+
+
+_TOKEN = None
+
+
+def gh(path: str, method: str = "GET", body=None, raw: bool = False):
+    global _TOKEN
+    _TOKEN = _TOKEN or gh_token()
+    url = path if path.startswith("http") else f"https://api.github.com/{path.lstrip('/')}"
+    accept = "application/vnd.github.raw" if raw else "application/vnd.github+json"
+    hdr = {"Authorization": f"Bearer {_TOKEN}", "Accept": accept,
+           "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "wyse-image-reviewer"}
+    status, data = http(url, method, body, hdr)
+    if raw:
+        return data.decode("utf-8", "replace")
+    return json.loads(data) if data else None
+
+
+def gh_pages(path: str, pages: int = 5):
+    sep = "&" if "?" in path else "?"
+    for p in range(1, pages + 1):
+        batch = gh(f"{path}{sep}per_page=100&page={p}")
+        if not batch:
+            return
+        yield from batch
+        if len(batch) < 100:
+            return
+
+
+def fetch(url: str) -> str:
+    _, data = http(url, headers={"User-Agent": "wyse-image-reviewer"})
+    return data.decode("utf-8", "replace")
+
+
+# ---- Versions ---------------------------------------------------------------------------------------------
+
+def vnum(v: str):
+    """Numeric part of a tag or version ('v2026.07.0' -> (2026, 7, 0); '3.12.16-slim' -> (3, 12, 16))."""
+    m = re.match(r"^[A-Za-z@/_-]*?v?(\d+(?:\.\d+)*)", v or "")
+    return tuple(int(x) for x in m.group(1).split(".")) if m else None
+
+
+def is_pre(tag: str) -> bool:
+    return bool(re.search(r"(alpha|beta|rc|dev|nightly|canary|next|preview)", tag, re.I))
+
+
+def cmp(a, b) -> int:
+    n = max(len(a), len(b))
+    a, b = a + (0,) * (n - len(a)), b + (0,) * (n - len(b))
+    return (a > b) - (a < b)
+
+
+def update_type(old: str, new: str) -> str:
+    if old == new:
+        return "digest"
+    a, b = vnum(old), vnum(new)
+    if not a or not b:
+        return "unknown"
+    if a[0] != b[0]:
+        return "major"
+    if a[1:2] != b[1:2]:
+        return "minor"
+    return "patch"
+
+
+# ---- What the PR changes --------------------------------------------------------------------------------
+
+def changes_from_patch(patch: str) -> list[dict]:
+    old, new = {}, {}
+    special = [
+        (re.compile(r'CLAUDE_CODE_VERSION[=]"?([0-9][^"\s]*)'), "@anthropic-ai/claude-code"),
+        (re.compile(r'PINNED_REF="(v[^"]+)"'), "Sealjay/mcp-whatsapp"),
+    ]
+    for line in patch.splitlines():
+        if line[:1] not in "+-" or line[:3] in ("+++", "---"):
+            continue
+        side = old if line[0] == "-" else new
+        for dep, ver, digest in REF.findall(line):
+            side.setdefault(dep, (ver, digest))
+        for rx, dep in special:
+            m = rx.search(line)
+            if m:
+                side.setdefault(dep, (m.group(1), ""))
+    out = []
+    for dep, (nv, nd) in new.items():
+        if dep in old:
+            ov, od = old[dep]
+            if (ov, od) != (nv, nd):
+                out.append({"dep": dep, "from": ov, "to": nv, "type": update_type(ov, nv)})
+    return out
+
+
+# ---- Release notes ----------------------------------------------------------------------------------------
+
+def html_text(s: str) -> str:
+    s = re.sub(r"<(script|style)[^>]*>.*?</\1>", "", s, flags=re.S)
+    s = re.sub(r"<summary[^>]*>", "\n### ", s)
+    s = re.sub(r"<li[^>]*>", "\n- ", s)
+    s = re.sub(r"<(p|br|h[1-6]|div|tr)[^>]*>", "\n", s)
+    s = html.unescape(re.sub(r"<[^>]+>", "", s))
+    s = re.sub(r"[ \t]+", " ", s)
+    s = re.sub(r"\n\s*\n+", "\n", s)
+    return re.sub(r"### \s*\n\s*", "### ", s).strip()
+
+
+def shrink(body: str, terms: list[str]) -> tuple[str, bool]:
+    if len(body) <= BIG_RELEASE:
+        return body, False
+    low_terms = [t.lower() for t in terms if t and len(t) > 2]
+    keep = [ln for ln in body.splitlines()
+            if ln.lstrip().startswith("#") or KEYWORDS.search(ln) or any(t in ln.lower() for t in low_terms)]
+    return "\n".join(keep), True
+
+
+def github_notes(repo: str, old: str, new: str, terms: list[str]) -> tuple[str, str]:
+    lo, hi = vnum(old), vnum(new)
+    picked = []
+    for rel in gh_pages(f"repos/{repo}/releases"):
+        tag = rel.get("tag_name", "")
+        v = vnum(tag)
+        if rel.get("prerelease") or rel.get("draft") or is_pre(tag) or not v:
+            continue
+        if cmp(v, lo) > 0 and cmp(v, hi) <= 0:
+            picked.append((v, tag, rel.get("body") or ""))
+        if cmp(v, lo) <= 0 and picked:
+            break
+    if not picked:
+        return "", f"no GitHub releases of {repo} found between {old} and {new}"
+    picked.sort()
+    parts, filtered = [], []
+    for _, tag, body in picked:
+        body, cut = shrink(body, terms)
+        if cut:
+            filtered.append(tag)
+        parts.append(f"## {repo} {tag}\n{body.strip() or '(empty release notes)'}")
+    cov = f"GitHub releases of {repo}: {', '.join(t for _, t, _ in picked)}"
+    if filtered:
+        cov += (f". Long notes ({', '.join(filtered)}) were filtered to headings, lines with breaking/config/"
+                f"migration keywords and lines naming your devices")
+    return "\n\n".join(parts), cov
+
+
+def changelog_notes(url: str, old: str, new: str) -> tuple[str, str]:
+    text = fetch(url)
+    def pos(ver):
+        v = ".".join(map(str, vnum(ver)))
+        m = re.search(rf"(?m)^\s*v?{re.escape(v)}\b", text)
+        return m.start() if m else -1
+    a, b = pos(new), pos(old)
+    if a < 0 or b < 0 or b <= a:
+        return "", f"couldn't find {old} and {new} in {url}"
+    return text[a:b].strip(), f"{url}, from {new} back to {old}"
+
+
+def ha_components() -> set[str]:
+    tok = env_file(HA_ENV)["HA_TOKEN"]
+    _, data = http(f"{HA_URL}/api/config", headers={"Authorization": f"Bearer {tok}"})
+    comps = set()
+    for c in json.loads(data)["components"]:
+        comps.update(c.split("."))
+    for e in json.loads((HA_STORAGE / "core.config_entries").read_text())["data"]["entries"]:
+        comps.add(e["domain"])
+    return comps
+
+
+def ha_notes(old: str, new: str, comps: set[str]) -> tuple[str, str, set[str]]:
+    lo, hi = vnum(old), vnum(new)
+    rels = []
+    for rel in gh_pages("repos/home-assistant/core/releases", pages=3):
+        v = vnum(rel["tag_name"])
+        if rel.get("prerelease") or is_pre(rel["tag_name"]) or not v:
+            continue
+        if cmp(v, lo) > 0 and cmp(v, hi) <= 0:
+            rels.append((v, rel["tag_name"], rel.get("body") or ""))
+    if not rels:
+        return "", f"no Home Assistant releases found between {old} and {new}", set()
+    rels.sort()
+    parts, hit_domains, dropped, cov = [], set(), 0, []
+    for v, tag, body in rels:
+        if len(v) >= 3 and v[2] == 0:
+            m = re.search(r"\((https://www\.home-assistant\.io/blog/[^)\s]+)\)", body)
+            if not m:
+                parts.append(f"## {tag}: blog post link not found in the GitHub release")
+                cov.append(f"{tag} (no blog link)")
+                continue
+            page = fetch(m.group(1))
+            i = page.find("<h2>Backward-incompatible changes")
+            j = page.find("<h2>", i + 10)
+            if i < 0:
+                parts.append(f"## {tag}: no 'Backward-incompatible changes' section in {m.group(1)}")
+                cov.append(f"{tag} (section not found)")
+                continue
+            blocks = re.split(r"(?=<details)", page[i:j])
+            kept = [html_text(blocks[0])[:1500]]
+            for blk in blocks[1:]:
+                doms = set(re.findall(r"/integrations/([a-z0-9_]+)", blk))
+                if not doms or doms & comps:
+                    kept.append(html_text(blk))
+                    hit_domains |= doms & comps
+                else:
+                    dropped += 1
+            parts.append(f"## Home Assistant {tag}: Backward-incompatible changes ({m.group(1)})\n" + "\n".join(kept))
+            cov.append(f"{tag} blog")
+        else:
+            keep = []
+            for ln in body.splitlines():
+                doms = set(re.findall(r"\[([a-z0-9_]+) docs\]", ln))
+                if (not doms and ln.strip()) or doms & comps:
+                    keep.append(ln)
+                    hit_domains |= doms & comps
+            parts.append(f"## Home Assistant {tag} (patch release; only lines for integrations you run)\n" + "\n".join(keep))
+            cov.append(tag)
+    cov_s = (f"Home Assistant {', '.join(cov)}. Breaking-change entries for integrations not loaded on wyse were "
+             f"left out ({dropped} entries); entries without an integration link were kept")
+    return "\n\n".join(parts), cov_s, hit_domains
+
+
+# ---- What wyse runs ---------------------------------------------------------------------------------------
+
+def _devices_by_domain() -> dict[str, list[str]]:
+    entries = {e["entry_id"]: e["domain"]
+               for e in json.loads((HA_STORAGE / "core.config_entries").read_text())["data"]["entries"]}
+    out: dict[str, list[str]] = {}
+    for d in json.loads((HA_STORAGE / "core.device_registry").read_text())["data"]["devices"]:
+        desc = " ".join(x for x in [d.get("manufacturer"), d.get("model"), d.get("model_id"),
+                                    f"fw {d['sw_version']}" if d.get("sw_version") else None] if x)
+        for eid in d.get("config_entries", []):
+            out.setdefault(entries.get(eid, "?"), []).append(f"{d.get('name_by_user') or d.get('name')}: {desc}")
+    return out
+
+
+def _yaml_redacted(path: Path) -> str:
+    out, skip = [], None
+    for line in path.read_text().splitlines():
+        ind = len(line) - len(line.lstrip())
+        if skip is not None:
+            if line.strip() and ind <= skip:
+                skip = None
+            else:
+                continue
+        if re.match(r"\s*(network_key|pan_id|ext_pan_id|password|auth_token|secret|token|key)\s*:", line):
+            out.append(line.split(":", 1)[0] + ": <redacted>")
+            skip = ind
+            continue
+        out.append(line)
+    return "\n".join(out)
+
+
+def usage(kinds: list[str], files: dict[str, str], ha_domains: set[str] | None = None,
+          comps: set[str] | None = None) -> tuple[str, list[str]]:
+    """Text describing what wyse runs for this image, and terms (device models etc.) for filtering notes."""
+    parts, terms = [], []
+    devs = None
+    if {"ha", "zigbee", "zwave", "matter"} & set(kinds):
+        devs = _devices_by_domain()
+    if "ha" in kinds:
+        comps = comps or ha_components()
+        parts.append("Home Assistant integrations loaded on wyse:\n" + ", ".join(sorted(comps)))
+        reg = json.loads((HA_STORAGE / "core.entity_registry").read_text())["data"]["entities"]
+        cfg_text = ""
+        for p in list(HA_CONFIG.rglob("*.yaml"))[:400] + list(HA_STORAGE.glob("lovelace*")):
+            try:
+                cfg_text += p.read_text(errors="replace")
+            except OSError:
+                pass
+        for dom in sorted(ha_domains or []):
+            ents = [e["entity_id"] for e in reg if e.get("platform") == dom]
+            used = [e for e in ents if e in cfg_text]
+            parts.append(f"Integration {dom}: {len(ents)} entities"
+                         + (f" ({', '.join(ents[:25])}{' …' if len(ents) > 25 else ''})" if ents else "")
+                         + (f"; referenced in automations/templates/dashboards: {', '.join(used[:25])}" if used else
+                            "; none referenced in automations/templates/dashboards")
+                         + (f"; devices: {'; '.join(devs.get(dom, [])[:15])}" if devs and devs.get(dom) else ""))
+    if "zigbee" in kinds:
+        models = []
+        for line in (Z2M_DIR / "database.db").read_text().splitlines():
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if d.get("type") != "Coordinator":
+                models.append(f"{d.get('manufName', '?')} {d.get('modelId', '?')}")
+        terms += [m.split(" ", 1)[-1] for m in models] + [m.split(" ", 1)[0] for m in models]
+        parts.append("Zigbee2MQTT configuration.yaml (secrets redacted):\n" + _yaml_redacted(Z2M_DIR / "configuration.yaml"))
+        parts.append("Zigbee devices (manufacturer modelId): " + "; ".join(sorted(set(models))))
+        parts.append("As seen by Home Assistant (MQTT): " + "; ".join((devs or {}).get("mqtt", [])[:60]))
+    for kind, dom in (("zwave", "zwave_js"), ("matter", "matter")):
+        if kind in kinds:
+            lst = (devs or {}).get(dom, [])
+            parts.append(f"{kind} devices in Home Assistant ({len(lst)}): " + "; ".join(lst[:60]))
+            terms += [x.split(": ", 1)[-1] for x in lst]
+    if "otbr" in kinds:
+        fw = sorted(p.name for p in (RCP_DIR / "official").glob("*")) if (RCP_DIR / "official").exists() else []
+        parts.append("OTBR: Sonoff MG24 dongle as RCP over USB; RCP firmware files on wyse: " + ", ".join(fw[:20])
+                     + ". Home Assistant uses it through its otbr and thread integrations; Matter devices join over Thread.")
+        terms += ["RCP", "spinel", "TREL", "NAT64", "DHCPv6", "backbone", "web"]
+    if {"script", "dockerfile"} & set(kinds) and files:
+        for name, text in files.items():
+            parts.append(f"File that pins this image ({name}):\n{text[:20000]}")
+    return "\n\n".join(parts), terms
+
+
+def usage_fingerprint() -> str:
+    """Hash of what wyse runs (integrations, devices). A reviewed PR is reviewed again when this changes,
+    so adding an integration or device after a "probably fine" can't leave a stale verdict."""
+    import hashlib
+    h = hashlib.sha256()
+    try:
+        h.update(",".join(sorted(ha_components())).encode())
+        h.update(json.dumps(sorted(v for vs in _devices_by_domain().values() for v in vs)).encode())
+        h.update((Z2M_DIR / "database.db").read_bytes())
+    except (OSError, urllib.error.URLError, KeyError, ValueError) as exc:
+        return f"unavailable:{type(exc).__name__}"
+    return h.hexdigest()[:16]
+
+
+# ---- Model ------------------------------------------------------------------------------------------------
+
+PROMPT = """You review one Docker image update for a single home server ("wyse") before it is merged.
+You get: the update (image, from-version, to-version), the release notes for every version in between
+(sometimes pre-filtered; the filter is described under "Coverage"), and a description of what this
+server actually runs and how.
+
+Decide whether anything in those notes affects THIS setup:
+- "affects_you": at least one item plausibly breaks, removes, renames or changes the behaviour of something
+  this setup uses (an integration, entity, attribute, device, config option, file, port, command) or needs
+  an action before/after upgrading. Include each such item.
+- "probably_fine": the notes cover every version and nothing in them touches what this setup uses.
+- "couldnt_tell": notes are missing or cut for some version, or too vague to judge against this setup.
+
+Rules: quote notes verbatim (short, the key sentence); never invent items; ignore new features and fixes
+unless they change existing behaviour this setup relies on. Name the specific integration/device/option
+from the usage that is hit. Write plain English for the owner. Keep the summary to one or two sentences."""
+
+SCHEMA = {
+    "type": "object", "additionalProperties": False,
+    "required": ["verdict", "summary", "findings"],
+    "properties": {
+        "verdict": {"type": "string", "enum": ["affects_you", "probably_fine", "couldnt_tell"]},
+        "summary": {"type": "string"},
+        "findings": {"type": "array", "items": {
+            "type": "object", "additionalProperties": False,
+            "required": ["version", "quote", "affects", "action"],
+            "properties": {"version": {"type": "string"}, "quote": {"type": "string"},
+                           "affects": {"type": "string"}, "action": {"type": "string"}}}},
+    },
+}
+
+
+def ask_model(change: dict, notes: str, coverage: str, use: str) -> dict:
+    from openai import OpenAI
+    env = env_file(AZURE_ENV)
+    client = OpenAI(base_url=env["AZURE_OPENAI_BASE_URL"], api_key=env["AZURE_OPENAI_API_KEY"])
+    cut = len(notes) > NOTES_CAP
+    if cut:
+        notes = notes[:NOTES_CAP]
+        coverage += f". NOTES CUT at {NOTES_CAP} characters: later versions are missing"
+    text = (f"# Update\nImage: {change['dep']}\nFrom: {change['from']}\nTo: {change['to']}\nType: {change['type']}\n\n"
+            f"# Coverage\n{coverage}\n\n# What this server runs\n{use}\n\n# Release notes\n{notes}")
+    resp = client.responses.create(
+        model=env.get("AZURE_OPENAI_DEPLOYMENT", "gpt-6.1-sol"), reasoning={"effort": "medium"},
+        instructions=PROMPT, input=text, max_output_tokens=6000,
+        text={"format": {"type": "json_schema", "name": "review", "schema": SCHEMA, "strict": True}})
+    out = json.loads(resp.output_text)
+    if cut and out["verdict"] == "probably_fine":
+        out["verdict"] = "couldnt_tell"
+        out["summary"] += " (Notes were cut, so not every version was read.)"
+    return out
+
+
+# ---- One update -------------------------------------------------------------------------------------------
+
+def review_change(change: dict, files: dict[str, str]) -> dict:
+    dep, typ = change["dep"], change["type"]
+    src = SOURCES["deps"].get(dep)
+    base = {"dep": dep, "from": change["from"], "to": change["to"], "type": typ, "findings": [], "coverage": ""}
+    if typ == "digest":
+        return {**base, "verdict": "probably_fine", "how": "rule",
+                "summary": "Same version, rebuilt image (usually base-OS security patches)."}
+    if not src:
+        return {**base, "verdict": "couldnt_tell", "how": "rule",
+                "summary": f"No release-note source configured for {dep} (add it to renovate/sources.json)."}
+    if src["notes"] == "rule":
+        if not src.get("rule_types") or typ in src["rule_types"]:
+            return {**base, "verdict": "probably_fine", "how": "rule", "summary": src["why"].capitalize() + "."}
+        return {**base, "verdict": "couldnt_tell", "how": "rule",
+                "summary": f"A {typ} update of {dep}: no release notes are read for it, so it needs a look."}
+    comps = ha_components() if src["notes"] == "ha" else None
+    try:
+        if src["notes"] == "ha":
+            notes, cov, doms = ha_notes(change["from"], change["to"], comps)
+            use, _ = usage(src.get("usage", []), files, doms, comps)
+        else:
+            use, terms = usage(src.get("usage", []), files)
+            if src["notes"] == "github":
+                notes, cov = github_notes(src["repo"], change["from"], change["to"], terms)
+            else:
+                notes, cov = changelog_notes(src["url"], change["from"], change["to"])
+    except (urllib.error.URLError, OSError, KeyError, ValueError) as exc:
+        return {**base, "verdict": "couldnt_tell", "how": "error",
+                "summary": f"Couldn't collect notes or usage: {type(exc).__name__}: {exc}"}
+    base["coverage"] = cov
+    if not notes:
+        return {**base, "verdict": "couldnt_tell", "how": "rule", "summary": cov.capitalize() + "."}
+    try:
+        out = ask_model(change, notes, cov, use)
+    except Exception as exc:  # model/network failure must not stop the other PRs
+        return {**base, "verdict": "couldnt_tell", "how": "error",
+                "summary": f"Model call failed: {type(exc).__name__}: {str(exc)[:200]}"}
+    return {**base, **out, "how": "model"}
+
+
+def pr_verdict(results: list[dict]) -> str:
+    return max((r["verdict"] for r in results), key=RANK.get) if results else "couldnt_tell"
+
+
+def comment_body(results: list[dict], verdict: str, sha: str, merge_note: str) -> str:
+    lines = [MARKER, f"### Breaking-change review: **{WORDS[verdict]}**", ""]
+    if not results:
+        lines.append("Couldn't work out which image versions this PR changes.")
+    for r in results:
+        lines.append(f"**{r['dep']}** `{r['from']}` → `{r['to']}` ({r['type']}): **{WORDS[r['verdict']]}**. {r['summary']}")
+        for f in r.get("findings", []):
+            lines.append(f"- {f['version']}: > {f['quote']}  \n  Affects: {f['affects']}. Action: {f['action']}")
+        if r.get("coverage"):
+            lines.append(f"<sub>Notes read: {r['coverage']}.</sub>")
+        lines.append("")
+    when = dt.datetime.now().astimezone().strftime("%Y-%m-%d %H:%M")
+    how = "model + rules" if any(r.get("how") == "model" for r in results) else "rules only"
+    lines.append(f"<sub>reviewer.py on wyse ({how}), {when}, commit {sha[:7]}. {merge_note}</sub>")
+    return "\n".join(lines)
+
+
+# ---- PRs ----------------------------------------------------------------------------------------------------
+
+def load_state() -> dict:
+    return json.loads(STATE_FILE.read_text()) if STATE_FILE.exists() else {"prs": {}}
+
+
+def save_state(st: dict) -> None:
+    tmp = STATE_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(st, indent=1))
+    tmp.replace(STATE_FILE)
+
+
+def pr_files(repo: str, num: int, base: str) -> tuple[str, dict[str, str]]:
+    patch, files = "", {}
+    for f in gh_pages(f"repos/{repo}/pulls/{num}/files"):
+        patch += f.get("patch", "") + "\n"
+        try:
+            files[f["filename"]] = gh(f"repos/{repo}/contents/{f['filename']}?ref={base}", raw=True)
+        except urllib.error.HTTPError:
+            pass
+    return patch, files
+
+
+def set_labels(repo: str, num: int, current: list[str], verdict: str) -> None:
+    want = LABELS[verdict]
+    for v, name in LABELS.items():
+        if name in current and name != want:
+            gh(f"repos/{repo}/issues/{num}/labels/{urllib.request.quote(name)}", "DELETE")
+    if want not in current:
+        try:
+            gh(f"repos/{repo}/labels", "POST", {"name": want, "color": LABEL_COLORS[verdict]})
+        except urllib.error.HTTPError:
+            pass  # already exists
+        gh(f"repos/{repo}/issues/{num}/labels", "POST", {"labels": [want]})
+
+
+def upsert_comment(repo: str, num: int, body: str) -> None:
+    for c in gh_pages(f"repos/{repo}/issues/{num}/comments"):
+        if MARKER in (c.get("body") or ""):
+            gh(f"repos/{repo}/issues/comments/{c['id']}", "PATCH", {"body": body})
+            return
+    gh(f"repos/{repo}/issues/{num}/comments", "POST", {"body": body})
+
+
+def review_prs(only: str | None = None, write: bool = True) -> int:
+    st = load_state()
+    merge_on = bool(SOURCES.get("merge"))
+    fp = usage_fingerprint()
+    failures = 0
+    for repo in REPOS:
+        if only and not only.startswith(repo + "#"):
+            continue
+        for pr in gh_pages(f"repos/{repo}/pulls?state=open"):
+            if not pr["head"]["ref"].startswith("renovate/"):
+                continue
+            num, sha, key = pr["number"], pr["head"]["sha"], f"{repo}#{pr['number']}"
+            if only and key != only:
+                continue
+            labels = [l["name"] for l in pr.get("labels", [])]
+            prev = st["prs"].get(key, {})
+            try:
+                fresh = prev.get("sha") == sha and prev.get("fp") == fp and not fp.startswith("unavailable")
+                if fresh and prev.get("verdict") and write:
+                    verdict, results = prev["verdict"], prev["results"]
+                else:
+                    patch, files = pr_files(repo, num, pr["base"]["ref"])
+                    results = [review_change(c, files) for c in changes_from_patch(patch)]
+                    verdict = pr_verdict(results)
+                waits = WAIT_LABEL in labels
+                will_merge = merge_on and verdict == "probably_fine" and not waits and not fp.startswith("unavailable")
+                note = ("Waits for Mark (label waits-for-mark)." if waits else
+                        "Merging now." if will_merge else
+                        "Merge is off (renovate/sources.json)." if not merge_on else "Not merged: needs a look.")
+                body = comment_body(results, verdict, sha, note)
+                if not write:
+                    print(f"=== {key}: {pr['title']}\n{body}\n")
+                    continue
+                if not fresh:
+                    upsert_comment(repo, num, body)
+                    set_labels(repo, num, labels, verdict)
+                rec = {"sha": sha, "fp": fp, "verdict": verdict, "results": results, "title": pr["title"],
+                       "url": pr["html_url"], "waits": waits, "opened": pr["created_at"],
+                       "reviewed": prev.get("reviewed") if fresh else dt.datetime.now(dt.timezone.utc).isoformat()}
+                if will_merge:
+                    gh(f"repos/{repo}/pulls/{num}/merge", "PUT", {"sha": sha, "merge_method": "squash"})
+                    try:
+                        gh(f"repos/{repo}/git/refs/heads/{pr['head']['ref']}", "DELETE")
+                    except urllib.error.HTTPError:
+                        pass
+                    rec["merged"] = dt.datetime.now(dt.timezone.utc).isoformat()
+                st["prs"][key] = rec
+            except Exception as exc:  # one PR's failure must not stop the rest
+                failures += 1
+                print(f"{key}: {type(exc).__name__}: {exc}", file=sys.stderr)
+                st.setdefault("errors", {})[key] = f"{dt.datetime.now().isoformat()} {type(exc).__name__}: {str(exc)[:300]}"
+    if write:
+        st["last_run"] = dt.datetime.now(dt.timezone.utc).isoformat()
+        st["last_failures"] = failures
+        save_state(st)
+    return failures
+
+
+# ---- Sunday email ------------------------------------------------------------------------------------------
+
+def weekly() -> str:
+    st = load_state()
+    now = dt.datetime.now(dt.timezone.utc)
+    week_ago = now - dt.timedelta(days=7)
+    open_now = {}
+    for repo in REPOS:
+        for pr in gh_pages(f"repos/{repo}/pulls?state=open"):
+            if pr["head"]["ref"].startswith("renovate/"):
+                open_now[f"{repo}#{pr['number']}"] = pr
+    lines = ["## Image updates (Renovate + breaking-change review)"]
+    last = st.get("last_run")
+    if not last or dt.datetime.fromisoformat(last) < now - dt.timedelta(days=2):
+        lines.append(f"- **Reviewer hasn't run since {last or 'ever'}** (check /mnt/data/appdata/renovate/logs)")
+    elif st.get("last_failures"):
+        lines.append(f"- **Reviewer: {st['last_failures']} PR(s) failed in the last run** (see reviewer-state.json errors)")
+    waiting = []
+    for key, pr in open_now.items():
+        rec = st["prs"].get(key, {})
+        waiting.append((RANK.get(rec.get("verdict"), 1), key, pr, rec))
+    waiting.sort(key=lambda x: (-x[0], x[1]))
+    if waiting:
+        aff = sum(1 for w in waiting if w[3].get("verdict") == "affects_you")
+        lines.append(f"- **{len(waiting)} update(s) waiting for you** ({aff} affect you): merge the PR on GitHub, or ask Claude")
+        for _, key, pr, rec in waiting:
+            v = WORDS.get(rec.get("verdict"), "Not reviewed yet")
+            lines.append(f"  - [{key.split('/')[1]}: {pr['title']}]({pr['html_url']}): {v}."
+                         + (f" {rec['results'][0]['summary']}" if rec.get("results") and len(rec["results"]) == 1 else ""))
+            for r in rec.get("results", []):
+                for f in r.get("findings", [])[:3]:
+                    lines.append(f"    - {r['dep'].split('/')[-1]} {f['version']}: \"{f['quote'][:300]}\" ({f['affects']})")
+    else:
+        lines.append("- Nothing waiting.")
+    merged = [r for r in st["prs"].values() if r.get("merged") and dt.datetime.fromisoformat(r["merged"]) > week_ago]
+    lines.append(f"- Merged on their own this week: {len(merged)}" + (":" if merged else "."))
+    for r in merged:
+        lines.append(f"  - [{r['title']}]({r['url']})")
+    lines.append("- Merged pins change git only; nothing on wyse moves until an upgrade is applied.")
+    return "\n".join(lines)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--pr")
+    ap.add_argument("--dep")
+    ap.add_argument("--from", dest="frm")
+    ap.add_argument("--to")
+    ap.add_argument("--weekly", action="store_true")
+    a = ap.parse_args()
+    if a.weekly:
+        print(weekly())
+        return 0
+    if a.dep:
+        ch = {"dep": a.dep, "from": a.frm, "to": a.to, "type": update_type(a.frm, a.to)}
+        r = review_change(ch, {})
+        print(comment_body([r], r["verdict"], "0000000", "(manual check, nothing posted)"))
+        return 0
+    if a.pr:
+        return 1 if review_prs(only=a.pr, write=False) else 0
+    return 1 if review_prs() else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
