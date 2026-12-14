@@ -1391,7 +1391,7 @@ delay turns out to matter.
   int best = -1;
   for (int b = 0; b < 8; b++) {
       if (best < 0 || cnt[b] > cnt[best]) { best = b; continue; }
-      if (cnt[b] == cnt[best]) {          // tie: nearer the mean (Mark to confirm)
+      if (cnt[b] == cnt[best]) {          // tie: nearer the mean (Mark, 2026-12-14)
           int db = abs(((b * 45 - mean) % 360 + 540) % 360 - 180);
           int dk = abs(((best * 45 - mean) % 360 + 540) % 360 - 180);
           if (db < dk) best = b;
@@ -1399,8 +1399,7 @@ delay turns out to matter.
   }
   *deg = best * 45;
   ```
-  **Question for Mark:** on a tie, the point nearer the vector mean (as
-  above) or the most recent reading? Return the mean and the winning share too (signature change, e.g.
+  Tie-break: the point nearer the vector mean (Mark, 2026-12-14). Return the mean and the winning share too (signature change, e.g.
   `int *mean, float *share`) so station.c's diag can add `dir_mean` and
   `dir_share` (fraction of readings in the winning point) next to
   `dir_steadiness` / `dir_now`. Bump version.txt (0.9.2). HA needs no
