@@ -331,7 +331,8 @@ else
   HELPER_NOTE="**NOT logged in** -- fix: ssh -t mwilkie@192.168.15.30 docker exec -it claude-helper helper-login"
   ISSUES=$((ISSUES + 1))
 fi
-# Tokens and web searches per job this week (run.py appends each run).
+# Tokens and web searches per job this week (daily-brief run.py and
+# renovate/reviewer.py append a row per run; job "image-review" is the reviewer).
 USAGE_LINES="$(python3 - /mnt/data/appdata/daily-brief-oai/state/usage.csv <<'PYEOF'
 import csv, datetime, sys
 from collections import defaultdict
@@ -349,9 +350,12 @@ except FileNotFoundError:
     pass
 if not totals:
     print("- No runs logged this week (usage.csv starts 2026-11-15).")
+def n(x):
+    return f"{x / 1e6:.2f}M" if x >= 1e6 else f"{x / 1e3:.0f}k"
 for job, (runs, inp, cached, out, searches) in sorted(totals.items()):
-    print(f"- {job}: {runs} run(s), {inp / 1e6:.2f}M input tokens ({cached / max(inp, 1):.0%} cached), "
-          f"{out / 1e3:.0f}k output, {searches} web searches; per run {inp / runs / 1e6:.2f}M in")
+    web = f", {searches} web searches" if searches else ""
+    print(f"- {job}: {runs} run(s), {n(inp)} input tokens ({cached / max(inp, 1):.0%} cached), "
+          f"{n(out)} output{web}; per run {n(inp / runs)} in")
 PYEOF
 )"
 
@@ -423,7 +427,7 @@ ${IMAGE_SECTION}
 ## otbr (Thread border router) exits
 ${OTBR_LINES}
 
-## Daily brief and events email
+## Daily brief, events email and image reviews (Azure OpenAI)
 - Claude fallback: ${CLAUDE_NOTE}
 ${USAGE_LINES}
 

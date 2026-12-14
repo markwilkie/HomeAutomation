@@ -34,6 +34,7 @@ Usage (installed in /mnt/data/appdata/renovate by setup-renovate.sh):
 from __future__ import annotations
 
 import argparse
+import csv
 import datetime as dt
 import html
 import json
@@ -541,6 +542,24 @@ SCHEMA = {
 }
 
 
+# Tokens this process spent; appended to the daily brief's usage.csv (same Azure
+# deployment) so the Sunday health email's token section includes the reviews.
+USAGE_CSV = Path("/mnt/data/appdata/daily-brief-oai/state/usage.csv")
+SPENT = {"calls": 0, "input": 0, "cached": 0, "output": 0, "chars": 0}
+
+
+def record_usage() -> None:
+    if not SPENT["calls"]:
+        return
+    new = not USAGE_CSV.exists()
+    with USAGE_CSV.open("a", newline="") as f:
+        w = csv.writer(f)
+        if new:
+            w.writerow(["date", "job", "input", "cached", "output", "searches", "chars"])
+        w.writerow([dt.date.today().isoformat(), "image-review", SPENT["input"], SPENT["cached"],
+                    SPENT["output"], 0, SPENT["chars"]])
+
+
 def ask_model(change: dict, notes: str, coverage: str, use: str) -> dict:
     from openai import OpenAI
     env = env_file(AZURE_ENV)
@@ -555,6 +574,13 @@ def ask_model(change: dict, notes: str, coverage: str, use: str) -> dict:
         model=env.get("AZURE_OPENAI_DEPLOYMENT", "gpt-6.1-sol"), reasoning={"effort": "medium"},
         instructions=PROMPT, input=text, max_output_tokens=6000,
         text={"format": {"type": "json_schema", "name": "review", "schema": SCHEMA, "strict": True}})
+    u = resp.usage
+    SPENT["calls"] += 1
+    if u:
+        SPENT["input"] += u.input_tokens
+        SPENT["cached"] += getattr(u.input_tokens_details, "cached_tokens", 0) or 0
+        SPENT["output"] += u.output_tokens
+    SPENT["chars"] += len(PROMPT) + len(text)
     out = json.loads(resp.output_text)
     if cut and out["verdict"] == "probably_fine":
         out["verdict"] = "couldnt_tell"
@@ -802,4 +828,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    finally:
+        record_usage()
