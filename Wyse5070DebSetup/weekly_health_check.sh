@@ -379,6 +379,18 @@ fi
 # Photo workflow (setup-photo-sync.sh): one line, always -- photo_check.py is copied here with shared/*.py
 PHOTOS_LINE="$(python3 photo_check.py --weekly 2>/dev/null || echo 'Photos: check failed to run')"
 
+# ---- Image updates (Renovate + breaking-change reviewer, issue #39) ---------
+# Only once the reviewer has run at least once (it isn't scheduled before
+# Renovate goes live). Its --weekly output is a whole "## Image updates"
+# section; a waiting update is the only bold (actionable) line it adds.
+RENOVATE_DIR="/mnt/data/appdata/renovate"
+IMAGE_SECTION=""
+if [ -f "${RENOVATE_DIR}/reviewer-state.json" ]; then
+  IMAGE_SECTION="$("${RENOVATE_DIR}/venv/bin/python" "${RENOVATE_DIR}/reviewer.py" --weekly 2>/dev/null)" \
+    || IMAGE_SECTION="## Image updates
+- **The update reviewer failed to produce its report** (run: ${RENOVATE_DIR}/venv/bin/python ${RENOVATE_DIR}/reviewer.py --weekly)"
+fi
+
 BODY="$(cat <<EOF
 ${HOME_SECTIONS}
 
@@ -405,6 +417,8 @@ $( [ -n "$REBOOT_LINES" ] && printf '%s' "$REBOOT_LINES" )
 ## Containers
 - ${CONTAINER_TOTAL} total, ${CONTAINER_FLAGGED} flagged
 $( [ "$CONTAINER_FLAGGED" -gt 0 ] && echo "${CONTAINER_LINES}" || echo "- All running, no restarts since last create (otbr's are covered below)." )
+
+${IMAGE_SECTION}
 
 ## otbr (Thread border router) exits
 ${OTBR_LINES}
