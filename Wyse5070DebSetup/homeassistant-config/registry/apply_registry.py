@@ -121,6 +121,18 @@ async def main():
             if diff:
                 say(f"entity {e['entity_id']}: {diff}")
                 await q("config/entity_registry/update", write=True, entity_id=e["entity_id"], **diff)
+            # display_precision: only for entities that declare one (the list
+            # call doesn't return options, so fetch them one by one). HA replaces
+            # the whole sensor options dict, so merge into the live one.
+            if "display_precision" in w:
+                full = await q("config/entity_registry/get", entity_id=e["entity_id"])
+                opts = dict((full.get("options") or {}).get("sensor") or {})
+                if opts.get("display_precision") != w["display_precision"]:
+                    say(f"entity {e['entity_id']}: display_precision "
+                        f"{opts.get('display_precision')} -> {w['display_precision']}")
+                    opts["display_precision"] = w["display_precision"]
+                    await q("config/entity_registry/update", write=True, entity_id=e["entity_id"],
+                            options_domain="sensor", options=opts)
         known = {e["entity_id"] for e in await q("config/entity_registry/list")}
         for eid in wanted_ent:
             if eid not in known:

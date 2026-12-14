@@ -10,7 +10,8 @@
 #   (identifier domain:value) when two devices share a name. `rename:` sets the
 #   name shown in HA, `disabled: true` disables it. Unlisted devices: no area.
 # entities: only ones with a setting -- area (when it differs from or there's
-#   no device), name (overrides the integration's), hidden.
+#   no device), name (overrides the integration's), hidden, display_precision
+#   (decimals shown; only enforced where set, other entities keep HA's/the UI's).
 frontend:
   default_panel: dashboard-home
 floors:
@@ -189,6 +190,10 @@ devices:
 - name: living room light plug
   area: upstairs
 entities:
+  # Usually 0.02-0.16 in/h (one 0.0204 in tip = 0.02); HA's default 1 decimal
+  # showed 0.02/0.04 as 0.0 on the dashboard (2026-12-13).
+  sensor.weather_station_rain_rate:
+    display_precision: 2
   automation.minisplit_auto_mode_shadow_decision:
     area: dormer
   automation.minisplit_bme280_predictive_setpoint_correction:
