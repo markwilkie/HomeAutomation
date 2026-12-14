@@ -22,7 +22,7 @@ set -euo pipefail
 APPDATA_ROOT="/mnt/data/appdata/zigbee2mqtt"
 COMPOSE_DIR="/mnt/data/appdata/zigbee2mqtt"
 CONTAINER_NAME="zigbee2mqtt"
-IMAGE="ghcr.io/koenkk/zigbee2mqtt:2.12.1@sha256:80f7f04f72a99e4c4ef51ef7e98ee736edba6db0ecbb7abc626d0c4b0f1871f1"
+IMAGE="ghcr.io/koenkk/zigbee2mqtt:2.14.4@sha256:c8148d9f81561af71078b4d74515911748366c32ca6e8a722923b6d2e53ec76a"
 MQTT_USER="mwilkie"
 MQTT_SERVER="mqtt://localhost:1883"
 FRONTEND_PORT="8099"   # 8080 is already used by OTBR's web-forward service
