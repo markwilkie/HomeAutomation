@@ -252,7 +252,7 @@ def changelog_notes(url: str, old: str, new: str) -> tuple[str, str]:
     text = fetch(url)
     def pos(ver):
         v = ".".join(map(str, vnum(ver)))
-        m = re.search(rf"(?m)^\s*v?{re.escape(v)}\b", text)
+        m = re.search(rf"(?m)^\s*(?:#+\s*)?\[?v?{re.escape(v)}\b", text)
         return m.start() if m else -1
     a, b = pos(new), pos(old)
     if a < 0 or b < 0 or b <= a:

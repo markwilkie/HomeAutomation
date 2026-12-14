@@ -43,15 +43,15 @@
    ]
   },
   "ghcr.io/matter-js/matterjs-server": {
-   "notes": "github",
-   "repo": "matter-js/matterjs-server",
+   "notes": "changelog",
    "usage": [
     "matter",
     "script"
    ],
    "files": [
     "~/github/HomeAutomation/Wyse5070DebSetup/setup-matter-server.sh"
-   ]
+   ],
+   "url": "https://raw.githubusercontent.com/matter-js/matterjs-server/main/CHANGELOG.md"
   },
   "openthread/border-router": {
    "notes": "github",
