@@ -41,7 +41,7 @@ cat > "${APPDATA_DIR}/docker-compose.yml" <<EOF
 services:
   homeassistant:
     container_name: homeassistant
-    image: ghcr.io/home-assistant/home-assistant:2026.8.0@sha256:a21689ef0510df9760ee11bab4d6b2fef3ed5c1a29ed9c3224271597a23729eb
+    image: ghcr.io/home-assistant/home-assistant:2026.8.3@sha256:14931c6b13756317849f46da1d01b45937a1150db66c081cfe529d48215943fe
     volumes:
       - ${CONFIG_DIR}:/config
       - /etc/localtime:/etc/localtime:ro
