@@ -20,7 +20,7 @@
 #
 # Usage (on wyse, from ~/github/HomeAutomation after git pull):
 #   ./Wyse5070DebSetup/setup-renovate.sh             # install/update files, no schedule
-#   ./Wyse5070DebSetup/setup-renovate.sh --schedule  # same, plus the nightly cron line
+#   ./Wyse5070DebSetup/setup-renovate.sh --schedule  # same, plus the weekly cron line (Sun 4:23am)
 #   /mnt/data/appdata/renovate/run.sh --dry-run      # what it would do, changes nothing
 #
 # Rollback: remove the cron line (crontab -e, "renovate/run.sh"); nothing
@@ -30,7 +30,10 @@ set -euo pipefail
 
 APPDATA_ROOT="/mnt/data/appdata/renovate"
 IMAGE="renovate/renovate:45.32.5@sha256:96a5f517a981449ae2096c5c773056b333909859c26de77a5231af22511254ec"
-CRON_LINE="23 4 * * * ${APPDATA_ROOT}/run.sh >/dev/null 2>&1"
+CRON_LINE="23 4 * * 0 ${APPDATA_ROOT}/run.sh >/dev/null 2>&1"
+# Weekly, a few hours before the Sunday 7:00 health email, so it shows that
+# morning's state; upgrades are applied by hand, so a faster cadence only adds
+# PR churn and model calls (Mark, 2026-12-14).
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 mkdir -p "${APPDATA_ROOT}/cache" "${APPDATA_ROOT}/logs"
@@ -71,9 +74,9 @@ fi
 
 if [ "${1:-}" = "--schedule" ]; then
   ( crontab -l 2>/dev/null | grep -v "${APPDATA_ROOT}/run.sh"; echo "${CRON_LINE}" ) | crontab -
-  echo "==> Nightly run scheduled: ${CRON_LINE}"
+  echo "==> Weekly run scheduled: ${CRON_LINE}"
 else
-  echo "==> Not scheduled (pass --schedule to add the nightly cron line)."
+  echo "==> Not scheduled (pass --schedule to add the weekly cron line)."
 fi
 
 echo "==> Done. Dry run: ${APPDATA_ROOT}/run.sh --dry-run; logs in ${APPDATA_ROOT}/logs/"

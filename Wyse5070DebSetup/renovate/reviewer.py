@@ -749,7 +749,7 @@ def weekly() -> str:
                 open_now[f"{repo}#{pr['number']}"] = pr
     lines = ["## Image updates (Renovate + breaking-change review)"]
     last = st.get("last_run")
-    if not last or dt.datetime.fromisoformat(last) < now - dt.timedelta(days=2):
+    if not last or dt.datetime.fromisoformat(last) < now - dt.timedelta(days=8):  # weekly run
         lines.append(f"- **Reviewer hasn't run since {last or 'ever'}** (check /mnt/data/appdata/renovate/logs)")
     elif st.get("last_failures"):
         lines.append(f"- **Reviewer: {st['last_failures']} PR(s) failed in the last run** (see reviewer-state.json errors)")

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One Renovate pass over the six repos in config.js (issue #39).
 # Installed to /mnt/data/appdata/renovate/ by ../setup-renovate.sh; cron runs
-# it nightly once the schedule is enabled (setup-renovate.sh --schedule).
+# it weekly (Sun 4:23am) once the schedule is enabled (setup-renovate.sh --schedule).
 #
 # Usage: ./run.sh             normal run: opens/updates PRs and the dashboard issue
 #        ./run.sh --dry-run   full dry run: logs what it would do, changes nothing
