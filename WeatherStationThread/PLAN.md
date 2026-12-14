@@ -1406,6 +1406,23 @@ delay turns out to matter.
   change (still degrees + vane offset). When it's flashed, rewrite the
   0.9.0 note above ("reports the vector mean") to say what's reported now,
   and close #40.
+  **Built 2026-12-14 as 0.9.2 (code in master), not installed yet.** Image
+  893,296 B (measured; 0.9.1 was 892,832, so +464 B), 55 % of the app
+  partition free. Published at 08:45 local (Mark's OK); the running 0.9.1
+  image was archived first (`%LOCALAPPDATA%\fw-archive\10BDA3A202F0\
+  ota-0.9.1\`, SHA-256 = the old manifest's). **OTA failed:** three
+  downloads (nginx log 16:47:53, 16:50:43, 16:53:54 UTC; each logged as
+  the full 893,296 B, but that is nginx handing it to the proxy, not what
+  the station got), ~3 min apart, against ~260 s for a full transfer, then
+  the 3-try limit. Station stayed on 0.9.1, no reboot (uptime kept
+  counting), reports carry on. Link (measured, HA): parent RSSI -79..-86
+  dBm every hour of the 24 h before, -86 at the time; 0.9.1 went in at
+  -64..-67. Why the download stops isn't known: the station only logs it
+  (`download stopped at N of M bytes`, ota.c) on the serial console.
+  0.9.2 stays in the manifest, so the daily backstop and any re-join
+  try again (one try each, station.c `ota_maybe_check`). Rollback if
+  0.9.2 misbehaves once in: point the manifest and the HA OTA helper back
+  at 0.9.1.
 
 
 New questions go here — ask Mark, don't guess.

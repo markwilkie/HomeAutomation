@@ -35,11 +35,13 @@ void sensors_mux_hold(bool on);
 void sensors_read_mux(sensor_data_t *d);
 // True when HA's 8-point calibration is complete and in use.
 bool sensors_vane_calibrated(void);
-// Averaged direction (0.9.0): vector mean of the vane read every 5 s over
-// the last 2 minutes (ASOS). Returns the number of readings used, 0 if too
-// few (then *deg and *steadiness are untouched). *steadiness = mean
-// resultant length, 1 = every reading the same, ~0 = all over the place.
-int sensors_wind_dir_avg(int *deg, float *steadiness);
+// 2-minute direction from the vane read every 5 s (0.9.0; primary point
+// since 0.9.2). *deg = the 8-point read most often (tie: the one nearer the
+// vector mean). Returns the number of readings used, 0 if too few (then the
+// outputs are untouched). *steadiness = mean resultant length, 1 = every
+// reading the same, ~0 = all over the place. *mean = vector mean (degrees),
+// *share = fraction of readings in the winning point.
+int sensors_wind_dir_avg(int *deg, float *steadiness, int *mean, float *share);
 // Pause/resume the 5-s vane readings (off in low-battery mode).
 void sensors_vane_sampling(bool on);
 // "N", "NE", ... for a direction in degrees.

@@ -339,21 +339,39 @@ static void vane_sampler_start(void)
 
 void sensors_vane_sampling(bool on) { s_sampling = on; }
 
-int sensors_wind_dir_avg(int *deg, float *steadiness)
+// 0.9.2 (Mark 2026-12-14, issue #40): reports the primary direction, the
+// 8-point most often read in the window, not the vector mean. Readings are
+// already 8-point, so the mean of a wind flipping N/E reported NE, a point
+// the vane hardly visited. Tie: the point nearer the vector mean.
+int sensors_wind_dir_avg(int *deg, float *steadiness, int *mean, float *share)
 {
     int64_t now = esp_timer_get_time();
     float sx = 0, sy = 0;
     int n = 0;
+    int cnt[8] = {0};
     xSemaphoreTake(s_lock, portMAX_DELAY);
     for (int i = 0; i < VANE_RING; i++) {
         if (!s_ring[i].t_us || now - s_ring[i].t_us > (VANE_AVG_MS + VANE_SAMPLE_MS / 2) * 1000LL) continue;
         float a = s_ring[i].deg * (float)M_PI / 180.0f;
         sx += sinf(a); sy += cosf(a); n++;
+        cnt[((s_ring[i].deg + 22) % 360) / 45]++;
     }
     xSemaphoreGive(s_lock);
     if (n < VANE_MIN_N) return 0;
     int d = (int)lroundf(atan2f(sx, sy) * 180.0f / (float)M_PI);
-    *deg = (d % 360 + 360) % 360;
+    int m = (d % 360 + 360) % 360;
+    int best = -1;
+    for (int b = 0; b < 8; b++) {
+        if (best < 0 || cnt[b] > cnt[best]) { best = b; continue; }
+        if (cnt[b] == cnt[best]) {          // tie: nearer the mean (Mark, 2026-12-14)
+            int db = abs(((b * 45 - m) % 360 + 540) % 360 - 180);
+            int dk = abs(((best * 45 - m) % 360 + 540) % 360 - 180);
+            if (db < dk) best = b;
+        }
+    }
+    *deg = best * 45;
+    *mean = m;
+    *share = (float)cnt[best] / n;
     *steadiness = sqrtf(sx * sx + sy * sy) / n;
     return n;
 }

@@ -302,11 +302,13 @@ void station_run(void)
         int interval = report_interval(st, low_batt);
         sensors_vane_sampling(!low_batt);
 
-        // Direction: the 2-minute vector mean of the 5-s vane readings
-        // (0.9.0); the report's own snapshot when there aren't enough yet.
+        // Direction: the primary (most read) 8-point of the 5-s vane
+        // readings over 2 minutes (0.9.2; vector mean in 0.9.0/0.9.1); the
+        // report's own snapshot when there aren't enough yet.
         int dir_deg = s.wind_dir_deg;
-        float dir_steady = 0;
-        int dir_n = sensors_wind_dir_avg(&dir_deg, &dir_steady);
+        float dir_steady = 0, dir_share = 0;
+        int dir_mean = s.wind_dir_deg;
+        int dir_n = sensors_wind_dir_avg(&dir_deg, &dir_steady, &dir_mean, &dir_share);
 
         uint16_t rloc = 0; int8_t rssi = 0;
         bool attached = thread_net_info(&rloc, &rssi);
@@ -357,6 +359,8 @@ void station_run(void)
             cJSON_AddNumberToObject(dg, "dir_samples", dir_n);
             cJSON_AddNumberToObject(dg, "dir_steadiness", r2(dir_steady));
             cJSON_AddNumberToObject(dg, "dir_now", s.wind_dir_deg);
+            cJSON_AddNumberToObject(dg, "dir_mean", dir_mean);
+            cJSON_AddNumberToObject(dg, "dir_share", r2(dir_share));
         }
         cJSON_AddBoolToObject(j, "vane_calibrated", sensors_vane_calibrated());
         cJSON_AddNumberToObject(j, "wind_direction", dir_deg);
