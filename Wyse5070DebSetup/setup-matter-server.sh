@@ -48,12 +48,15 @@
 # settings but does not touch persisted fabric/device data under
 # APPDATA_ROOT.
 #
-# ROLLBACK: before any `docker compose pull` against a new `:stable`, retag
+# PINNED (2026-12-13, issue #39): IMAGE below is version + digest (1.2.8, the
+# image `:stable` pointed to when it was pulled; matched by digest
+# [measured]). Renovate updates the pin; nothing floats any more.
+#
+# ROLLBACK: before changing the pin, retag
 # the currently-running image under a fixed tag first (`docker tag
-# ghcr.io/matter-js/matterjs-server:stable
-# ghcr.io/matter-js/matterjs-server:pre-<change>-<date>`) -- :stable is a
-# floating tag, so the old image is only reachable via that fixed tag or its
-# digest once a new one is pulled. To roll back, re-run this script with
+# <current IMAGE>
+# ghcr.io/matter-js/matterjs-server:pre-<change>-<date>`), or re-run with
+# IMAGE set to the previous pin from git history. To roll back, re-run this script with
 # IMAGE set to that fixed tag (see above); it recreates the container from
 # that exact image without touching persisted fabric/device data. A
 # pre-2026-07-21-update snapshot already exists: image tag
@@ -68,7 +71,7 @@ set -euo pipefail
 APPDATA_ROOT="/mnt/data/appdata/matter-server"
 COMPOSE_DIR="${APPDATA_ROOT}"
 CONTAINER_NAME="matter-server"
-IMAGE="${IMAGE:-ghcr.io/matter-js/matterjs-server:stable}"
+IMAGE="${IMAGE:-ghcr.io/matter-js/matterjs-server:1.2.8@sha256:cb5696f5d5584d63bcc22eea1565e21d0de9c41e86f212bf2fe5bce21f95897d}"
 WEBSOCKET_PORT="5580"
 # -----------------------------------------------------------------------------
 

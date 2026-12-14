@@ -129,7 +129,7 @@ LIBGM_REPO="https://github.com/MaxGhenis/gmessages.git"
 LIBGM_REF="6495a585293d"
 IMAGE_TAG="${PINNED_REF}-libgm166"
 BASE_IMAGE="openmessage-upstream:${IMAGE_TAG}"
-CHROMIUM_IMAGE="lscr.io/linuxserver/chromium:2dba585f-ls60"
+CHROMIUM_IMAGE="lscr.io/linuxserver/chromium:2dba585f-ls60@sha256:f2d4b8b284918d8d65e10921e2fc84c57fd7edbc15345ddb3c024f0949f0031c"
 LISTEN_PORT="7007"
 MCP_PORT="8607"
 CHROMIUM_PORT="3001"
@@ -173,7 +173,7 @@ docker build -q -t "${BASE_IMAGE}" --build-arg VERSION="${IMAGE_TAG}" "${BUILD_D
 if [ ! -f "${DATA_DIR}/session.json" ] && docker volume inspect "${TRIAL_VOLUME}" >/dev/null 2>&1; then
   echo "==> Migrating data from docker volume ${TRIAL_VOLUME}"
   docker rm -f openmessage >/dev/null 2>&1 || true
-  docker run --rm -v "${TRIAL_VOLUME}:/from:ro" -v "${DATA_DIR}:/to" alpine:3.20 \
+  docker run --rm -v "${TRIAL_VOLUME}:/from:ro" -v "${DATA_DIR}:/to" alpine:3.20.10@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc \
     sh -c "cp -a /from/. /to/ && chown -R $(id -u):$(id -g) /to"
 fi
 

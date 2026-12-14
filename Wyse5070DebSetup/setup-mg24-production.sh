@@ -71,7 +71,7 @@ set -euo pipefail
 
 APPDATA_ROOT="/mnt/data/appdata/otbr"
 CONTAINER_NAME="otbr"
-IMAGE="${IMAGE:-openthread/border-router:v2026.07.0}"
+IMAGE="${IMAGE:-openthread/border-router:v2026.07.0@sha256:611b28c77cdff41279cbb5b29d0a41fcdc5a1ecb402a2b19bde1b8f5f7c6c912}"
 BACKBONE_INTERFACE="enp1s0"
 WEB_FORWARD_PORT="8080"
 SERIAL_BY_ID_GLOB="/dev/serial/by-id/usb-SONOFF_SONOFF_Dongle_Plus_MG24_*"

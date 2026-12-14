@@ -403,6 +403,20 @@ Re-running any of them is safe/idempotent and will recreate that one
 container (or, for the daily-brief scripts, that one venv) with current
 settings.
 
+**Image pins (2026-12-13, issue #39):** every image these scripts run or build
+from is pinned as `repo:version@sha256:digest` -- no `:latest`/`:stable`.
+The pins were taken from the running containers (version label + digest
+[measured]; Matter = 1.2.8, matched by digest), so re-running a script uses
+the image already on wyse and pulls nothing. One-off: the first re-run of
+each script after this change recreates its container once, because the
+image reference string changed (same image). Base images in `FROM` lines
+(node 22.23.2, node 24.24.0, python 3.12.14) match the version inside the
+running images, but their digest is the registry's current build of that
+version [not verified to be the exact build used], so they only matter on a
+rebuild. Images built from an upstream repo (WhatsApp gateway `v0.6.0`,
+OpenMessage `a455f63`) are pinned by that ref; their base images are
+upstream's. Updates come through Renovate (planned, #39), never a pull.
+
 Container logs rotate (5 x 20MB each; otbr 10 x 30MB): `setup-docker-log-rotation.sh` sets
 that as Docker's default in `/etc/docker/daemon.json` and recreates the
 compose-managed containers; `setup-mg24-production.sh` sets it on otbr's own
