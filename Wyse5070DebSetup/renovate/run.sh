@@ -14,7 +14,10 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 
 HOSTS_YML="/mnt/data/appdata/claude-helper/home/.config/gh/hosts.yml"
 mkdir -p logs
-LOG="logs/renovate-$(date +%Y%m%d-%H%M%S)$( [ "${1:-}" = "--dry-run" ] && echo -dry ).log"
+# (Not `$( [ ... ] && echo -dry )`: under set -e a false test there ends a normal run silently.)
+SUFFIX=""
+if [ "${1:-}" = "--dry-run" ]; then SUFFIX="-dry"; fi
+LOG="logs/renovate-$(date +%Y%m%d-%H%M%S)${SUFFIX}.log"
 
 exec 9>.lock
 flock -n 9 || { echo "$(date -Is) another run is still going" >> logs/skipped.log; exit 0; }
@@ -27,7 +30,7 @@ fi
 export RENOVATE_TOKEN
 
 EXTRA=()
-[ "${1:-}" = "--dry-run" ] && EXTRA=(-e RENOVATE_DRY_RUN=full)
+if [ "${1:-}" = "--dry-run" ]; then EXTRA=(-e RENOVATE_DRY_RUN=full); fi
 
 status=0
 docker compose run --rm "${EXTRA[@]}" renovate > "${LOG}" 2>&1 || status=$?
