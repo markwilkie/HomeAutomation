@@ -588,6 +588,7 @@ def ask_model(change: dict, notes: str, coverage: str, use: str) -> dict:
     return out
 
 
+BRIEF_VERSION = 2  # bump when BRIEF_PROMPT changes: rewrites every open PR's email lines (cheap, no notes)
 BRIEF_PROMPT = """You turn the detailed review of one image-update PR into four short lines for the owner's
 Sunday email. You get the PR title and, per image in it, the verdict, summary, findings (with the action
 each needs) and worth_having items. Use only what is in the review; never add facts.
@@ -595,8 +596,14 @@ each needs) and worth_having items. Use only what is in the review; never add fa
 - action: what the owner should do, one imperative sentence (e.g. "Merge and apply", "Apply after the Z-Wave
   JS UI update (#51)", "Hold: update playwright in requirements.txt in the same change"). Mention a needed
   before/after step only if the review names one.
-- risk: low (nothing in the notes touches this setup), medium (behaviour changes to check, no action needed
-  to keep things working), high (something breaks or needs an action first).
+- risk: one of
+  high: something this setup uses breaks or stops working unless the owner acts first (an incompatible
+    version requirement, a removed option or integration that is in use, a build that fails, a pinned
+    dependency that must change in the same commit).
+  medium: nothing is expected to break, but there is a behaviour change to check afterwards or a precaution
+    worth taking (a backup before a one-way migration, re-testing a feature, a default that changed).
+  low: nothing in the review touches this setup, or only fixes and improvements.
+  Routine precautions (a backup, a smoke test) never make a PR high on their own.
 - why: the one or two facts behind that risk, one sentence, naming the device/integration/file.
 - value: the single most useful improvement for this setup, one sentence; "Routine fixes only" if none.
 Plain English, no quotes from the notes, each line under 30 words."""
@@ -787,14 +794,14 @@ def review_prs(only: str | None = None, write: bool = True) -> int:
                 if not fresh:
                     upsert_comment(repo, num, body)
                     set_labels(repo, num, labels, verdict)
-                brief = prev.get("brief") if fresh else None
+                brief = prev.get("brief") if fresh and prev.get("bv") == BRIEF_VERSION else None
                 if not brief:
                     try:
                         brief = pr_brief(pr["title"], results)
                     except Exception as exc:  # the email falls back to the summary
                         print(f"{key}: brief failed: {type(exc).__name__}: {exc}", file=sys.stderr)
                 rec = {"sha": sha, "fp": fp, "rv": REVIEWER_VERSION, "verdict": verdict, "results": results, "title": pr["title"],
-                       "brief": brief,
+                       "brief": brief, "bv": BRIEF_VERSION,
                        "url": pr["html_url"], "waits": waits, "opened": pr["created_at"],
                        "reviewed": prev.get("reviewed") if fresh else dt.datetime.now(dt.timezone.utc).isoformat()}
                 if will_merge:
