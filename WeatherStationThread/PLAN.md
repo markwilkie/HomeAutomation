@@ -1347,6 +1347,12 @@ delay turns out to matter.
   ESP-IDF 5.4.1 source). Cost: one Parent Request + a short listen per
   search, at most ~48/day and only below -70 (estimate, not measured).
   Risk: a switch mid-OTA breaks the download (it retries). Image 894,496 B.
+  **Installed 2026-12-15 09:03 local** (second download try; nginx GETs
+  16:49:57 and 16:54:14 UTC). Verified (measured, HA): reports every ~2 min
+  after (uptime 0 / 125 / 247), parent 0x2803 (MiniSplit) at -83 dBm.
+  Rollback: 0.9.4 in `%LOCALAPPDATA%\fw-archive\10BDA3A202F0\ota-0.9.4\`
+  and on wyse. Still to see: a search moving it to a better parent within
+  ~30-40 min when one is heard.
 - **Known:** the first report after a boot uses the old direction table:
   the calibration only arrives with the first settings message (RAM-only
   settings). Store it in NVS to fix.
