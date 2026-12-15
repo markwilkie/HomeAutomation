@@ -416,7 +416,25 @@ running images, but their digest is the registry's current build of that
 version [not verified to be the exact build used], so they only matter on a
 rebuild. Images built from an upstream repo (WhatsApp gateway `v0.6.0`,
 OpenMessage `a455f63`) are pinned by that ref; their base images are
-upstream's. Updates come through Renovate (planned, #39), never a pull.
+upstream's. Updates come through Renovate (#39), never a pull.
+
+**Applying updates (`/mnt/data/appdata/renovate/upgrade.sh`, #39 step 4):**
+Renovate PRs only change pins in git. The reviewer merges routine ones
+(`renovate/sources.json` `merge`, on since 2026-12-14); HA, the radio stack and
+majors wait for Mark. Nothing on wyse changes until an upgrade is applied:
+`upgrade.sh --status` (pinned vs running), `upgrade.sh <service>` or
+`upgrade.sh all` (low risk first, HA last, stops at the first failure),
+`upgrade.sh --rollback <service>`. Each upgrade tags the running image
+`rollback/<service>:<stamp>`, copies its data dirs to
+`/mnt/data/upgrade-rollback/`, swaps the live compose image line, and checks
+health (container, healthcheck, HTTP or the HA integration loaded with no new
+unavailable entities); on failure it restores image and data at once. One
+rollback point per service, kept 14 days. Covers dashboard, Trilium, chromium,
+Caddy, mosquitto, Z-Wave JS UI, Zigbee2MQTT, Matter and HA. OTBR and
+Dockerfile-built images (claude-helper, MCP gateways, openmessage, RaceTimes,
+kindle-highlights, TripTracker) are applied with their own setup/deploy
+scripts. Rollback drill on Trilium 2026-12-14 [measured]: ~1.5 min down,
+image + data restored, healthy.
 
 Container logs rotate (5 x 20MB each; otbr 10 x 30MB): `setup-docker-log-rotation.sh` sets
 that as Docker's default in `/etc/docker/daemon.json` and recreates the
