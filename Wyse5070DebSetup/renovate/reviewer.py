@@ -588,6 +588,53 @@ def ask_model(change: dict, notes: str, coverage: str, use: str) -> dict:
     return out
 
 
+BRIEF_PROMPT = """You turn the detailed review of one image-update PR into four short lines for the owner's
+Sunday email. You get the PR title and, per image in it, the verdict, summary, findings (with the action
+each needs) and worth_having items. Use only what is in the review; never add facts.
+
+- action: what the owner should do, one imperative sentence (e.g. "Merge and apply", "Apply after the Z-Wave
+  JS UI update (#51)", "Hold: update playwright in requirements.txt in the same change"). Mention a needed
+  before/after step only if the review names one.
+- risk: low (nothing in the notes touches this setup), medium (behaviour changes to check, no action needed
+  to keep things working), high (something breaks or needs an action first).
+- why: the one or two facts behind that risk, one sentence, naming the device/integration/file.
+- value: the single most useful improvement for this setup, one sentence; "Routine fixes only" if none.
+Plain English, no quotes from the notes, each line under 30 words."""
+
+BRIEF_SCHEMA = {
+    "type": "object", "additionalProperties": False, "required": ["action", "risk", "why", "value"],
+    "properties": {"action": {"type": "string"}, "risk": {"type": "string", "enum": ["low", "medium", "high"]},
+                   "why": {"type": "string"}, "value": {"type": "string"}},
+}
+
+
+def pr_brief(title: str, results: list[dict]) -> dict:
+    """Action / risk / why / value for the Sunday email, from the stored review (no release notes)."""
+    if not any(r.get("how") == "model" for r in results):  # rule-only: no model call needed
+        fine = all(r["verdict"] == "probably_fine" for r in results)
+        return {"action": "Merge and apply" if fine else "Look at it before merging",
+                "risk": "low" if fine else "medium",
+                "why": " ".join(dict.fromkeys(r["summary"] for r in results)) or "No image versions found.",
+                "value": "Base-image security and bug-fix rebuilds" if fine else "Unknown"}
+    from openai import OpenAI
+    env = env_file(AZURE_ENV)
+    client = OpenAI(base_url=env["AZURE_OPENAI_BASE_URL"], api_key=env["AZURE_OPENAI_API_KEY"])
+    keep = ("dep", "from", "to", "type", "verdict", "summary", "findings", "worth_having")
+    text = f"# PR\n{title}\n\n# Review\n" + json.dumps([{k: r.get(k) for k in keep} for r in results], indent=1)
+    resp = client.responses.create(
+        model=env.get("AZURE_OPENAI_DEPLOYMENT", "gpt-6.1-sol"), reasoning={"effort": "low"},
+        instructions=BRIEF_PROMPT, input=text, max_output_tokens=2000,
+        text={"format": {"type": "json_schema", "name": "brief", "schema": BRIEF_SCHEMA, "strict": True}})
+    u = resp.usage
+    SPENT["calls"] += 1
+    if u:
+        SPENT["input"] += u.input_tokens
+        SPENT["cached"] += getattr(u.input_tokens_details, "cached_tokens", 0) or 0
+        SPENT["output"] += u.output_tokens
+    SPENT["chars"] += len(BRIEF_PROMPT) + len(text)
+    return json.loads(resp.output_text)
+
+
 # ---- One update -------------------------------------------------------------------------------------------
 
 def review_change(change: dict, files: dict[str, str]) -> dict:
@@ -740,7 +787,14 @@ def review_prs(only: str | None = None, write: bool = True) -> int:
                 if not fresh:
                     upsert_comment(repo, num, body)
                     set_labels(repo, num, labels, verdict)
+                brief = prev.get("brief") if fresh else None
+                if not brief:
+                    try:
+                        brief = pr_brief(pr["title"], results)
+                    except Exception as exc:  # the email falls back to the summary
+                        print(f"{key}: brief failed: {type(exc).__name__}: {exc}", file=sys.stderr)
                 rec = {"sha": sha, "fp": fp, "rv": REVIEWER_VERSION, "verdict": verdict, "results": results, "title": pr["title"],
+                       "brief": brief,
                        "url": pr["html_url"], "waits": waits, "opened": pr["created_at"],
                        "reviewed": prev.get("reviewed") if fresh else dt.datetime.now(dt.timezone.utc).isoformat()}
                 if will_merge:
@@ -764,6 +818,12 @@ def review_prs(only: str | None = None, write: bool = True) -> int:
 
 # ---- Sunday email ------------------------------------------------------------------------------------------
 
+def short_title(t: str) -> str:
+    t = re.sub(r"^(chore\(deps\): )?update ", "", t, flags=re.I)
+    t = re.sub(r" docker tag| \(patch\)|^dependency ", "", t, flags=re.I)
+    return re.sub(r"^(?:ghcr\.io/|mcr\.microsoft\.com/)?(?:[\w.-]+/)*([\w.-]+) to ", r"\1 to ", t)
+
+
 def weekly() -> str:
     st = load_state()
     now = dt.datetime.now(dt.timezone.utc)
@@ -782,20 +842,24 @@ def weekly() -> str:
     waiting = []
     for key, pr in open_now.items():
         rec = st["prs"].get(key, {})
-        waiting.append((RANK.get(rec.get("verdict"), 1), key, pr, rec))
+        risk = {"high": 3, "medium": 2, "low": 1}.get((rec.get("brief") or {}).get("risk"), 2)
+        waiting.append((risk * 10 + RANK.get(rec.get("verdict"), 1), key, pr, rec))
     waiting.sort(key=lambda x: (-x[0], x[1]))
     if waiting:
         aff = sum(1 for w in waiting if w[3].get("verdict") == "affects_you")
-        lines.append(f"- **{len(waiting)} update(s) waiting for you** ({aff} affect you): merge the PR on GitHub, or ask Claude")
+        lines.append(f"- **{len(waiting)} update(s) waiting for you** ({aff} affect you): merge the PR on GitHub, "
+                     "or ask Claude. Details and release-note quotes are in each PR's review comment.")
         for _, key, pr, rec in waiting:
-            v = WORDS.get(rec.get("verdict"), "Not reviewed yet")
-            lines.append(f"  - [{key.split('/')[1]}: {pr['title']}]({pr['html_url']}): {v}."
-                         + (f" {rec['results'][0]['summary']}" if rec.get("results") and len(rec["results"]) == 1 else ""))
-            for r in rec.get("results", []):
-                for f in r.get("findings", [])[:3]:
-                    lines.append(f"    - {r['dep'].split('/')[-1]} {f['version']}: \"{f['quote'][:300]}\" ({f['affects']})")
-                for w in r.get("worth_having", [])[:2]:
-                    lines.append(f"    - Worth having, {r['dep'].split('/')[-1]} {w['version']}: {w['why']}")
+            b = rec.get("brief")
+            name = f"{key.split('/')[1]}: {short_title(pr['title'])}"
+            if b:
+                lines.append(f"  - [{name}]({pr['html_url']}): Risk {b['risk']}. {b['action']}.".replace("..", "."))
+                lines.append(f"    - Why: {b['why']}")
+                lines.append(f"    - Value: {b['value']}")
+            else:
+                v = WORDS.get(rec.get("verdict"), "Not reviewed yet")
+                summ = rec["results"][0]["summary"] if len(rec.get("results") or []) == 1 else ""
+                lines.append(f"  - [{name}]({pr['html_url']}): {v}. {summ}".rstrip())
     else:
         lines.append("- Nothing waiting.")
     merged = [r for r in st["prs"].values() if r.get("merged") and dt.datetime.fromisoformat(r["merged"]) > week_ago]
