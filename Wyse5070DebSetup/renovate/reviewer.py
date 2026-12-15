@@ -784,7 +784,10 @@ def review_prs(only: str | None = None, write: bool = True) -> int:
                     verdict = pr_verdict(results)
                 waits = WAIT_LABEL in labels
                 will_merge = merge_on and verdict == "probably_fine" and not waits and not fp.startswith("unavailable")
+                conflict = will_merge and gh(f"repos/{repo}/pulls/{num}").get("mergeable") is False
+                will_merge = will_merge and not conflict
                 note = ("Waits for Mark (label waits-for-mark)." if waits else
+                        "Conflicts with an earlier merge: merges after Renovate rebases it (next run)." if conflict else
                         "Merging now." if will_merge else
                         "Merge is off (renovate/sources.json)." if not merge_on else "Not merged: needs a look.")
                 body = comment_body(results, verdict, sha, note)
