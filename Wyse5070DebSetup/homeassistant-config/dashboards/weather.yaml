@@ -471,13 +471,13 @@ views:
         name: UV midday side (UV1)
       - entity: sensor.weather_station_uv_sensor_2
         name: UV sunset side (UV2)
-      - entity: sensor.weather_station_sunniest_side
+      - entity: sensor.roof_weather_station_sunniest_side
         name: Sunniest side
-      - entity: sensor.weather_station_sun_on_sunrise_side
+      - entity: sensor.roof_weather_station_sun_on_sunrise_side
         name: Sun on sunrise side (mV)
-      - entity: sensor.weather_station_sun_on_midday_side
+      - entity: sensor.roof_weather_station_sun_on_midday_side
         name: Sun on midday side (mV)
-      - entity: sensor.weather_station_sun_on_sunset_side
+      - entity: sensor.roof_weather_station_sun_on_sunset_side
         name: Sun on sunset side (mV)
       - entity: sensor.weather_station_rain_this_report
         name: Rain in last report

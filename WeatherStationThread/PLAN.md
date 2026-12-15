@@ -1326,7 +1326,27 @@ delay turns out to matter.
   `uv` is now the midday sensor, not the max of three; the report adds
   `uv_sunrise_mv`, `uv_midday_mv`, `uv_sunset_mv`. HA adds "Sun on
   sunrise/midday/sunset side" (mV) and "Sunniest side" (none below 20 mV,
-  a first guess). Index calibration still unverified (clear day vs EPA).
+  a first guess); their ids are `sensor.roof_weather_station_sun_on_*` and
+  `sensor.roof_weather_station_sunniest_side` (new entities take the
+  device's current name). Index calibration still unverified (clear day vs
+  EPA).
+  **Installed 2026-12-15 08:46 local** (third download; the first two died
+  at -81..-95 dBm, then 3 fresh tries via HA helper `0.9.4-retry1`).
+  **First report (measured):** humidity **194.6 %** uncapped (raw ADC
+  47677) at 39.3 F: the sensor is far off, not a few points high (#54).
+  UV midday 0.17, sunrise/midday/sunset 90 / 141 / 39 mV, sunniest side
+  "midday" (08:46, overcast).
+- **0.9.5 (2026-12-15): parent-search backoff 10 h -> 30 min (Mark).**
+  0.9.3's parent search worked (measured, HA): 16:31 UTC the station left
+  the MiniSplit (0x2802, -93..-95 during the 0.9.4 download) for the
+  ThreadRouter (0xe402, -84), then OpenThread's default 10 h backoff
+  (`config/parent_search.h`) would have kept it there. `CMakeLists.txt`
+  adds `OPENTHREAD_CONFIG_PARENT_SEARCH_BACKOFF_INTERVAL=1800`. No flapping:
+  in better-parent mode `Mle::IsBetterParent` compares link-quality level
+  (0-3) first, so it only moves for a clearly better link (read in the
+  ESP-IDF 5.4.1 source). Cost: one Parent Request + a short listen per
+  search, at most ~48/day and only below -70 (estimate, not measured).
+  Risk: a switch mid-OTA breaks the download (it retries). Image 894,496 B.
 - **Known:** the first report after a boot uses the old direction table:
   the calibration only arrives with the first settings message (RAM-only
   settings). Store it in NVS to fix.
