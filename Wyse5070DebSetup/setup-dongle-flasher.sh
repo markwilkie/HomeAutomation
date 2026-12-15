@@ -45,7 +45,7 @@ set -euo pipefail
 APPDATA_ROOT="/mnt/data/appdata/dongle-flasher"
 STATE_FILE="${APPDATA_ROOT}/otbr-image-before-flash.txt"
 CONTAINER_NAME="sonoff-dongle-flasher"
-IMAGE="${IMAGE:-ewelink/sonoff-dongle-flasher:latest@sha256:0ccafd99b1846192a8615d8a374958513021739771b1811a2e6b52e7788480f5}"
+IMAGE="${IMAGE:-ewelink/sonoff-dongle-flasher:latest@sha256:80654cedd7c4a87c47ed409206c4421b6728c565ad7cd57b3b9e94663abdf9be}"
 WEB_PORT="8324"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

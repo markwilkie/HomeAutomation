@@ -55,7 +55,7 @@ fi
 # host binary/kernel module but with the container's elevated capabilities --
 # avoids needing an interactive sudo password for every single jool command.
 jool_host() {
-  docker run --rm --privileged --network host -v /:/hostfs alpine:3.24.1@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b chroot /hostfs "$@"
+  docker run --rm --privileged --network host -v /:/hostfs alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc chroot /hostfs "$@"
 }
 
 echo "==> Ensuring jool-dkms and jool-tools are installed"
@@ -192,6 +192,6 @@ echo "    pool6 (IPv6):  ${NAT64_PREFIX}"
 echo "    pool4 (IPv4):  ${HOST_IP} ports ${POOL4_PORT_RANGE}"
 echo ""
 echo "    Check status any time with:"
-echo "      docker run --rm --privileged --network host -v /:/hostfs alpine:3.24.1@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b chroot /hostfs jool instance display"
-echo "      docker run --rm --privileged --network host -v /:/hostfs alpine:3.24.1@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b chroot /hostfs jool -i ${JOOL_INSTANCE} session display --udp"
+echo "      docker run --rm --privileged --network host -v /:/hostfs alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc chroot /hostfs jool instance display"
+echo "      docker run --rm --privileged --network host -v /:/hostfs alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc chroot /hostfs jool -i ${JOOL_INSTANCE} session display --udp"
 echo "      sudo systemctl status nat64-jool.service"

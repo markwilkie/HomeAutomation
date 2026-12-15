@@ -64,7 +64,7 @@ fi
 # ---- Dockerfile: triliumnext-mcp + supergateway on top ---------------------
 echo "==> Writing ${BUILD_DIR}/Dockerfile"
 tee "${BUILD_DIR}/Dockerfile" > /dev/null <<'EOF'
-FROM node:22.23.2-alpine@sha256:b6f26b36c8ff49624cfdac716b8ea1138d606df02586a77d364bb5536a634f85
+FROM node:22.24.0-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498
 # supergateway pinned to 4.0.0: 3.4.3 crash-looped on an unhandled-rejection
 # bug in the stateful Streamable HTTP transport, fixed upstream in 4.0.0
 # (supercorp-ai/supergateway#171) -- see setup-mcp-gateway-monarch.sh.

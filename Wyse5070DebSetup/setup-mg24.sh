@@ -34,7 +34,7 @@ set -euo pipefail
 # ---- Config you may want to tweak -----------------------------------------
 APPDATA_ROOT="/mnt/data/appdata/otbr"
 CONTAINER_NAME="otbr"
-IMAGE="${IMAGE:-openthread/otbr:latest@sha256:937567231dcae5e9b4bcff82e3ee61ecb09295e91a73445d77e7e5e9ac92b72d}"
+IMAGE="${IMAGE:-openthread/otbr:latest@sha256:744ab79abbcc26f2fff88e25c9313eb8d280ff27f5842f027e13be33c0915faa}"
 BACKBONE_INTERFACE="enp1s0"   # <-- your LAN interface; check with `ip a` if unsure
 WEB_FORWARD_PORT="8080"        # externally reachable port for the OTBR web UI
 SERIAL_BY_ID_GLOB="/dev/serial/by-id/usb-SONOFF_SONOFF_Dongle_Plus_MG24_*"

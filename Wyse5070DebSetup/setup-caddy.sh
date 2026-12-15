@@ -144,7 +144,7 @@ fi
 # mount never creates it root-owned, which would stop the app writing sheets.
 RACETIMES_SHARE="/mnt/data/appdata/racetimes/data/share"
 if [ ! -d "${RACETIMES_SHARE}" ]; then
-  docker run --rm -v "$(dirname "${RACETIMES_SHARE}"):/d" alpine:3.20.10@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc sh -c     "mkdir -p /d/share /d/share-meta && chown 1001:1001 /d/share /d/share-meta"
+  docker run --rm -v "$(dirname "${RACETIMES_SHARE}"):/d" alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc sh -c     "mkdir -p /d/share /d/share-meta && chown 1001:1001 /d/share /d/share-meta"
 fi
 COMPOSE_FILE="${APPDATA_ROOT}/docker-compose.yml"
 echo "==> Writing ${COMPOSE_FILE}"

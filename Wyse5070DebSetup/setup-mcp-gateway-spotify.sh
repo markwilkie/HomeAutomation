@@ -225,7 +225,7 @@ fi
 # ---- Dockerfile: upstream server (Node) + supergateway on top -------------
 echo "==> Writing ${APP_DIR}/Dockerfile"
 tee "${APP_DIR}/Dockerfile" > /dev/null <<'EOF'
-FROM node:22.23.2-alpine@sha256:b6f26b36c8ff49624cfdac716b8ea1138d606df02586a77d364bb5536a634f85
+FROM node:22.24.0-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498
 WORKDIR /app
 RUN npm install -g supergateway
 COPY package.json ./
