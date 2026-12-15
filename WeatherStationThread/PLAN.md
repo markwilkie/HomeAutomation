@@ -1026,8 +1026,9 @@ delay turns out to matter.
 - **On the roof since 2026-12-07 ~00:05 UTC** (panel + battery; Mark).
   **Measured link** (parent RSSI in reports): bench -39 to -54 dBm on
   router 0xe409; roof -48 to -74 dBm (mostly ~-70) after switching to
-  router 0x2801 at 00:38. Reports all arrive. Which device 0x2801 is: not
-  checked.
+  router 0x2801 at 00:38. Reports all arrive. 0x2801 is the station's own
+  address, a child of router 0x2800 = the MiniSplit (found 2026-12-14,
+  see 0.9.3 below).
 - **OTA on the roof:** the 0.7.0 download (00:34) broke when the station
   switched parents mid-download (rloc 0xe409 → 0x2801, RSSI -69/-74), and
   0.6.6's one-try-per-version rule left it. **0.7.1** allows up to 3
@@ -1229,8 +1230,8 @@ delay turns out to matter.
   direction was one 5 ms vane snapshot per report, snapped to 8 points.
   0.9.0 reads the vane every 5 s (task in sensors.c, own no-light-sleep
   lock, ADC/vane power behind a mutex shared with the report read and the
-  live modes) and reports the vector mean of the last 2 minutes' readings
-  (24), unweighted: the ASOS method as far as the NWS docs describe it
+  live modes) and reported the vector mean of the last 2 minutes' readings
+  (24; since 0.9.2 the primary 8-point instead, see below), unweighted: the ASOS method as far as the NWS docs describe it
   ("2-minute average of 5-second average wind directions"; no mention of
   speed weighting, not confirmed either way). No speed-weighted variant
   (Mark, 2026-12-10). Fewer than 6 readings (boot,
@@ -1255,6 +1256,51 @@ delay turns out to matter.
   2026-12-10 11:49 local**, once RSSI was back to a steady -64..-67 dBm
   (measured, HA): first report 11:55 (uptime 0, firmware 0.9.1), second
   11:57 with direction 213 (220 on the boot report's snapshot).
+- **0.9.2/0.9.3: primary wind direction (Mark, 2026-12-14, issue #40).**
+  Readings are 8-point (`vane_direction` returns `best * 45`), so the
+  vector mean of a wind flipping between two points reported a third one
+  the vane hardly visited (N/E -> NE). `sensors_wind_dir_avg` now returns
+  the point read most often in the 2-minute window (same ring, window and
+  `VANE_MIN_N` fallback); tie: the point nearer the vector mean (Mark).
+  diag adds `dir_mean` (the vector mean) and `dir_share` (fraction of
+  readings in the winning point). HA unchanged. Built as 0.9.2 (893,296
+  B, measured; +464 B), never installed: OTA 08:45 local failed 3 tries
+  at parent RSSI -86 (nginx GETs 16:47:53, 16:50:43, 16:53:54 UTC, ~3 min
+  apart against ~260 s for a full transfer; nginx logs the full size
+  either way, it hands off to a proxy). Why each download stopped isn't
+  known: the station logs that only on the serial console.
+- **Why the link was bad (measured 2026-12-14, HA history + wyse docker
+  log + `ot-ctl meshdiag`):** Dec 10-12 the station was 0x2c01, a child of
+  wyse's border router itself, at -63..-67 dBm. The `otbr` container
+  crash-looped 2026-12-12 14:12-15:41 UTC (175+ restarts, exit code 1;
+  cause not investigated); at 15:42 the station re-attached as 0x1403,
+  child of the Spa Monitor, at -80..-94 from then on. OpenThread picks a
+  parent only at attach; periodic parent search is compiled out by
+  default (ESP-IDF 5.4.1), so it never moved back. Route then: border
+  router 0x2c00 -> ThreadRouter 0xe400 -> Spa Monitor 0x1400 -> station.
+  Router <-> device (each Matter node's neighbor table lists every router
+  but itself): **Spa Monitor 0x1400 (also the Thread leader), MiniSplit
+  0x2800, ThreadRouter 0xe400**, border router 0x2c00.
+- **0.9.3: periodic parent search below -70 dBm (Mark, 2026-12-14).**
+  `CMakeLists.txt` sets `OPENTHREAD_CONFIG_PARENT_SEARCH_ENABLE=1` and
+  `..._RSS_THRESHOLD=-70` on the openthread component; OpenThread's
+  defaults otherwise (check every ~9 min, after a search no other for
+  10 h). Includes the 0.9.2 change. Image 894,320 B (measured, 55 % of
+  the app partition free); ParentSearch symbols confirmed in the ELF.
+  First OTA (09:31 local) failed the same way at -85. **Installed
+  2026-12-14 17:46 local (01:46:16 UTC)**, second try, after Mark
+  power-cycled the Spa Monitor: the station re-attached to the MiniSplit
+  (0x2802, -78..-75 dBm) and HA's OTA helper was set to `0.9.3-retry1`
+  for 3 fresh tries (the try counter resets only on a new requested
+  string; set back to `0.9.3` after). Rollback image: 0.9.1 in
+  `%LOCALAPPDATA%\fw-archive\10BDA3A202F0\ota-0.9.1\` and on wyse (point
+  the manifest and the HA helper back at it). **Verified (measured, MQTT
+  `weatherstation/state`):** second report (uptime 125) `dir_samples` 24,
+  `dir_steadiness` 0.85, `dir_mean` 158, `dir_share` 0.46,
+  `wind_direction` 180 (S), `dir_now` 180, vane calibrated. Not yet seen:
+  a parent search actually switching parent (the station is at -75, below
+  the threshold, so it should search; OpenThread logs that only on the
+  serial console, so it shows as a new rloc16/RSSI in HA).
 - **Known:** the first report after a boot uses the old direction table:
   the calibration only arrives with the first settings message (RAM-only
   settings). Store it in NVS to fix.
@@ -1378,75 +1424,6 @@ delay turns out to matter.
   with a reed-switch anemometer (no rest current, LP core counts it the
   same way); or switch it off at night or in low-battery mode (loses wind
   then). Mark to decide.
-- **Primary wind direction instead of the vector mean (Mark, 2026-12-14,
-  issue #40) — PC session to build/flash.** Readings are already 8-point
-  (`vane_direction` returns `best * 45`), so the mean of a wind flipping
-  between two points reports a third one the vane hardly visited (N/E →
-  NE). Change to make in `sensors_wind_dir_avg` (sensors.c), keeping the
-  ring, window and `VANE_MIN_N` fallback as they are:
-  ```c
-  int cnt[8] = {0};
-  // in the loop, besides sx/sy/n:  cnt[((s_ring[i].deg + 22) % 360) / 45]++;
-  // after the n check, mean as now -> int mean = (d % 360 + 360) % 360;
-  int best = -1;
-  for (int b = 0; b < 8; b++) {
-      if (best < 0 || cnt[b] > cnt[best]) { best = b; continue; }
-      if (cnt[b] == cnt[best]) {          // tie: nearer the mean (Mark, 2026-12-14)
-          int db = abs(((b * 45 - mean) % 360 + 540) % 360 - 180);
-          int dk = abs(((best * 45 - mean) % 360 + 540) % 360 - 180);
-          if (db < dk) best = b;
-      }
-  }
-  *deg = best * 45;
-  ```
-  Tie-break: the point nearer the vector mean (Mark, 2026-12-14). Return the mean and the winning share too (signature change, e.g.
-  `int *mean, float *share`) so station.c's diag can add `dir_mean` and
-  `dir_share` (fraction of readings in the winning point) next to
-  `dir_steadiness` / `dir_now`. Bump version.txt (0.9.2). HA needs no
-  change (still degrees + vane offset). When it's flashed, rewrite the
-  0.9.0 note above ("reports the vector mean") to say what's reported now,
-  and close #40.
-  **Built 2026-12-14 as 0.9.2 (code in master), not installed yet.** Image
-  893,296 B (measured; 0.9.1 was 892,832, so +464 B), 55 % of the app
-  partition free. Published at 08:45 local (Mark's OK); the running 0.9.1
-  image was archived first (`%LOCALAPPDATA%\fw-archive\10BDA3A202F0\
-  ota-0.9.1\`, SHA-256 = the old manifest's). **OTA failed:** three
-  downloads (nginx log 16:47:53, 16:50:43, 16:53:54 UTC; each logged as
-  the full 893,296 B, but that is nginx handing it to the proxy, not what
-  the station got), ~3 min apart, against ~260 s for a full transfer, then
-  the 3-try limit. Station stayed on 0.9.1, no reboot (uptime kept
-  counting), reports carry on. Link (measured, HA): parent RSSI -79..-86
-  dBm every hour of the 24 h before, -86 at the time; 0.9.1 went in at
-  -64..-67. Why the download stops isn't known: the station only logs it
-  (`download stopped at N of M bytes`, ota.c) on the serial console.
-  0.9.2 stays in the manifest, so the daily backstop and any re-join
-  try again (one try each, station.c `ota_maybe_check`). Rollback if
-  0.9.2 misbehaves once in: point the manifest and the HA OTA helper back
-  at 0.9.1.
-  **Why the link is bad (measured 2026-12-14, HA history + wyse docker
-  log + `ot-ctl meshdiag`):** Dec 10-12 the station was 0x2c01, a child
-  of wyse's border router itself, at -63..-67 dBm. The `otbr` container
-  crash-looped 2026-12-12 14:12-15:41 UTC (175+ restarts, exit code 1;
-  cause not investigated); at 15:42 the station re-attached as 0x1403,
-  child of the Spa Monitor (router 0x1400, the Thread leader), and has
-  been at -80..-94 since. Route now: border router 0x2c00 -> ThreadRouter
-  0xe400 -> Spa Monitor 0x1400 -> station. Router <-> device (from each
-  Matter node's neighbor table): Spa Monitor 0x1400, MiniSplit 0x2800
-  (so the Dec 7 parent 0x2801's router was the MiniSplit), ThreadRouter
-  0xe400. OpenThread only picks a parent at attach: periodic parent
-  search is compiled out by default (ESP-IDF 5.4.1), so it never moved
-  back.
-  **0.9.3 (Mark, 2026-12-14): periodic parent search on, threshold -70
-  dBm** (`CMakeLists.txt`, OpenThread defaults otherwise: check every ~9
-  min, 10 h backoff after a search). Includes the 0.9.2 change. Image
-  894,320 B (measured), 55 % free; ParentSearch symbols confirmed in the
-  ELF. Not yet confirmed on the device that a search switches parent.
-  **OTA failed the same way** 09:31 local: three GETs (17:33:56,
-  17:36:59, 17:39:27 UTC), RSSI -85, still 0.9.1. 0.9.3 is now what the
-  manifest offers, for the daily backstop. Getting it in needs a better
-  link first: a reboot of the station or the Spa Monitor would make the
-  station re-attach (neither can be restarted remotely; SpaV2 has no OTA
-  and no restart command).
 
 
 New questions go here — ask Mark, don't guess.
