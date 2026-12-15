@@ -33,7 +33,7 @@ on low battery; keep the old gust method. No open items remain.
 | Wind gust | Derived from shortest wind-pulse interval | — | Old logic: `ULP::getULPShortestWindPulseTime()` + `GUSTFACTOR`. Keep, see Milestone 3 |
 | Rain gauge (tipping bucket) | Pulse, LP core | GPIO26 | Active high with 10K pulldown. `RAINFACTOR 0.0102` per tip. **Raise the pulldown** (≥1M, or the pin's internal pull-down): a bucket resting with the switch closed draws 330 µA through 10K, more than the whole sleep budget |
 | Wind direction (vane) | ADC | GPIO36 | 8-point threshold table in `WindRainHandler.ino` `calcWindDirection()` — port the thresholds verbatim, then recalibrate on the C6's ADC |
-| LDR (lux) + 3x GY-8511 UV | ADC via 74HC4051 MUX | MUX out GPIO34, EN 27 (active low), SEL 2/5 | Lux formula and UV-index conversion in `ADCHandler` |
+| LDR (lux) + 3x UV (readme says GY-8511; they read 1-5 mV dark, which fits GUVA-S12SD, not ML8511) | ADC via 74HC4051 MUX | MUX out GPIO34, EN 27 (active low), SEL 2/5 | Lux formula and UV-index conversion in `ADCHandler`. **The three UV sensors face sunrise, midday and sunset: they tell where the sun is in the sky, to control blinds (Mark, 2026-12-15).** See "UV sensors: sun position" in M8 |
 | Moisture (wet/dry) | Digital | GPIO13 | 1M pulldown |
 | Battery voltage | ADC | GPIO35 (old VCC divider) | On FireBeetle: GPIO0 via onboard 1M/1M divider |
 
@@ -1302,6 +1302,31 @@ delay turns out to matter.
   a parent search actually switching parent (the station is at -75, below
   the threshold, so it should search; OpenThread logs that only on the
   serial console, so it shows as a new rloc16/RSSI in HA).
+- **UV sensors: sun position for the blinds (Mark, 2026-12-15, issue
+  #55).** The three UV sensors aren't three copies of one reading: one
+  faces sunrise, one midday, one sunset, so comparing them says where the
+  sun is (and whether it's out) for blind control. Which is which,
+  **inferred from hourly peaks 2026-12-10..14, not checked on the box:**
+  UV1 (mux ch0) = midday (largest all day), UV3 (ch1) = sunrise (strongest
+  relative to UV1 at 09-11 h: 0.5-0.86 of UV1 vs 0.4-0.55 at 14 h), UV2
+  (ch2) = sunset (~0.05-0.2 of UV1 at 09 h, ~0.5 at 14 h). Constants
+  `UV_MIDDAY/UV_SUNSET/UV_SUNRISE` in `sensors.h`; fix them there if the
+  box says otherwise. All three drop to ~0 by ~15 h in December while the
+  LDR still sees light (low sun, and the 0.1 V offset in the index
+  formula), so use the raw mV for the blinds.
+- **0.9.4 (2026-12-15): humidity uncapped, UV fixed (issues #54, #55).**
+  Humidity: `bme280.c` no longer clamps to 0-100 % (the datasheet's cap
+  hid how far over 100 this BME280 reads); the report adds
+  `humidity_raw` (16-bit ADC count). Dew point and heat index still use RH
+  capped at 100. Humidity has read 100 % since the roof (and mostly 100 %
+  on the old station in Oct-Nov; issue #54): the driver matches the
+  datasheet, so it's the sensor (guess: drift or wet board).
+  UV: the old `x 1.61` is gone (no source anywhere; readings were ~2x the
+  EPA forecast, e.g. 2.07 on mostly cloudy 12-12 vs EPA peak 1 on 12-15);
+  `uv` is now the midday sensor, not the max of three; the report adds
+  `uv_sunrise_mv`, `uv_midday_mv`, `uv_sunset_mv`. HA adds "Sun on
+  sunrise/midday/sunset side" (mV) and "Sunniest side" (none below 20 mV,
+  a first guess). Index calibration still unverified (clear day vs EPA).
 - **Known:** the first report after a boot uses the old direction table:
   the calibration only arrives with the first settings message (RAM-only
   settings). Store it in NVS to fix.
@@ -1375,7 +1400,9 @@ delay turns out to matter.
    2026-11-25:** battery thermistor cut; the cutoff uses the BME280 air
    temperature with extra margin (off < 4 °C, on > 7 °C).
 5. **Sensors:** keep all three GY-8511 UV sensors (report each, plus the
-   max as `uv`) and the moisture sensor.
+   max as `uv`) and the moisture sensor. **Changed in 0.9.4 (2026-12-15):**
+   `uv` is the midday-facing sensor, not the max; the three face sunrise /
+   midday / sunset for the blinds (see M8 "UV sensors: sun position").
 6. **OTA images:** served by an existing web server on wyse (was open item B).
 7. **Thread network:** OTBR's `WilkieMatterNet`, the one HA uses (was open
    item D). The SmartThings hub's `ST-3011356111` is not an option.

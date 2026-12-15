@@ -115,10 +115,12 @@ static int adc_mv(int i)
     return sum / 16;
 }
 
-// Old ADCHandler::getUVIndex: GUVA-S12SD, 0.1-2.8 V -> 0-11, times 1.61.
+// Old ADCHandler::getUVIndex: 0.1-2.8 V -> 0-11. The old code then
+// multiplied by 1.61 (no source anywhere); dropped in 0.9.4, it read ~2x
+// the EPA forecast (issue #55). Still unverified against a clear day.
 static float uv_index(int mv)
 {
-    float idx = ((mv / 1000.0f) - 0.1f) * 11.0f / 2.7f * 1.61f;
+    float idx = ((mv / 1000.0f) - 0.1f) * 11.0f / 2.7f;
     return idx < 0 ? 0 : idx;
 }
 
@@ -229,11 +231,10 @@ static void mux_read(sensor_data_t *d, int settle_ms)
     vTaskDelay(pdMS_TO_TICKS(10));
     d->mux_pd_mv = adc_mv(A_MUX);
     gpio_pulldown_dis(PIN_MUX_COMMON);
-    d->uv_index_max = 0;
-    for (int i = 0; i < 3; i++) {
-        d->uv_index[i] = uv_index(d->uv_mv[i]);
-        if (d->uv_index[i] > d->uv_index_max) d->uv_index_max = d->uv_index[i];
-    }
+    for (int i = 0; i < 3; i++) d->uv_index[i] = uv_index(d->uv_mv[i]);
+    // Headline UV = the midday-facing sensor (0.9.4). The max of three let a
+    // sensor tilted toward a low sun stand in for the index.
+    d->uv_index_main = d->uv_index[UV_MIDDAY];
     d->lux = ldr_lux(d->ldr_mv);
 }
 
@@ -241,15 +242,18 @@ void sensors_read(sensor_data_t *d)
 {
     memset(d, 0, sizeof *d);
 
-    int32_t t; uint32_t p, h;
+    int32_t t, h; uint32_t p;
     if (!bme280_present()) bme280_init(s_bus);
     d->bme_ok = bme280_read(&t, &p, &h);
     if (d->bme_ok) {
         d->temp_c = t / 100.0f;
         d->pressure_hpa = p / 100.0f;
-        d->humidity_pct = h / 1000.0f;
-        d->dew_point_c = dew_point(d->temp_c, d->humidity_pct);
-        d->heat_index_c = heat_index(d->temp_c, d->humidity_pct);
+        d->humidity_pct = h / 1000.0f;            // uncapped, may exceed 100 (#54)
+        d->humidity_raw = bme280_raw_humidity();
+        // Dew point and heat index need a physical RH: cap at 100 for them.
+        float rh = d->humidity_pct > 100.0f ? 100.0f : d->humidity_pct;
+        d->dew_point_c = dew_point(d->temp_c, rh);
+        d->heat_index_c = heat_index(d->temp_c, rh);
     }
 
     xSemaphoreTake(s_lock, portMAX_DELAY);

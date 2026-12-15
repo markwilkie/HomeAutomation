@@ -219,7 +219,7 @@ static const char *live_sample(char *buf, int len)
         sensors_read_mux(&d);
         stay_awake(false);
         snprintf(buf, len, "{\"ldr_mv\":%d,\"uv_mv\":[%d,%d,%d],\"mux_pu_mv\":%d,\"mux_pd_mv\":%d,\"lux\":%.0f,\"uv\":%.2f}",
-                 d.ldr_mv, d.uv_mv[0], d.uv_mv[1], d.uv_mv[2], d.mux_pu_mv, d.mux_pd_mv, d.lux, d.uv_index_max);
+                 d.ldr_mv, d.uv_mv[0], d.uv_mv[1], d.uv_mv[2], d.mux_pu_mv, d.mux_pd_mv, d.lux, d.uv_index_main);
         return MUX_LIVE_TOPIC;
     }
     int mv, deg; const char *label;
@@ -320,6 +320,9 @@ void station_run(void)
             cJSON_AddNumberToObject(j, "pressure", r2(s.pressure_hpa));
             cJSON_AddNumberToObject(j, "dew_point", r2(s.dew_point_c));
             cJSON_AddNumberToObject(j, "heat_index", r2(s.heat_index_c));
+            // Uncapped humidity above may exceed 100 % (0.9.4, issue #54);
+            // the ADC count lets a later fix re-derive it.
+            cJSON_AddNumberToObject(j, "humidity_raw", s.humidity_raw);
         }
         // Anemometer off for any of this span (HA setting): no wind speed,
         // rather than a false 0.
@@ -380,10 +383,15 @@ void station_run(void)
         }
         cJSON_AddStringToObject(j, "moisture", s.wet ? "wet" : "dry");
         cJSON_AddNumberToObject(j, "ldr", round(s.lux));
-        cJSON_AddNumberToObject(j, "uv", r2(s.uv_index_max));
+        cJSON_AddNumberToObject(j, "uv", r2(s.uv_index_main));   // midday sensor (0.9.4)
         cJSON_AddNumberToObject(j, "uv1", r2(s.uv_index[0]));
         cJSON_AddNumberToObject(j, "uv2", r2(s.uv_index[1]));
         cJSON_AddNumberToObject(j, "uv3", r2(s.uv_index[2]));
+        // Raw mV per facing (0.9.4, issue #55): where the sun is, for blinds.
+        // Relative between sides; no UV-index formula or offset applied.
+        cJSON_AddNumberToObject(j, "uv_sunrise_mv", s.uv_mv[UV_SUNRISE]);
+        cJSON_AddNumberToObject(j, "uv_midday_mv", s.uv_mv[UV_MIDDAY]);
+        cJSON_AddNumberToObject(j, "uv_sunset_mv", s.uv_mv[UV_SUNSET]);
         cJSON_AddNumberToObject(j, "battery", r2(s.battery_v));
         cJSON_AddBoolToObject(j, "charging_enabled", charge_enabled());
         cJSON_AddBoolToObject(j, "low_battery_mode", low_batt);

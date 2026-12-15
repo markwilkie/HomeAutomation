@@ -27,10 +27,16 @@ mqtt:
       name: Weather Station
       manufacturer: HomeAutomation
       model: FireBeetle 2 ESP32-C6 (Thread, WeatherStationThread)
+  # Uncapped from firmware 0.9.4 (issue #54): this BME280 reads high, and
+  # the datasheet's 100 % cap hid by how much. Over 100 = sensor fault, not
+  # weather. raw_adc = the BME280's 16-bit humidity count.
   - name: Humidity
     unique_id: weather_station_humidity
     state_topic: weatherstation/state
     value_template: "{{ value_json.humidity if value_json.humidity is defined else none }}"
+    json_attributes_topic: weatherstation/state
+    json_attributes_template: >-
+      {{ {'raw_adc': value_json.humidity_raw} | to_json if value_json.humidity_raw is defined else '{}' }}
     device_class: humidity
     state_class: measurement
     unit_of_measurement: "%"
@@ -149,6 +155,12 @@ mqtt:
     state_class: measurement
     unit_of_measurement: lx
     device: *dev
+  # UV (firmware 0.9.4, issue #55): the three sensors face sunrise, midday
+  # and sunset, to tell where the sun is for the blinds (Mark, 2026-12-15).
+  # UV1 = midday, UV2 = sunset, UV3 = sunrise (inferred from hourly peaks,
+  # not checked on the box). "UV index" is the midday sensor (was the max of
+  # three); the old x1.61 factor is gone. The "Sun on ... side" sensors are
+  # the raw mV: compare sides with those, not the index.
   - name: UV index
     unique_id: weather_station_uv_index
     state_topic: weatherstation/state
@@ -158,7 +170,7 @@ mqtt:
     icon: mdi:sun-wireless
     suggested_display_precision: 1
     device: *dev
-  - name: UV sensor 1
+  - name: UV sensor 1 (midday)
     unique_id: weather_station_uv1
     state_topic: weatherstation/state
     value_template: "{{ value_json.uv1 }}"
@@ -166,7 +178,7 @@ mqtt:
     unit_of_measurement: UV index
     entity_category: diagnostic
     device: *dev
-  - name: UV sensor 2
+  - name: UV sensor 2 (sunset)
     unique_id: weather_station_uv2
     state_topic: weatherstation/state
     value_template: "{{ value_json.uv2 }}"
@@ -174,13 +186,54 @@ mqtt:
     unit_of_measurement: UV index
     entity_category: diagnostic
     device: *dev
-  - name: UV sensor 3
+  - name: UV sensor 3 (sunrise)
     unique_id: weather_station_uv3
     state_topic: weatherstation/state
     value_template: "{{ value_json.uv3 }}"
     state_class: measurement
     unit_of_measurement: UV index
     entity_category: diagnostic
+    device: *dev
+  - name: Sun on sunrise side
+    unique_id: weather_station_uv_sunrise_mv
+    state_topic: weatherstation/state
+    value_template: "{{ value_json.uv_sunrise_mv if value_json.uv_sunrise_mv is defined else none }}"
+    device_class: voltage
+    state_class: measurement
+    unit_of_measurement: mV
+    icon: mdi:weather-sunset-up
+    device: *dev
+  - name: Sun on midday side
+    unique_id: weather_station_uv_midday_mv
+    state_topic: weatherstation/state
+    value_template: "{{ value_json.uv_midday_mv if value_json.uv_midday_mv is defined else none }}"
+    device_class: voltage
+    state_class: measurement
+    unit_of_measurement: mV
+    icon: mdi:white-balance-sunny
+    device: *dev
+  - name: Sun on sunset side
+    unique_id: weather_station_uv_sunset_mv
+    state_topic: weatherstation/state
+    value_template: "{{ value_json.uv_sunset_mv if value_json.uv_sunset_mv is defined else none }}"
+    device_class: voltage
+    state_class: measurement
+    unit_of_measurement: mV
+    icon: mdi:weather-sunset-down
+    device: *dev
+  # Which facing gets the most sun (0.9.4). "none" under 20 mV on all three
+  # (dark: 1-5 mV on the bench, ~0 at night on the roof; daylight on the
+  # sunny side 100-400 mV in December). The threshold is a first guess.
+  - name: Sunniest side
+    unique_id: weather_station_sunniest_side
+    state_topic: weatherstation/state
+    value_template: >-
+      {% if value_json.uv_sunrise_mv is defined %}
+        {% set v = {'sunrise': value_json.uv_sunrise_mv, 'midday': value_json.uv_midday_mv, 'sunset': value_json.uv_sunset_mv} %}
+        {% set m = v.values() | max %}
+        {{ 'none' if m < 20 else (v.items() | selectattr(1, 'eq', m) | map(attribute=0) | first) }}
+      {% else %}{{ none }}{% endif %}
+    icon: mdi:sun-compass
     device: *dev
   - name: Battery voltage
     unique_id: weather_station_battery_voltage

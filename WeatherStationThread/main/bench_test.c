@@ -274,10 +274,10 @@ static void help(void)
 static void status_line(void)
 {
     char bme[48] = "BME280 --";
-    int32_t t; uint32_t p, h;
+    int32_t t, h; uint32_t p;
     if (bme280_read(&t, &p, &h)) {
-        snprintf(bme, sizeof bme, "%" PRId32 ".%02d C %" PRIu32 ".%02" PRIu32 " hPa %" PRIu32 ".%" PRIu32 " %%RH",
-                 t / 100, (int)((t < 0 ? -t : t) % 100), p / 100, p % 100, h / 1000, (h % 1000) / 100);
+        snprintf(bme, sizeof bme, "%" PRId32 ".%02d C %" PRIu32 ".%02" PRIu32 " hPa %" PRId32 ".%d %%RH",
+                 t / 100, (int)((t < 0 ? -t : t) % 100), p / 100, p % 100, h / 1000, (int)((h < 0 ? -h : h) % 1000) / 100);
     }
     out("vpwr=%d mux=%s ch%d chg=%s | wind %" PRIu32 " (raw %" PRIu32 ") in=%d | rain %" PRIu32
            " (raw %" PRIu32 ") in=%d | moist=%d | vane %4d mV | mux %4d mV | bat %4d mV | %s\n",

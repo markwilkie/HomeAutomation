@@ -8,6 +8,7 @@ static const char *TAG = "bme280";
 static i2c_master_bus_handle_t s_bus;
 static i2c_master_dev_handle_t s_dev;
 static bool s_ok;
+static int32_t s_raw_h;
 static struct {
     uint16_t T1; int16_t T2, T3;
     uint16_t P1; int16_t P2, P3, P4, P5, P6, P7, P8, P9;
@@ -26,6 +27,8 @@ static esp_err_t wr(uint8_t reg, uint8_t val)
 }
 
 bool bme280_present(void) { return s_ok; }
+
+int32_t bme280_raw_humidity(void) { return s_raw_h; }
 
 bool bme280_init(i2c_master_bus_handle_t bus)
 {
@@ -55,7 +58,7 @@ bool bme280_init(i2c_master_bus_handle_t bus)
     return true;
 }
 
-bool bme280_read(int32_t *t, uint32_t *p, uint32_t *h)
+bool bme280_read(int32_t *t, uint32_t *p, int32_t *h)
 {
     if (!s_ok) return false;
     if (wr(0xF2, 0x01) != ESP_OK || wr(0xF4, 0x25) != ESP_OK) { s_ok = false; return false; }
@@ -69,6 +72,7 @@ bool bme280_read(int32_t *t, uint32_t *p, uint32_t *h)
     int32_t adc_P = (d[0] << 12) | (d[1] << 4) | (d[2] >> 4);
     int32_t adc_T = (d[3] << 12) | (d[4] << 4) | (d[5] >> 4);
     int32_t adc_H = (d[6] << 8) | d[7];
+    s_raw_h = adc_H;
 
     int32_t v1 = ((((adc_T >> 3) - ((int32_t)cal.T1 << 1))) * cal.T2) >> 11;
     int32_t v2 = (((((adc_T >> 4) - (int32_t)cal.T1) * ((adc_T >> 4) - (int32_t)cal.T1)) >> 12) * cal.T3) >> 14;
@@ -97,7 +101,8 @@ bool bme280_read(int32_t *t, uint32_t *p, uint32_t *h)
          (((((((x * (int32_t)cal.H6) >> 10) * (((x * (int32_t)cal.H3) >> 11) + 32768)) >> 10) + 2097152) *
            (int32_t)cal.H2 + 8192) >> 14));
     x = x - (((((x >> 15) * (x >> 15)) >> 7) * (int32_t)cal.H1) >> 4);
-    x = x < 0 ? 0 : (x > 419430400 ? 419430400 : x);
-    *h = (uint32_t)(((uint64_t)(x >> 12) * 1000) / 1024);
+    // Not capped (0.9.4, issue #54): the datasheet clamps to 0..100 %RH,
+    // which hid how far over 100 this sensor reads. x is Q22.10 %RH << 12.
+    *h = (int32_t)(((int64_t)(x >> 12) * 1000) / 1024);
     return true;
 }

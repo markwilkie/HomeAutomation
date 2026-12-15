@@ -8,17 +8,26 @@
 typedef struct {
     bool bme_ok;
     float temp_c, humidity_pct, pressure_hpa, dew_point_c, heat_index_c;
+    int32_t humidity_raw;        // BME280 humidity ADC count (0.9.4, issue #54)
 
     int vane_mv;                 // raw, for calibration on the roof
     int wind_dir_deg;            // from HA's calibration, else old table + CONFIG_WS_WIND_DIR_OFFSET
     const char *wind_dir_label;  // N, NE, ...
 
+    // uv_mv / uv_index index = UV1, UV2, UV3 = mux ch 0, 2, 1. The three
+    // sensors face different ways, to tell where the sun is (blinds; Mark,
+    // 2026-12-15). Which is which was inferred from the hourly peaks of
+    // 2026-12-10..14 (issue #55), not checked on the box.
+#define UV_MIDDAY   0            // UV1: largest all day
+#define UV_SUNSET   1            // UV2: ~0 in the morning, closest to UV1 at 14 h
+#define UV_SUNRISE  2            // UV3: strongest relative to UV1 at 09-11 h
     int ldr_mv, uv_mv[3];
     // Diagnostics (0.7.7): the LDR channel read again with the ESP's internal
     // pull-up, then pull-down, on the mux line. Disconnected line: ~3300 / ~0.
     // Mux driving it: both near ldr_mv. Mux unpowered (input clamped): both low.
     int mux_pu_mv, mux_pd_mv;
-    float lux, uv_index[3], uv_index_max;
+    float lux, uv_index[3];
+    float uv_index_main;         // the midday sensor (was the max of three until 0.9.3)
 
     bool wet;
     float battery_v;
