@@ -311,7 +311,10 @@ def restore(s: dict, p: dict) -> tuple[bool, str]:
     compose(s, "stop", s["svc"])
     for rel in s["data"]:
         root_replace(Path(p["dir"]) / rel.replace("/", "__"), APPDATA / rel)
-    set_image(s, p["tag"])
+    # The saved compose file names the old image exactly as before; that image is still
+    # local (the rollback tag holds it), so nothing is pulled and nothing points at the
+    # rollback tag, which is deleted after KEEP_DAYS.
+    shutil.copy2(Path(p["dir"]) / "docker-compose.yml", compose_file(s))
     compose(s, "up", "-d", s["svc"])
     return wait_healthy(s, None)
 
