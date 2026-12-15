@@ -394,6 +394,13 @@ if [ -f "${RENOVATE_DIR}/reviewer-state.json" ]; then
     || IMAGE_SECTION="## Image updates
 - **The update reviewer failed to produce its report** (run: ${RENOVATE_DIR}/venv/bin/python ${RENOVATE_DIR}/reviewer.py --weekly)"
 fi
+# Merged pins not yet running, and open rollback points (upgrade.sh, #39 step 4).
+if [ -x "${RENOVATE_DIR}/upgrade.sh" ]; then
+  UPG_LINES="$(timeout 300 "${RENOVATE_DIR}/upgrade.sh" --weekly 2>/dev/null)" \
+    || UPG_LINES="- **upgrade.sh --weekly failed** (run: ${RENOVATE_DIR}/upgrade.sh --status)"
+  IMAGE_SECTION="${IMAGE_SECTION:-## Image updates}
+${UPG_LINES}"
+fi
 
 BODY="$(cat <<EOF
 ${HOME_SECTIONS}

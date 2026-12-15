@@ -9,6 +9,7 @@ Renovate + reviewer.py only change pins in git. This applies them:
                               stops at the first failure
   upgrade.sh --rollback <s>   go back to the last rollback point (image + data)
   upgrade.sh --drill <s>      test run: same pin, fail on purpose, roll back
+  upgrade.sh --weekly         lines for the Sunday email (merged but not running, rollback points)
 
 Per service: git pull the deploy clone, read the pin from the service's setup
 script, pull the image (nothing is touched if that fails), record the health
@@ -77,12 +78,53 @@ SERVICES = {
     "homeassistant": dict(tier=4, dir="homeassistant", svc="homeassistant", script="setup-homeassistant.sh",
                           data=["homeassistant/config"], check=("ha", None)),
 }
-MANUAL = {
-    "otbr": "re-run Wyse5070DebSetup/setup-mg24-production.sh (docker run, host networking) in a Claude session",
-    "claude-helper, MCP gateways, openmessage, texts-mcp": "re-run that service's setup script (rebuilds the image)",
-    "RaceTimes, kindle-highlights, personal-shopper, restaurant-finder, TripTracker": "the repo's own deploy script",
-    "renovate": "re-run Wyse5070DebSetup/setup-renovate.sh",
+# Services upgrade.sh doesn't apply, checked for "merged but not running" in --status/--weekly.
+# pulled: compare the running image's digest with the pin, like SERVICES.
+# built: a commit after the pin baseline (#39 step 1) that changed a pin line in these files,
+#   newer than the running image's build time, means a rebuild is due. "skip" = pins in the
+#   same file that belong to another service (chromium) or only to one-off helpers (alpine).
+GITHUB = Path.home() / "github"
+BASELINE = {"HomeAutomation": "a9db79a2", "kindle-highlights": "aa436ef", "personal-shopper": "7deeb6d",
+            "restaurant-finder": "1a2af97", "RaceTimes": "3a6416e", "TripTracker": "c733cd3"}
+W = "Wyse5070DebSetup/"
+OTHERS = {
+    "otbr":             dict(kind="pulled", repo="HomeAutomation", files=[W + "setup-mg24-production.sh"],
+                             image="openthread/border-router", how="setup-mg24-production.sh (in a Claude session)"),
+    "triptracker-db-1": dict(kind="pulled", repo="TripTracker", files=["docker-compose.yml"],
+                             image="postgis/postgis", how="TripTracker: git pull, docker compose up -d db"),
+    "claude-helper":    dict(kind="built", repo="HomeAutomation", how="setup-claude-helper.sh",
+                             files=[W + "claude-helper/Dockerfile", W + "setup-claude-helper.sh"]),
+    "openmessage":      dict(kind="built", repo="HomeAutomation", files=[W + "setup-openmessage.sh"],
+                             skip=["linuxserver/chromium", "alpine"], how="setup-openmessage.sh"),
+    "texts-mcp":        dict(kind="built", repo="HomeAutomation", files=[W + "openmessage/mcp-readonly/Dockerfile"],
+                             how="setup-openmessage.sh"),
+    "mcp-gateway-monarch":  dict(kind="built", repo="HomeAutomation", files=[W + "setup-mcp-gateway-monarch.sh"],
+                                 how="setup-mcp-gateway-monarch.sh"),
+    "mcp-gateway-todo":     dict(kind="built", repo="HomeAutomation", files=[W + "setup-mcp-gateway-todo.sh"],
+                                 how="setup-mcp-gateway-todo.sh"),
+    "mcp-gateway-trilium":  dict(kind="built", repo="HomeAutomation", files=[W + "setup-mcp-gateway-trilium.sh"],
+                                 how="setup-mcp-gateway-trilium.sh"),
+    "mcp-gateway-whatsapp": dict(kind="built", repo="HomeAutomation", files=[W + "setup-mcp-gateway-whatsapp.sh"],
+                                 how="setup-mcp-gateway-whatsapp.sh"),
+    "mcp-kindle":       dict(kind="built", repo="kindle-highlights", files=["deploy/Dockerfile"],
+                             how="kindle-highlights deploy script"),
+    "mcp-gateway-shopper":     dict(kind="built", repo="personal-shopper", files=["deploy/Dockerfile"],
+                                    how="personal-shopper deploy script"),
+    "mcp-gateway-restaurants": dict(kind="built", repo="restaurant-finder", files=["deploy/Dockerfile"],
+                                    how="restaurant-finder deploy script"),
+    "racetimes":        dict(kind="built", repo="RaceTimes", files=["Dockerfile"], how="RaceTimes deploy/setup-racetimes.sh"),
+    "triptracker-app-1": dict(kind="built", repo="TripTracker", files=["Dockerfile"], how="TripTracker deploy"),
 }
+GIT_REF = "HEAD"  # --weekly reads what has merged (@{u} after a fetch) without touching the checkouts
+
+
+def read_file(repo: Path, rel: str) -> str:
+    if GIT_REF == "HEAD":
+        return (repo / rel).read_text()
+    return sh("git", "show", f"{GIT_REF}:{rel}", cwd=repo)
+
+
+PIN_LINE = re.compile(r"@sha256:[a-f0-9]{64}|_VERSION=|PINNED_REF=")
 HA_DOMAINS_ALWAYS = ["mqtt", "zwave_js", "matter", "otbr"]  # must be loaded after an HA upgrade
 HEALTH_WAIT = {1: 120, 2: 180, 3: 420, 4: 600}               # seconds to wait for healthy, by tier
 UNAVAILABLE_SLACK = 2                                        # extra unavailable entities tolerated
@@ -119,7 +161,7 @@ def compose_image(s: dict) -> str:
 
 def pin_for(s: dict) -> str:
     want = repo_of(compose_image(s))
-    pins = {m.group(0) for m in REF.finditer((SETUP / s["script"]).read_text()) if repo_of(m.group(0)) == want}
+    pins = {m.group(0) for m in REF.finditer(read_file(HA_REPO, W + s["script"])) if repo_of(m.group(0)) == want}
     if len(pins) != 1:
         raise RuntimeError(f"expected one {want} pin in {s['script']}, found {len(pins)}")
     return pins.pop()
@@ -396,6 +438,85 @@ def manual_rollback(name: str, st: dict) -> dict:
             "result": "rolled_back" if ok else "rollback_failed", "detail": why}
 
 
+def image_created(iid: str) -> dt.datetime:
+    raw = sh("docker", "image", "inspect", "-f", "{{.Created}}", iid)  # e.g. 2026-12-13T08:06:02.33-08:00
+    return dt.datetime.fromisoformat(re.sub(r"\.\d+", "", raw).replace("Z", "+00:00"))
+
+
+def other_pending(name: str, o: dict) -> str | None:
+    """Why a service upgrade.sh doesn't apply is behind its pin, or None if it isn't."""
+    repo = GITHUB / o["repo"]
+    iid = sh("docker", "inspect", "-f", "{{.Image}}", name, check=False)
+    if not iid:
+        return None  # not running here: nothing to apply
+    if o["kind"] == "pulled":
+        text = "".join(read_file(repo, f) for f in o["files"])
+        pins = {m.group(0) for m in REF.finditer(text) if repo_of(m.group(0)) == o["image"]}
+        digests = json.loads(sh("docker", "image", "inspect", "-f", "{{json .RepoDigests}}", iid))
+        if pins and not any(d.endswith(p.split("@", 1)[1]) for p in pins for d in digests):
+            return f"pinned {', '.join(sorted(version_of(p) for p in pins))}, running image differs"
+        return None
+    built = image_created(iid)
+    log_out = sh("git", "log", "--format=%H%x09%cI%x09%s", f"{BASELINE[o['repo']]}..{GIT_REF}", "--", *o["files"], cwd=repo)
+    due = []
+    for line in log_out.splitlines():
+        h, when, subj = line.split("\t", 2)
+        if dt.datetime.fromisoformat(when) <= built:
+            continue
+        diff = sh("git", "show", "-U0", "--format=", h, "--", *o["files"], cwd=repo)
+        added = [l for l in diff.splitlines() if l.startswith("+") and not l.startswith("+++") and PIN_LINE.search(l)]
+        added = [l for l in added if not any(k in l for k in o.get("skip", []))]
+        if added:
+            due.append(f"{subj} ({when[:10]})")
+    return f"rebuild due: {'; '.join(due)}" if due else None
+
+
+def other_rows() -> list[tuple[str, str, str]]:
+    rows = []
+    for name, o in OTHERS.items():
+        try:
+            why = other_pending(name, o)
+        except Exception as exc:
+            why = f"couldn't check: {type(exc).__name__}: {str(exc)[:120]}"
+        if why:
+            rows.append((name, why, o["how"]))
+    return rows
+
+
+def weekly() -> str:
+    """Lines for the Sunday email: merged but not running, and open rollback points."""
+    global GIT_REF
+    for repo in BASELINE:
+        subprocess.run(["git", "fetch", "-q"], cwd=GITHUB / repo, capture_output=True)
+    GIT_REF = "@{u}"
+    st, out, pending = load_state(), [], []
+    for name, s in sorted(SERVICES.items(), key=lambda kv: (kv[1]["tier"], kv[0])):
+        try:
+            pin = pin_for(s)
+            if not is_current(s, pin):
+                pending.append(f"  - {name}: running {running_version(s)}, pinned {version_of(pin)} (upgrade.sh {name})")
+        except Exception as exc:
+            pending.append(f"  - {name}: couldn't check ({type(exc).__name__}: {str(exc)[:120]})")
+    for name, why, how in other_rows():
+        pending.append(f"  - {name}: {why} (apply with {how})")
+    if pending:
+        out.append(f"- Merged but not running on wyse yet ({len(pending)}): apply with the command shown, or ask Claude")
+        out += pending
+    else:
+        out.append("- Everything merged is running on wyse.")
+    pts = sorted(st["points"].items())
+    if pts:
+        out.append("- Rollback available (`upgrade.sh --rollback <service>`): " + ", ".join(
+            f"{n} to {p['from']} until {(dt.datetime.fromisoformat(p['made']) + dt.timedelta(days=KEEP_DAYS)):%b %d}"
+            for n, p in pts))
+    bad = [h for h in st.get("history", []) if h["result"] in ("rolled_back", "rollback_failed", "failed")
+           and dt.datetime.fromisoformat(h["when"]) > dt.datetime.now() - dt.timedelta(days=7)
+           and "drill" not in h.get("detail", "")]
+    for h in bad:
+        out.append(f"- **upgrade.sh {h['service']} {h['result'].replace('_', ' ')} on {h['when'][:10]}**: {h.get('detail', '')[:200]}")
+    return "\n".join(out)
+
+
 def status() -> int:
     st = load_state()
     print(f"{'service':14} {'running':22} {'pinned':22} state")
@@ -410,9 +531,10 @@ def status() -> int:
         if p:
             state += f" (rollback to {p['from']} until {(dt.datetime.fromisoformat(p['made']) + dt.timedelta(days=KEEP_DAYS)):%b %d})"
         print(f"{name:14} {row[0]:22} {row[1]:22} {state}")
-    print("\nNot handled by upgrade.sh:")
-    for what, how in MANUAL.items():
-        print(f"  {what}: {how}")
+    rows = other_rows()
+    print("\nNot applied by upgrade.sh, behind their pin:" if rows else "\nNot applied by upgrade.sh: all match their pins.")
+    for name, why, how in rows:
+        print(f"  {name}: {why} -> {how}")
     return 0
 
 
@@ -422,6 +544,9 @@ def main(argv: list[str]) -> int:
         return 0
     if argv[0] == "--status":
         return status()
+    if argv[0] == "--weekly":
+        print(weekly())
+        return 0
     sh("git", "pull", "--ff-only", "-q", cwd=HA_REPO)
     st = load_state()
     prune(st)

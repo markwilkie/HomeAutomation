@@ -6,7 +6,7 @@ set -euo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "${DIR}/logs"
 LOG="${DIR}/logs/upgrade-$(date +%Y%m%d-%H%M%S).log"
-if [ "${1:-}" = "--status" ] || [ "${1:-}" = "--help" ] || [ -z "${1:-}" ]; then
+if [ "${1:-}" = "--status" ] || [ "${1:-}" = "--weekly" ] || [ "${1:-}" = "--help" ] || [ -z "${1:-}" ]; then
   exec python3 "${DIR}/upgrade.py" "$@"
 fi
 exec 9>"${DIR}/.upgrade.lock"
