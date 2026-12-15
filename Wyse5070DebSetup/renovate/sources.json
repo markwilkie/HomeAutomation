@@ -12,7 +12,7 @@
   "sourceUrl-less fallback: none -> couldn't tell.",
   "files: what the image runs with (live config on wyse, or ~/github/<repo>/... in wyse's deploy clones); secret-looking values are masked."
  ],
- "merge": false,
+ "merge": true,
  "deps": {
   "ghcr.io/home-assistant/home-assistant": {
    "notes": "ha",
