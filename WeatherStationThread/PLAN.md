@@ -1272,8 +1272,9 @@ delay turns out to matter.
 - **Why the link was bad (measured 2026-12-14, HA history + wyse docker
   log + `ot-ctl meshdiag`):** Dec 10-12 the station was 0x2c01, a child of
   wyse's border router itself, at -63..-67 dBm. The `otbr` container
-  crash-looped 2026-12-12 14:12-15:41 UTC (175+ restarts, exit code 1;
-  cause not investigated); at 15:42 the station re-attached as 0x1403,
+  crash-looped 2026-12-12 14:12-15:41 UTC (175+ restarts, exit code 1:
+  the MG24 dongle hung, and after Mark's replug Docker had made the missing
+  by-id link an empty folder; fixed by hand, recovery automated in 8ddd0d5a); at 15:42 the station re-attached as 0x1403,
   child of the Spa Monitor, at -80..-94 from then on. OpenThread picks a
   parent only at attach; periodic parent search is compiled out by
   default (ESP-IDF 5.4.1), so it never moved back. Route then: border
