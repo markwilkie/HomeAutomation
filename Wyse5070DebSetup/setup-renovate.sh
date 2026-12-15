@@ -12,7 +12,7 @@
 # until an upgrade is applied on purpose.
 #
 # Files (/mnt/data/appdata/renovate): docker-compose.yml (written below),
-# config.js + run.sh + reviewer.py + sources.json (copied from renovate/
+# config.js + run.sh + reviewer.py + sources.json + upgrade.sh/.py (copied from renovate/
 # in this repo), venv/ (the reviewer's Python), reviewer-state.json, cache/
 # (Renovate's clones and registry cache), logs/ (one log per run, 30 days).
 #
@@ -41,6 +41,8 @@ install -m 0644 "${SCRIPT_DIR}/renovate/config.js" "${APPDATA_ROOT}/config.js"
 install -m 0755 "${SCRIPT_DIR}/renovate/run.sh" "${APPDATA_ROOT}/run.sh"
 install -m 0755 "${SCRIPT_DIR}/renovate/reviewer.py" "${APPDATA_ROOT}/reviewer.py"
 install -m 0644 "${SCRIPT_DIR}/renovate/sources.json" "${APPDATA_ROOT}/sources.json"
+install -m 0755 "${SCRIPT_DIR}/renovate/upgrade.py" "${APPDATA_ROOT}/upgrade.py"
+install -m 0755 "${SCRIPT_DIR}/renovate/upgrade.sh" "${APPDATA_ROOT}/upgrade.sh"
 
 # Breaking-change reviewer's own venv (Azure OpenAI client, pinned like the daily brief's).
 if [ ! -x "${APPDATA_ROOT}/venv/bin/python" ]; then
