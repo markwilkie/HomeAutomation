@@ -309,6 +309,14 @@ void station_run(void)
         float dir_steady = 0, dir_share = 0;
         int dir_mean = s.wind_dir_deg;
         int dir_n = sensors_wind_dir_avg(&dir_deg, &dir_steady, &dir_mean, &dir_share);
+        int dir_mode = dir_deg;   // unweighted primary point, kept in diag
+        // 0.9.6 (Mark 2026-12-16): weighted by wind, calm below 0.5 kn; the
+        // unweighted point above when there are no speeds (anemometer off).
+        bool calm = false;
+        int w_deg = -1, w_age = 0, w_mean = -1, w_n = 0;
+        float w_share = 0;
+        bool weighted = sensors_wind_dir_weighted(&w_deg, &calm, &w_age, &w_share, &w_mean, &w_n) > 0;
+        if (weighted && w_deg >= 0) dir_deg = w_deg;
 
         uint16_t rloc = 0; int8_t rssi = 0;
         bool attached = thread_net_info(&rloc, &rssi);
@@ -364,9 +372,21 @@ void station_run(void)
             cJSON_AddNumberToObject(dg, "dir_now", s.wind_dir_deg);
             cJSON_AddNumberToObject(dg, "dir_mean", dir_mean);
             cJSON_AddNumberToObject(dg, "dir_share", r2(dir_share));
+            cJSON_AddNumberToObject(dg, "dir_mode", dir_mode);
+            if (weighted) {
+                cJSON_AddNumberToObject(dg, "dir_wind_n", w_n);
+                cJSON_AddNumberToObject(dg, "dir_w_mean", w_mean);
+            }
         }
         cJSON_AddBoolToObject(j, "vane_calibrated", sensors_vane_calibrated());
         cJSON_AddNumberToObject(j, "wind_direction", dir_deg);
+        // Calm: wind_direction is the last measured one, this many seconds old
+        // (-1: none since boot). Only sent when the weighting ran.
+        if (weighted) {
+            cJSON_AddBoolToObject(j, "wind_calm", calm);
+            cJSON_AddNumberToObject(j, "wind_dir_share", r2(w_share));
+            if (calm) cJSON_AddNumberToObject(j, "wind_dir_age_s", w_age);
+        }
         cJSON_AddStringToObject(j, "wind_direction_label", sensors_dir_label(dir_deg));
         cJSON_AddNumberToObject(j, "vane_mv", s.vane_mv);
         cJSON_AddNumberToObject(j, "rain", r2(pc.rain_tips * RAIN_IN_PER_TIP));

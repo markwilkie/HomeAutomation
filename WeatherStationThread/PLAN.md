@@ -1234,7 +1234,7 @@ delay turns out to matter.
   (24; since 0.9.2 the primary 8-point instead, see below), unweighted: the ASOS method as far as the NWS docs describe it
   ("2-minute average of 5-second average wind directions"; no mention of
   speed weighting, not confirmed either way). No speed-weighted variant
-  (Mark, 2026-12-10). Fewer than 6 readings (boot,
+  (Mark, 2026-12-10; **reversed 2026-12-16, see 0.9.6**). Fewer than 6 readings (boot,
   low-battery mode, where sampling pauses) -> the snapshot as before.
   diag adds `dir_samples`, `dir_steadiness` (mean resultant length, 1 =
   vane didn't move) and `dir_now` (the snapshot). Cost (estimate, not
@@ -1353,6 +1353,33 @@ delay turns out to matter.
   Rollback: 0.9.4 in `%LOCALAPPDATA%\fw-archive\10BDA3A202F0\ota-0.9.4\`
   and on wyse. Still to see: a search moving it to a better parent within
   ~30-40 min when one is heard.
+- **0.9.6: wind-weighted direction, calm, variable (Mark, 2026-12-16).**
+  Reverses "No speed-weighted variant" (0.9.0 entry): Mark asked for it
+  because wind round the house is variable (topography). Measured over the
+  24 h before (HA history): 78 % of reports under 1 kn (median 0.5 kn) and
+  directions spread over all 8 points (SSE 21, WNW 21, NNW 18, ESE 17, ...);
+  one live report had 24 readings, 71 % NE (MQTT diag). Change in
+  `sensors.c` `sensors_wind_dir_weighted`: each 5-s vane reading also
+  stores its own 5-s mean wind, from the LP core's running pulse count
+  (`pulses_wind_total`, 1 pulse in 5 s = 0.034 kn). A reading counts in
+  proportion to that wind; **under 0.5 kn it doesn't count** (Mark). Each
+  of the 8 points scores its own weight plus half of each neighbour's (a
+  vane swinging N/NE in gusts settles on the stronger one); tie: nearer the
+  weighted vector mean. **Calm** = fewer than 4 measurable readings (20 s)
+  in the 2 minutes: `wind_calm` true, `wind_direction` = the last measured
+  direction, `wind_dir_age_s` its age (-1: none since boot). No speeds
+  (anemometer off, first reading after boot, LP counter restart) -> the
+  0.9.3 unweighted point, without the new fields. New: `wind_calm`,
+  `wind_dir_share` (fraction of the counted wind in the winning point);
+  diag `dir_mode` (unweighted point), `dir_wind_n`, `dir_w_mean`; the
+  0.9.0-0.9.3 diag fields stay for comparison. **HA:** "Wind from" shows
+  "Calm", or "<dir> (variable)" when `wind_dir_share` < 0.4 (Mark: yes),
+  attributes `calm`, `share`, `measured_s_ago`; new template sensor
+  `sensor.weather_station_wind_arrow` gives the dashboard's From tile an
+  arrow pointing downwind (circle when calm; Mark asked for a direction
+  icon). Thresholds 0.5 kn / 4 readings / 0.4 are first guesses: check
+  against a few days of diag. Not built into HA history: whether the
+  anemometer starts turning at 0.5 kn (spec not checked).
 - **Brightness instead of lux (HA, 2026-12-16, Mark: relative is enough,
   issue #56).** Lux reads 48-491 at best; bright sun on 12-15 (11-13 h)
   **plateaued at ~2900 mV** (425-474 "lux"), the same as mostly cloudy

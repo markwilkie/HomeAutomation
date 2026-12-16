@@ -51,6 +51,14 @@ bool sensors_vane_calibrated(void);
 // reading the same, ~0 = all over the place. *mean = vector mean (degrees),
 // *share = fraction of readings in the winning point.
 int sensors_wind_dir_avg(int *deg, float *steadiness, int *mean, float *share);
+// 0.9.6: the same window weighted by each reading's own 5-s wind (readings
+// under 0.5 kn don't count; neighbours count half). Returns the readings in
+// the window, 0 if too few or without speeds (outputs untouched: use
+// sensors_wind_dir_avg). *calm = fewer than 4 measurable readings; then *deg
+// is the last measured direction (-1: none since boot) and *age_s its age in
+// seconds. *share = fraction of the counted wind in the winning point,
+// *mean = weighted vector mean (-1 when calm), *n_wind = measurable readings.
+int sensors_wind_dir_weighted(int *deg, bool *calm, int *age_s, float *share, int *mean, int *n_wind);
 // Pause/resume the 5-s vane readings (off in low-battery mode).
 void sensors_vane_sampling(bool on);
 // "N", "NE", ... for a direction in degrees.

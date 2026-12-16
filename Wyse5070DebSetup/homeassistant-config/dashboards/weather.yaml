@@ -60,7 +60,7 @@ views:
       entity: sensor.weather_station_gust_10_min
       name: Gust (10 min)
     - type: tile
-      entity: sensor.weather_station_wind_from
+      entity: sensor.weather_station_wind_arrow
       name: From
       state_content: [state, degrees]
       grid_options:

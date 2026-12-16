@@ -17,6 +17,7 @@
 #include "sdkconfig.h"
 #include "board.h"
 #include "bme280.h"
+#include "pulses.h"
 #include "sensors.h"
 #include "settings.h"
 
@@ -315,8 +316,18 @@ void sensors_read_vane(int *mv, int *deg, const char **label)
 #define VANE_AVG_MS     120000
 #define VANE_RING       24
 #define VANE_MIN_N      6        // fewer in the window (just booted, paused): use the snapshot
-static struct { int64_t t_us; int16_t deg; } s_ring[VANE_RING];
+// Speed-weighted direction (0.9.6, Mark 2026-12-16): each reading also keeps
+// the mean wind of its own 5 s, from the anemometer's running pulse count.
+// kn < 0 = no speed for it (anemometer off, or the first reading after boot).
+#define KN_PER_PULSE_HZ (3.4017f / 20.0f)  // = station.c KN_PER_REV_S / PULSES_PER_REV
+#define VANE_CALM_KN    0.5f     // a reading below this doesn't count: the vane isn't being pushed (Mark)
+#define VANE_MIN_WIND_N 4        // fewer measurable readings (20 s) in the window = calm
+static struct { int64_t t_us; int16_t deg; float kn; } s_ring[VANE_RING];
 static int s_ring_i;
+static uint32_t s_prev_pulses;
+static int64_t s_prev_pulses_us;
+static int s_last_wind_deg = -1;   // last speed-weighted direction, for calm reports
+static int64_t s_last_wind_us;
 static volatile bool s_sampling = true;
 
 static void vane_sampler(void *arg)
@@ -328,7 +339,17 @@ static void vane_sampler(void *arg)
         if (s_pm) esp_pm_lock_acquire(s_pm);
         xSemaphoreTake(s_lock, portMAX_DELAY);
         int mv = vane_mv_locked();
-        s_ring[s_ring_i].t_us = esp_timer_get_time();
+        int64_t t = esp_timer_get_time();
+        uint32_t p = pulses_wind_total();
+        float kn = -1;
+        // p < prev: the LP counter was restarted (pulses_take self-repair); skip that reading.
+        if (pulses_anemometer_on() && s_prev_pulses_us && t > s_prev_pulses_us && p >= s_prev_pulses)
+            kn = (float)(p - s_prev_pulses) * KN_PER_PULSE_HZ / ((t - s_prev_pulses_us) / 1e6f);
+        if (kn > 150) kn = -1;      // implausible (counter glitch): no speed for this reading
+        s_prev_pulses = p;
+        s_prev_pulses_us = t;
+        s_ring[s_ring_i].t_us = t;
+        s_ring[s_ring_i].kn = kn;
         s_ring[s_ring_i].deg = (int16_t)vane_direction(mv);
         s_ring_i = (s_ring_i + 1) % VANE_RING;
         xSemaphoreGive(s_lock);
@@ -377,6 +398,66 @@ int sensors_wind_dir_avg(int *deg, float *steadiness, int *mean, float *share)
     *mean = m;
     *share = (float)cnt[best] / n;
     *steadiness = sqrtf(sx * sx + sy * sy) / n;
+    return n;
+}
+
+// 0.9.6 (Mark 2026-12-16): the predominant direction, weighted by wind. Wind
+// round the house is variable (topography): in near-calm air the vane drifts,
+// and those readings counted as much as a 6 kn gust. Now a reading counts in
+// proportion to its own 5-s wind, not at all below VANE_CALM_KN. Each point
+// scores its weight plus half of each neighbour's, so a vane swinging N/NE in
+// gusts settles on the stronger of the two instead of a stray third point;
+// tie: the point nearer the weighted vector mean. Fewer than VANE_MIN_WIND_N
+// measurable readings = calm: *deg is then the last measured direction
+// (-1 if none since boot) and *age_s its age.
+int sensors_wind_dir_weighted(int *deg, bool *calm, int *age_s, float *share, int *mean, int *n_wind)
+{
+    int64_t now = esp_timer_get_time();
+    float w[8] = {0}, sx = 0, sy = 0, total = 0;
+    int n = 0, nw = 0, speed_n = 0;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    for (int i = 0; i < VANE_RING; i++) {
+        if (!s_ring[i].t_us || now - s_ring[i].t_us > (VANE_AVG_MS + VANE_SAMPLE_MS / 2) * 1000LL) continue;
+        n++;
+        if (s_ring[i].kn < 0) continue;
+        speed_n++;
+        if (s_ring[i].kn < VANE_CALM_KN) continue;
+        float a = s_ring[i].deg * (float)M_PI / 180.0f, k = s_ring[i].kn;
+        sx += k * sinf(a); sy += k * cosf(a); total += k; nw++;
+        w[((s_ring[i].deg + 22) % 360) / 45] += k;
+    }
+    xSemaphoreGive(s_lock);
+    // Not enough readings, or most have no speed (anemometer off): the caller
+    // keeps the unweighted direction.
+    if (n < VANE_MIN_N || speed_n < VANE_MIN_N) return 0;
+    *n_wind = nw;
+    if (nw < VANE_MIN_WIND_N) {
+        *calm = true;
+        *deg = s_last_wind_deg;
+        *age_s = s_last_wind_deg < 0 ? -1 : (int)((now - s_last_wind_us) / 1000000LL);
+        *share = 0;
+        *mean = -1;
+        return n;
+    }
+    int m = ((int)lroundf(atan2f(sx, sy) * 180.0f / (float)M_PI) % 360 + 360) % 360;
+    int best = -1;
+    float bs = 0;
+    for (int b = 0; b < 8; b++) {
+        float sc = w[b] + 0.5f * (w[(b + 7) % 8] + w[(b + 1) % 8]);
+        if (best < 0 || sc > bs + 1e-4f) { best = b; bs = sc; continue; }
+        if (sc > bs - 1e-4f) {              // tie: nearer the weighted mean
+            int db = abs(((b * 45 - m) % 360 + 540) % 360 - 180);
+            int dk = abs(((best * 45 - m) % 360 + 540) % 360 - 180);
+            if (db < dk) { best = b; bs = sc; }
+        }
+    }
+    *calm = false;
+    *deg = best * 45;
+    *age_s = 0;
+    *share = w[best] / total;
+    *mean = m;
+    s_last_wind_deg = *deg;
+    s_last_wind_us = now;
     return n;
 }
 
