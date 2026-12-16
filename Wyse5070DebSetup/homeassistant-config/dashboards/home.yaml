@@ -228,5 +228,5 @@ views:
       entity: sensor.weather_station_uv_index
       name: UV
     - type: tile
-      entity: sensor.weather_station_illuminance
-      name: Light
+      entity: sensor.roof_weather_station_brightness
+      name: Brightness

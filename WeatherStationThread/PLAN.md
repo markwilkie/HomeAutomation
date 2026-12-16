@@ -1353,6 +1353,21 @@ delay turns out to matter.
   Rollback: 0.9.4 in `%LOCALAPPDATA%\fw-archive\10BDA3A202F0\ota-0.9.4\`
   and on wyse. Still to see: a search moving it to a better parent within
   ~30-40 min when one is heard.
+- **Brightness instead of lux (HA, 2026-12-16, Mark: relative is enough,
+  issue #56).** Lux reads 48-491 at best; bright sun on 12-15 (11-13 h)
+  **plateaued at ~2900 mV** (425-474 "lux"), the same as mostly cloudy
+  12-12 (491), so with the 10K below the LDR the reading tops out near
+  2.9 V (measured, back-calculated from stored lux). Inferred, not
+  measured: the box's supply at the LDR is ~2960 mV (the 2N2907's drop),
+  taking the LDR at ~200 ohm in sun (old readme). HA's "Brightness"
+  (`sensor.roof_weather_station_brightness`) = 100 x log10(100K / R) / 3,
+  R from `diag.ldr_mv` with 2960 as the top: night 0, dawn ~17, heavy
+  rain midday ~46, cloudy ~69, bright winter sun ~86-88 %. Replaces
+  "Light" on the Home and Weather dashboards; Illuminance stays for its
+  history. Bright sun vs bright cloud stays hard to tell apart at the top
+  (hardware: ~2.2K under the LDR would fix it; not needed yet). The
+  UV sides on 12-15 matched the orientation inference: sunrise peaked at
+  11 h, midday 11-12 h, sunset 14 h.
 - **Known:** the first report after a boot uses the old direction table:
   the calibration only arrives with the first settings message (RAM-only
   settings). Store it in NVS to fix.

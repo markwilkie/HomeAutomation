@@ -213,6 +213,33 @@ mqtt:
   # not checked on the box). "UV index" is the midday sensor (was the max of
   # three); the old x1.61 factor is gone. The "Sun on ... side" sensors are
   # the raw mV: compare sides with those, not the index.
+  # Brightness 0-100 % (2026-12-16, issue #56): relative, not lux. Log of
+  # the LDR's resistance from diag.ldr_mv: 100K ohm (night) = 0 %, 100 ohm =
+  # 100 %. The divider's top is taken as 2960 mV, not 3300: in bright sun
+  # on 12-15 (11-13 h) the reading plateaued at ~2900 mV, the same as
+  # mostly cloudy 12-12, so the box's supply is lower than 3.3 V. 2960 is
+  # inferred (plateau, with the LDR at ~200 ohm in sun per the old readme),
+  # not measured. Back-calculated from stored lux: night 0, dawn ~17,
+  # heavy rain midday ~46, cloudy ~69, bright winter sun ~86-88 %.
+  - name: Brightness
+    unique_id: weather_station_brightness
+    state_topic: weatherstation/state
+    value_template: >-
+      {% set mv = value_json.diag.ldr_mv if value_json.diag is defined and value_json.diag.ldr_mv is defined else none %}
+      {% if mv is none %}{{ none }}
+      {% elif mv <= 0 %}0
+      {% elif mv >= 2960 %}100
+      {% else %}
+        {% set r = 10000 * (2960 - mv) / mv %}
+        {{ [[100 * ((100000 / r) | log(10)) / 3, 0] | max, 100] | min | round(0) }}
+      {% endif %}
+    json_attributes_topic: weatherstation/state
+    json_attributes_template: >-
+      {{ {'ldr_mv': value_json.diag.ldr_mv} | to_json if value_json.diag is defined and value_json.diag.ldr_mv is defined else '{}' }}
+    state_class: measurement
+    unit_of_measurement: "%"
+    icon: mdi:brightness-6
+    device: *dev
   - name: UV index
     unique_id: weather_station_uv_index
     state_topic: weatherstation/state

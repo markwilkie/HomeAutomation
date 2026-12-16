@@ -43,8 +43,8 @@ views:
       entity: sensor.weather_station_uv_index
       name: UV index
     - type: tile
-      entity: sensor.weather_station_illuminance
-      name: Light
+      entity: sensor.roof_weather_station_brightness
+      name: Brightness
     - type: tile
       entity: binary_sensor.weather_station_raining
       name: Rain sensor
@@ -192,15 +192,15 @@ views:
       - entity: sensor.weather_station_uv_index
         name: UV
     - type: statistics-graph
-      title: Light, last 24 hours (5-minute)
+      title: Brightness, last 24 hours (5-minute)
       period: 5minute
       days_to_show: 1
       stat_types: [mean]
       grid_options:
         columns: 6
       entities:
-      - entity: sensor.weather_station_illuminance
-        name: Light
+      - entity: sensor.roof_weather_station_brightness
+        name: Brightness
     - type: history-graph
       title: Rain, last 24 hours
       hours_to_show: 24
