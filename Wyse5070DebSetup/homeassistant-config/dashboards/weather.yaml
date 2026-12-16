@@ -181,8 +181,6 @@ views:
       entities:
       - entity: sensor.roof_weather_station_humidity_approx
         name: Humidity (approx.)
-      - entity: sensor.weather_station_humidity
-        name: Sensor reading (uncapped, faulty)
     - type: statistics-graph
       title: UV, last 24 hours (5-minute max)
       period: 5minute
