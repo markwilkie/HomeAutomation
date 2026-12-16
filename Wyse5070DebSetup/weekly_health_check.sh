@@ -359,6 +359,132 @@ for job, (runs, inp, cached, out, searches) in sorted(totals.items()):
 PYEOF
 )"
 
+# ---- Claude usage ------------------------------------------------------------
+# 1. Plan limits, account-wide (every install: PC, claude-helper, shopper):
+#    the same numbers as Claude Code's /usage, read from api.anthropic.com
+#    /api/oauth/usage with claude-helper's login (undocumented endpoint; if it
+#    changes or the token is stale the line says so). One reading, at run time.
+# 2. Tokens this week on wyse, per source: claude-helper and wyse-host session
+#    transcripts (~/.claude/projects/**/*.jsonl, one row per API reply, deduped
+#    by message id) and personal-shopper's usage_log. PC sessions aren't
+#    visible from here; they are in the plan % only.
+# Flag: weekly plan use >= CLAUDE_WEEK_FLAG % (default 80).
+CLAUDE_WEEK_FLAG="${CLAUDE_WEEK_FLAG:-80}"
+CLAUDE_LINES="$(python3 - "$CLAUDE_WEEK_FLAG" <<'PYEOF'
+import glob, json, os, sqlite3, sys, time, urllib.request
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+
+flag_at = float(sys.argv[1])
+flags = 0
+now = datetime.now(timezone.utc)
+since = now - timedelta(days=7)
+def n(x):
+    return f"{x / 1e6:.1f}M" if x >= 1e6 else f"{x / 1e3:.0f}k"
+def local(iso):
+    try:
+        return datetime.fromisoformat(iso).astimezone().strftime("%a %-d %b %-I %p")
+    except Exception:
+        return iso
+
+# 1. Plan limits
+cred = "/mnt/data/appdata/claude-helper/home/.claude/.credentials.json"
+try:
+    tok = json.load(open(cred))["claudeAiOauth"]
+    req = urllib.request.Request("https://api.anthropic.com/api/oauth/usage", headers={
+        "Authorization": "Bearer " + tok["accessToken"], "anthropic-beta": "oauth-2025-04-20",
+        "User-Agent": "claude-code"})
+    u = json.load(urllib.request.urlopen(req, timeout=20))
+    wk, fh = u.get("seven_day") or {}, u.get("five_hour") or {}
+    week = wk.get("utilization")
+    line = (f"- Plan (all installs, incl. PC): **{week:.0f}% of the weekly limit used**" if week is not None and week >= flag_at
+            else f"- Plan (all installs, incl. PC): {week:.0f}% of the weekly limit used" if week is not None
+            else "- Plan: weekly figure missing from the reply")
+    if week is not None and week >= flag_at:
+        flags += 1
+    if wk.get("resets_at"):
+        line += f" (resets {local(wk['resets_at'])})"
+    if fh.get("utilization") is not None:
+        line += f"; current 5-hour window {fh['utilization']:.0f}%"
+    print(line)
+except Exception as e:
+    print(f"- Plan %: couldn't read ({type(e).__name__}; claude-helper logged out, or the endpoint changed)")
+
+# 2. Tokens from session transcripts
+def transcripts(root, label):
+    seen, per_model, sessions = set(), defaultdict(lambda: [0, 0, 0, 0, 0]), set()
+    cutoff = time.time() - 8 * 86400
+    for f in glob.glob(os.path.join(root, "**", "*.jsonl"), recursive=True):
+        if os.path.getmtime(f) < cutoff:
+            continue
+        try:
+            fh = open(f, encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for raw in fh:
+            if '"usage"' not in raw:
+                continue
+            try:
+                d = json.loads(raw)
+                m = d.get("message") or {}
+                us = m.get("usage")
+                ts = datetime.fromisoformat(d["timestamp"].replace("Z", "+00:00"))
+            except Exception:
+                continue
+            if not us or ts < since:
+                continue
+            key = m.get("id") or d.get("uuid")
+            if key in seen:
+                continue
+            seen.add(key)
+            sessions.add(d.get("sessionId"))
+            t = per_model[m.get("model") or "?"]
+            t[0] += 1
+            t[1] += us.get("input_tokens", 0) or 0
+            t[2] += us.get("cache_creation_input_tokens", 0) or 0
+            t[3] += us.get("cache_read_input_tokens", 0) or 0
+            t[4] += us.get("output_tokens", 0) or 0
+    return label, len(sessions), per_model
+
+def show(label, sessions, per_model, unit="session"):
+    per_model = {k: v for k, v in per_model.items() if not k.startswith("<")}
+    if not per_model:
+        print(f"- {label}: no Claude use this week")
+        return
+    parts = []
+    for model, (replies, inp, cw, cr, out) in sorted(per_model.items(), key=lambda kv: -sum(kv[1][1:4])):
+        total_in = inp + cw + cr
+        parts.append(f"{model.replace('claude-', '')}: {n(total_in)} in ({cr / max(total_in, 1):.0%} cache reads), "
+                     f"{n(out)} out, {replies} replies")
+    head = f"- {label}: {sessions} {unit}{'s' if sessions != 1 else ''}; " if sessions is not None else f"- {label}: "
+    print(head + "; ".join(parts))
+
+for root, label in (("/mnt/data/appdata/claude-helper/home/.claude/projects", "claude-helper"),
+                    (os.path.expanduser("~/.claude/projects"), "wyse host (claude CLI)")):
+    if os.path.isdir(root):
+        show(*transcripts(root, label))
+
+# personal-shopper (Agent SDK on the plan)
+db = "/mnt/data/appdata/mcp-gateway-shopper/data/shopper.db"
+try:
+    c = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    rows = c.execute("""select model, count(*), sum(input_tokens), sum(cache_write_tokens),
+                               sum(cached_input_tokens), sum(output_tokens), count(distinct job_id)
+                        from usage_log where provider = 'claude' and ts >= ? group by model""",
+                     (since.isoformat(),)).fetchall()
+    jobs = sum(r[6] for r in rows)
+    show("personal-shopper", jobs if rows else None,
+         {r[0]: [r[1], r[2] or 0, r[3] or 0, r[4] or 0, r[5] or 0] for r in rows}, unit="job")
+except Exception as e:
+    print(f"- personal-shopper: couldn't read usage_log ({type(e).__name__})")
+print("- PC sessions: not visible from wyse (counted in the plan % above)")
+print(f"FLAGS={flags}")
+PYEOF
+)"
+CLAUDE_FLAGS="$(printf '%s\n' "$CLAUDE_LINES" | sed -n 's/^FLAGS=//p' | tail -1)"
+CLAUDE_LINES="$(printf '%s\n' "$CLAUDE_LINES" | grep -v '^FLAGS=')"
+ISSUES=$((ISSUES + ${CLAUDE_FLAGS:-0}))
+
 # ---- Home: urgent alerts, spa, weather station, MiniSplit, devices ----------
 # home_health_check.py (copied here by setup-daily-brief-cc.sh) reads Home
 # Assistant and prints markdown sections plus a last FLAGS=<n> line, counted
@@ -440,6 +566,9 @@ ${USAGE_LINES}
 
 ## Claude helper (Remote Control)
 - ${HELPER_NOTE}
+
+## Claude usage (plan limits and tokens, last 7 days)
+${CLAUDE_LINES}
 
 ---
 _Generated automatically every Sunday 7:00 AM from wilkie-home-server. Sources: Home Assistant (history, logbook, statistics), sysstat, disk-usage.log, docker, otbr failures.log. **Bold** = needs attention (all listed at the top)._
