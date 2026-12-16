@@ -740,10 +740,14 @@ template:
   # gap as 60 min (light). Report times are 2 min apart, so gaps are at
   # least 120 s. Was max(last hour, 4x last 15 min), then 2x last 30 min:
   # both kept "Moderate" for 15-30 min after the rain eased (2026-12-16).
+  # Rain stopped (Mark 2026-12-16: still "Light rain" 10-15 min after it
+  # stopped): "No rain" once the time since the last tip is over twice the
+  # gap before it (at least 10 min), e.g. 13 min after tips 6.5 min apart.
+  # The wet rain sensor doesn't count then: the grid stays wet long after.
   # "No rain" (Mark's word, not "Dry") = no tip for 60 min. The rain sensor
   # (moisture grid) overrides (Mark): dry = "No rain" whatever the bucket
   # did; wet with no tip = "Light rain" (it feels rain before a tip fills),
-  # but only for 60 min after it turned wet ("wet since", kept through
+  # but only for 30 min after it turned wet ("wet since", kept through
   # reloads), so a grid that stays wet after
   # the rain stops doesn't say "Light rain" until it dries; not reporting =
   # bucket only.
@@ -762,14 +766,17 @@ template:
                           else states.binary_sensor.weather_station_raining.last_changed, t))
                         if wet == 'on' else 99999 -%}
       {%- if wet == 'off' -%} No rain
-      {%- elif r | length == 0 -%} {{ 'Light rain' if wet_for < 3600 else 'No rain' }}
+      {%- elif r | length == 0 -%} {{ 'Light rain' if wet_for < 1800 else 'No rain' }}
       {%- else -%}
         {%- set last = r[-1] -%}
         {%- set gap = (last[0] - r[-2][0]) if r | length > 1 else 3600 -%}
+        {%- if r | length > 1 and t - last[0] > [2 * gap, 600] | max -%} No rain
+        {%- else -%}
         {%- set rate = last[1] * 3600 / ([gap, t - last[0], 120] | max) -%}
         {%- if rate > 0.30 -%} Heavy rain
         {%- elif rate > 0.10 -%} Moderate rain
         {%- else -%} Light rain
+        {%- endif -%}
         {%- endif -%}
       {%- endif -%}
     attributes:
