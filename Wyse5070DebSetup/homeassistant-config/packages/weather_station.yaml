@@ -42,6 +42,30 @@ mqtt:
     unit_of_measurement: "%"
     suggested_display_precision: 0
     device: *dev
+  # Rough correction (2026-12-15, issue #54): this BME280 reads ~107-196 %
+  # uncapped. Fitted against airport dew points (KBFI/KPAE/KSEA) converted
+  # to RH at our temperature, 09:30-17:00 that day, n=10: true ~= 25.3 +
+  # 0.318 x reading, sd 3 %. One day, range 56-82 % only: roughly +/-5 %
+  # by day, unknown at night. The sensor flattens near ~195 %, so readings
+  # >= 190 show as "saturated" (true ~80 % or more, can't tell how much).
+  # Replace with a real calibration (salt test) or a new sensor.
+  - name: Humidity (approx.)
+    unique_id: weather_station_humidity_approx
+    state_topic: weatherstation/state
+    value_template: >-
+      {% if value_json.humidity is defined %}
+        {{ [[25.3 + 0.318 * value_json.humidity, 0] | max, 100] | min | round(0) }}
+      {% else %}{{ none }}{% endif %}
+    json_attributes_topic: weatherstation/state
+    json_attributes_template: >-
+      {{ {'reading': value_json.humidity, 'saturated': value_json.humidity >= 190,
+          'note': 'rough fit, one day of airport data; see issue #54'} | to_json
+         if value_json.humidity is defined else '{}' }}
+    device_class: humidity
+    state_class: measurement
+    unit_of_measurement: "%"
+    suggested_display_precision: 0
+    device: *dev
   - name: Pressure
     unique_id: weather_station_pressure
     state_topic: weatherstation/state

@@ -27,8 +27,8 @@ views:
       entity: sensor.weather_station_feels_like
       name: Feels like
     - type: tile
-      entity: sensor.weather_station_humidity
-      name: Humidity
+      entity: sensor.roof_weather_station_humidity_approx
+      name: Humidity (approx.)
     - type: tile
       entity: sensor.weather_station_dew_point
       name: Dew point
@@ -179,8 +179,10 @@ views:
       grid_options:
         columns: 6
       entities:
+      - entity: sensor.roof_weather_station_humidity_approx
+        name: Humidity (approx.)
       - entity: sensor.weather_station_humidity
-        name: Humidity
+        name: Sensor reading (uncapped, faulty)
     - type: statistics-graph
       title: UV, last 24 hours (5-minute max)
       period: 5minute
