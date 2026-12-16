@@ -42,24 +42,29 @@ mqtt:
     unit_of_measurement: "%"
     suggested_display_precision: 0
     device: *dev
-  # Rough correction (2026-12-15, issue #54): this BME280 reads ~107-196 %
-  # uncapped. Fitted against airport dew points (KBFI/KPAE/KSEA) converted
-  # to RH at our temperature, 09:30-17:00 that day, n=10: true ~= 25.3 +
-  # 0.318 x reading, sd 3 %. One day, range 56-82 % only: roughly +/-5 %
-  # by day, unknown at night. The sensor flattens near ~195 %, so readings
-  # >= 190 show as "saturated" (true ~80 % or more, can't tell how much).
+  # Rough correction (issue #54): this BME280 reads ~107-196 % uncapped.
+  # Fit (2026-12-16, measured): true ~= 7.2 + 0.470 x reading, r 0.96, sd 3 %,
+  # n=25 hourly points 12-15 09:00 to 12-16 12:00 PST, readings 107-180,
+  # true RH 56-95 %. "True" = median airport dew point (KBFI/KPAE/KSEA/KRNT)
+  # converted to RH at our temperature; the airports differ by up to ~18 RH
+  # points at night, so a real local offset can't be ruled out.
+  # Replaces the 12-15 daytime-only fit 25.3 + 0.318 x, which read ~8 points
+  # low that night (out of sample, n=19, every hour low).
+  # Readings >= 190 show as "saturated": 12-15 morning read ~194 with the
+  # airports at ~80 %, below what 180 meant that night (guess: wet sensor),
+  # so >= 190 means unknown, not just "very humid".
   # Replace with a real calibration (salt test) or a new sensor.
   - name: Humidity (approx.)
     unique_id: weather_station_humidity_approx
     state_topic: weatherstation/state
     value_template: >-
       {% if value_json.humidity is defined %}
-        {{ [[25.3 + 0.318 * value_json.humidity, 0] | max, 100] | min | round(0) }}
+        {{ [[7.2 + 0.470 * value_json.humidity, 0] | max, 100] | min | round(0) }}
       {% else %}{{ none }}{% endif %}
     json_attributes_topic: weatherstation/state
     json_attributes_template: >-
       {{ {'reading': value_json.humidity, 'saturated': value_json.humidity >= 190,
-          'note': 'rough fit, one day of airport data; see issue #54'} | to_json
+          'note': 'rough fit, 1.5 days of airport data (2026-12-16); see issue #54'} | to_json
          if value_json.humidity is defined else '{}' }}
     device_class: humidity
     state_class: measurement
@@ -87,7 +92,7 @@ mqtt:
     value_template: >-
       {% if value_json.temperature is defined and value_json.humidity is defined %}
         {% set t = value_json.temperature | float %}
-        {% set rh = [[25.3 + 0.318 * value_json.humidity, 1] | max, 100] | min %}
+        {% set rh = [[7.2 + 0.470 * value_json.humidity, 1] | max, 100] | min %}
         {% set g = (rh / 100) | log + 17.62 * t / (243.12 + t) %}
         {{ (243.12 * g / (17.62 - g)) | round(2) }}
       {% else %}{{ none }}{% endif %}
@@ -102,7 +107,7 @@ mqtt:
     value_template: >-
       {% if value_json.temperature is defined and value_json.humidity is defined %}
         {% set f = value_json.temperature | float * 9 / 5 + 32 %}
-        {% set rh = [[25.3 + 0.318 * value_json.humidity, 1] | max, 100] | min %}
+        {% set rh = [[7.2 + 0.470 * value_json.humidity, 1] | max, 100] | min %}
         {% set hi = 0.5 * (f + 61.0 + (f - 68.0) * 1.2 + rh * 0.094) %}
         {% if (hi + f) / 2 >= 80 %}
           {% set hi = -42.379 + 2.04901523 * f + 10.14333127 * rh - 0.22475541 * f * rh - 0.00683783 * f * f
