@@ -688,7 +688,8 @@ template:
 # The tile shows `picture` (www/wind/<point>.svg, 16 points, 22.5 deg steps;
 # Mark: 8 MDI arrows were too coarse); the icon is the fallback. The images
 # point DOWNWIND, the way the wind blows (Mark read an into-the-wind arrow
-# as "from the west"); <point>.svg = wind FROM <point>.
+# as "from the west"); <point>.svg = wind FROM <point>. Bump ?v= whenever
+# the images change: browsers cache /local/ files and keep showing the old ones.
 - sensor:
   - name: Weather station wind arrow
     unique_id: weather_station_wind_arrow
@@ -703,9 +704,9 @@ template:
     picture: >-
       {% set w = 'sensor.weather_station_wind_from' %}
       {% set d = state_attr(w, 'degrees') %}
-      {%- if is_state_attr(w, 'calm', true) or d is none -%} /local/wind/calm.svg
+      {%- if is_state_attr(w, 'calm', true) or d is none -%} /local/wind/calm.svg?v=2
       {%- else -%} /local/wind/{{ ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW']
-                   [((d | float % 360 + 11.25) % 360 / 22.5) | int] }}.svg {%- endif %}
+                   [((d | float % 360 + 11.25) % 360 / 22.5) | int] }}.svg?v=2 {%- endif %}
     attributes:
       degrees: "{{ state_attr('sensor.weather_station_wind_from', 'degrees') }}"
   # "Rain now" as a word, not a number (Mark 2026-12-16): the station's
