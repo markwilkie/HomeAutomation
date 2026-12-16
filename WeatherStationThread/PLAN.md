@@ -1383,6 +1383,16 @@ delay turns out to matter.
   icon). Thresholds 0.5 kn / 4 readings / 0.4 are first guesses: check
   against a few days of diag. Not built into HA history: whether the
   anemometer starts turning at 0.5 kn (spec not checked).
+  **Installed 2026-12-16 12:40 local** (first try; image 896,624 B, built
+  from 789f4c69, with the cold-charge cutoff in the same 0.9.6). Rollback:
+  0.9.5 in `%LOCALAPPDATA%\fw-archive\10BDA3A202F0\ota-0.9.5\` and on
+  wyse. **Verified (measured, MQTT):** uptime 125: 0.29 kn mean, 7 of 24
+  readings measurable, weighted NW (315), share 0.73, unweighted mode also
+  315; uptime 248: 0.17 kn, 2 measurable -> `wind_calm` true, direction
+  kept at 315 (age 123 s) while the 24 calm readings all sat at NE (45,
+  unweighted share 1.0) -- the drift this change is meant to ignore. HA:
+  "Wind from" = Calm (335 deg with the +20 offset), From tile shows the
+  calm circle.
 - **Brightness instead of lux (HA, 2026-12-16, Mark: relative is enough,
   issue #56).** Lux reads 48-491 at best; bright sun on 12-15 (11-13 h)
   **plateaued at ~2900 mV** (425-474 "lux"), the same as mostly cloudy
