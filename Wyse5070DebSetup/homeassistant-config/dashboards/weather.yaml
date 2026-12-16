@@ -62,6 +62,7 @@ views:
     - type: tile
       entity: sensor.weather_station_wind_arrow
       name: From
+      show_entity_picture: true
       state_content: [state, degrees]
       grid_options:
         columns: 12

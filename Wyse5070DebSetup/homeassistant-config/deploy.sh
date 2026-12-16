@@ -26,7 +26,9 @@ cd "$(dirname "$0")"
 # packages/<name>.yaml -> /config/packages/<name>.yaml (configuration.yaml's
 # `packages: !include_dir_named packages`). Removing a package here does not
 # delete it on the box: delete it there by hand in the same change.
-FILES=(configuration.yaml automations.yaml scripts.yaml scenes.yaml packages/*.yaml dashboards/*.yaml)
+# www/<dir>/* -> /config/www/... (served at /local/; HA only serves /local/
+# if /config/www existed at startup, so the first www file needs --restart).
+FILES=(configuration.yaml automations.yaml scripts.yaml scenes.yaml packages/*.yaml dashboards/*.yaml www/*/*.svg)
 REGISTRY=(registry/registry.yaml registry/apply_registry.py)
 RESTART=0
 FORCE=0
