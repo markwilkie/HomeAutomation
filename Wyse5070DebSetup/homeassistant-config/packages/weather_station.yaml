@@ -715,9 +715,11 @@ template:
   # reboot doesn't matter. Bands from the AMS Glossary ("Rain"): light up to
   # 0.10 in/h, moderate 0.11-0.30, heavy over 0.30. Its 6-minute limits
   # (light <= 0.01 in, moderate <= 0.03 in) are finer than one 0.02 in tip,
-  # so they aren't used. Rate = the higher of the last hour's
-  # rain and 4x the last 15 min's (a downpour shows within minutes). Dry =
-  # no tip for 60 min. Re-evaluated every minute (now()). The rain sensor
+  # so they aren't used. Rate = 2x the last 30 min's rain (3+ tips =
+  # moderate, 8+ = heavy). Was max(last hour, 4x last 15 min): it said
+  # "Moderate" for 30+ min after the rain eased (Mark, 2026-12-16 15:30,
+  # looking outside: 9 tips in the hour but only 2 in the last 30 min).
+  # Dry = no tip for 60 min (and the rain sensor not wet). Re-evaluated every minute (now()). The rain sensor
   # (moisture grid) overrides (Mark): dry = "Dry" whatever the bucket did;
   # wet with no tip yet = "Light rain" (it feels rain before a tip fills);
   # not reporting = bucket only.
@@ -732,9 +734,9 @@ template:
       {%- set ns = namespace(h=0, q=0) -%}
       {%- for e in r -%}
         {%- if e[0] > t - 3600 -%}{%- set ns.h = ns.h + e[1] -%}{%- endif -%}
-        {%- if e[0] > t - 900 -%}{%- set ns.q = ns.q + e[1] -%}{%- endif -%}
+        {%- if e[0] > t - 1800 -%}{%- set ns.q = ns.q + e[1] -%}{%- endif -%}
       {%- endfor -%}
-      {%- set rate = [ns.h, ns.q * 4] | max -%}
+      {%- set rate = ns.q * 2 -%}
       {%- set wet = states('binary_sensor.weather_station_raining') -%}
       {%- if wet == 'off' -%} Dry
       {%- elif ns.h <= 0 -%} {{ 'Light rain' if wet == 'on' else 'Dry' }}
