@@ -704,7 +704,10 @@ template:
   # reboot doesn't matter. Bands as the NWS/AMS use them: light < 0.10 in/h,
   # moderate 0.10-0.30, heavy > 0.30. Rate = the higher of the last hour's
   # rain and 4x the last 15 min's (a downpour shows within minutes). Dry =
-  # no tip for 60 min. Re-evaluated every minute (now()).
+  # no tip for 60 min. Re-evaluated every minute (now()). The rain sensor
+  # (moisture grid) overrides (Mark): dry = "Dry" whatever the bucket did;
+  # wet with no tip yet = "Light rain" (it feels rain before a tip fills);
+  # not reporting = bucket only.
   - name: Weather station rain now
     unique_id: weather_station_rain_now
     icon: >-
@@ -719,7 +722,9 @@ template:
         {%- if e[0] > t - 900 -%}{%- set ns.q = ns.q + e[1] -%}{%- endif -%}
       {%- endfor -%}
       {%- set rate = [ns.h, ns.q * 4] | max -%}
-      {%- if ns.h <= 0 -%} Dry
+      {%- set wet = states('binary_sensor.weather_station_raining') -%}
+      {%- if wet == 'off' -%} Dry
+      {%- elif ns.h <= 0 -%} {{ 'Light rain' if wet == 'on' else 'Dry' }}
       {%- elif rate >= 0.30 -%} Heavy rain
       {%- elif rate >= 0.10 -%} Moderate rain
       {%- else -%} Light rain
