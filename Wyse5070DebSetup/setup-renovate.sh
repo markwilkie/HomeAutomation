@@ -20,20 +20,24 @@
 #
 # Usage (on wyse, from ~/github/HomeAutomation after git pull):
 #   ./Wyse5070DebSetup/setup-renovate.sh             # install/update files, no schedule
-#   ./Wyse5070DebSetup/setup-renovate.sh --schedule  # same, plus the weekly cron line (Sun 4:23am)
+#   ./Wyse5070DebSetup/setup-renovate.sh --schedule  # same, plus the cron lines (Sat 4:23am run, Sat 7:00 email)
 #   /mnt/data/appdata/renovate/run.sh --dry-run      # what it would do, changes nothing
+#   /mnt/data/appdata/renovate/updates_email.sh --dry-run  # print the Saturday email
 #
-# Rollback: remove the cron line (crontab -e, "renovate/run.sh"); nothing
+# Rollback: remove the cron lines (crontab -e, "renovate/"); nothing
 # else runs on its own. Renovate updates its own image pin below like any other.
 
 set -euo pipefail
 
 APPDATA_ROOT="/mnt/data/appdata/renovate"
 IMAGE="renovate/renovate:45.32.5@sha256:96a5f517a981449ae2096c5c773056b333909859c26de77a5231af22511254ec"
-CRON_LINE="23 4 * * 0 ${APPDATA_ROOT}/run.sh >/dev/null 2>&1"
-# Weekly, a few hours before the Sunday 7:00 health email, so it shows that
-# morning's state; upgrades are applied by hand, so a faster cadence only adds
-# PR churn and model calls (Mark, 2026-12-14).
+CRON_LINE="23 4 * * 6 ${APPDATA_ROOT}/run.sh >/dev/null 2>&1"
+EMAIL_CRON_LINE="0 7 * * 6 ${APPDATA_ROOT}/updates_email.sh >> ${APPDATA_ROOT}/logs/updates-email.log 2>&1"
+# Weekly (Mark, 2026-12-14: upgrades are applied by hand, so a faster cadence
+# only adds PR churn and model calls). Saturday 4:23, a few hours before the
+# Saturday 7:00 "Image updates" email, so it shows that morning's PRs (moved
+# from Sunday 2026-12-16 when the updates got their own email; the Sunday
+# health email keeps a one-line count).
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 mkdir -p "${APPDATA_ROOT}/cache" "${APPDATA_ROOT}/logs"
@@ -43,6 +47,7 @@ install -m 0755 "${SCRIPT_DIR}/renovate/reviewer.py" "${APPDATA_ROOT}/reviewer.p
 install -m 0644 "${SCRIPT_DIR}/renovate/sources.json" "${APPDATA_ROOT}/sources.json"
 install -m 0755 "${SCRIPT_DIR}/renovate/upgrade.py" "${APPDATA_ROOT}/upgrade.py"
 install -m 0755 "${SCRIPT_DIR}/renovate/upgrade.sh" "${APPDATA_ROOT}/upgrade.sh"
+install -m 0755 "${SCRIPT_DIR}/renovate/updates_email.sh" "${APPDATA_ROOT}/updates_email.sh"
 
 # Breaking-change reviewer's own venv (Azure OpenAI client, pinned like the daily brief's).
 if [ ! -x "${APPDATA_ROOT}/venv/bin/python" ]; then
@@ -75,8 +80,10 @@ if [ "$(stat -c %u "${APPDATA_ROOT}/cache")" != "${RUN_UID}" ]; then
 fi
 
 if [ "${1:-}" = "--schedule" ]; then
-  ( crontab -l 2>/dev/null | grep -v "${APPDATA_ROOT}/run.sh"; echo "${CRON_LINE}" ) | crontab -
-  echo "==> Weekly run scheduled: ${CRON_LINE}"
+  ( crontab -l 2>/dev/null | grep -v -e "${APPDATA_ROOT}/run.sh" -e "${APPDATA_ROOT}/updates_email.sh"
+    echo "${CRON_LINE}"; echo "${EMAIL_CRON_LINE}" ) | crontab -
+  echo "==> Scheduled: ${CRON_LINE}"
+  echo "==>            ${EMAIL_CRON_LINE}"
 else
   echo "==> Not scheduled (pass --schedule to add the weekly cron line)."
 fi

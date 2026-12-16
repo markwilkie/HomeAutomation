@@ -511,19 +511,22 @@ PHOTOS_LINE="$(python3 photo_check.py --weekly 2>/dev/null || echo 'Photos: chec
 
 # ---- Image updates (Renovate + breaking-change reviewer, issue #39) ---------
 # Only once the reviewer has run at least once (it isn't scheduled before
-# Renovate goes live). Its --weekly output is a whole "## Image updates"
-# section; a waiting update is the only bold (actionable) line it adds.
+# Renovate goes live). Short here: the count and any reviewer problem
+# (reviewer.py --summary); the per-PR detail is the Saturday "Image updates"
+# email (renovate/updates_email.sh, Mark 2026-12-16: email size, actionability).
 RENOVATE_DIR="/mnt/data/appdata/renovate"
 IMAGE_SECTION=""
 if [ -f "${RENOVATE_DIR}/reviewer-state.json" ]; then
-  IMAGE_SECTION="$("${RENOVATE_DIR}/venv/bin/python" "${RENOVATE_DIR}/reviewer.py" --weekly 2>/dev/null)" \
+  IMAGE_SECTION="$("${RENOVATE_DIR}/venv/bin/python" "${RENOVATE_DIR}/reviewer.py" --summary 2>/dev/null)" \
     || IMAGE_SECTION="## Image updates
-- **The update reviewer failed to produce its report** (run: ${RENOVATE_DIR}/venv/bin/python ${RENOVATE_DIR}/reviewer.py --weekly)"
+- **The update reviewer failed to produce its report** (run: ${RENOVATE_DIR}/venv/bin/python ${RENOVATE_DIR}/reviewer.py --summary)"
 fi
 # Merged pins not yet running, and open rollback points (upgrade.sh, #39 step 4).
 if [ -x "${RENOVATE_DIR}/upgrade.sh" ]; then
   UPG_LINES="$(timeout 300 "${RENOVATE_DIR}/upgrade.sh" --weekly 2>/dev/null)" \
     || UPG_LINES="- **upgrade.sh --weekly failed** (run: ${RENOVATE_DIR}/upgrade.sh --status)"
+  # Top-level lines only (counts); the per-service list is in the Saturday email.
+  UPG_LINES="$(printf '%s\n' "$UPG_LINES" | grep -v '^  ')"
   IMAGE_SECTION="${IMAGE_SECTION:-## Image updates}
 ${UPG_LINES}"
 fi

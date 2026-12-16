@@ -23,13 +23,15 @@ Deterministic where it can be: digest-only rebuilds and the rules in
 sources.json need no model; HA's notes are filtered to the integrations
 loaded on wyse before the model sees them (the filter is stated in the
 comment). Everything it decides is kept in reviewer-state.json, which
---weekly turns into the Sunday email's "Image updates" section.
+--weekly turns into the Saturday "Image updates" email (updates_email.sh),
+--summary into the Sunday health email's short section.
 
 Usage (installed in /mnt/data/appdata/renovate by setup-renovate.sh):
   reviewer.py                         review open Renovate PRs (run.sh calls this after Renovate)
   reviewer.py --pr OWNER/REPO#N       review one PR, print the comment, change nothing
   reviewer.py --dep IMAGE --from V --to V   review one update, print, change nothing
-  reviewer.py --weekly                print the Sunday email section (markdown)
+  reviewer.py --weekly                print the Saturday updates email body (markdown)
+  reviewer.py --summary               print the Sunday health email's short section
 """
 from __future__ import annotations
 
@@ -834,27 +836,46 @@ def short_title(t: str) -> str:
     return re.sub(r"^(?:ghcr\.io/|mcr\.microsoft\.com/)?(?:[\w.-]+/)*([\w.-]+) to ", r"\1 to ", t)
 
 
-def weekly() -> str:
+def collect() -> dict:
+    """What the update emails report: reviewer problems, open PRs (sorted, most
+    risky first), PRs merged by the reviewer this week, updates Renovate holds
+    for approval (from each repo's Dependency Dashboard issue)."""
     st = load_state()
     now = dt.datetime.now(dt.timezone.utc)
     week_ago = now - dt.timedelta(days=7)
-    open_now = {}
+    problems = []
+    last = st.get("last_run")
+    if not last or dt.datetime.fromisoformat(last) < now - dt.timedelta(days=8):  # weekly run
+        problems.append(f"Reviewer hasn't run since {last or 'ever'} (check /mnt/data/appdata/renovate/logs)")
+    elif st.get("last_failures"):
+        problems.append(f"Reviewer: {st['last_failures']} PR(s) failed in the last run (see reviewer-state.json errors)")
+    waiting, pending = [], []
     for repo in REPOS:
         for pr in gh_pages(f"repos/{repo}/pulls?state=open"):
             if pr["head"]["ref"].startswith("renovate/"):
-                open_now[f"{repo}#{pr['number']}"] = pr
-    lines = ["## Image updates (Renovate + breaking-change review)"]
-    last = st.get("last_run")
-    if not last or dt.datetime.fromisoformat(last) < now - dt.timedelta(days=8):  # weekly run
-        lines.append(f"- **Reviewer hasn't run since {last or 'ever'}** (check /mnt/data/appdata/renovate/logs)")
-    elif st.get("last_failures"):
-        lines.append(f"- **Reviewer: {st['last_failures']} PR(s) failed in the last run** (see reviewer-state.json errors)")
-    waiting = []
-    for key, pr in open_now.items():
-        rec = st["prs"].get(key, {})
-        risk = {"high": 3, "medium": 2, "low": 1}.get((rec.get("brief") or {}).get("risk"), 2)
-        waiting.append((risk * 10 + RANK.get(rec.get("verdict"), 1), key, pr, rec))
+                key = f"{repo}#{pr['number']}"
+                rec = st["prs"].get(key, {})
+                risk = {"high": 3, "medium": 2, "low": 1}.get((rec.get("brief") or {}).get("risk"), 2)
+                waiting.append((risk * 10 + RANK.get(rec.get("verdict"), 1), key, pr, rec))
+        # Renovate's dashboard issue lists updates it holds for approval (majors,
+        # Python minors): a checkbox per branch, no PR until it's ticked.
+        for issue in gh_pages(f"repos/{repo}/issues?state=open"):
+            body = issue.get("body") or ""
+            if "pull_request" in issue or "approve-branch=" not in body:
+                continue
+            for m in re.finditer(r"<!-- approve-branch=[^>]*-->\s*(.+)", body):
+                pending.append((repo, short_title(m.group(1).strip()), issue["html_url"]))
     waiting.sort(key=lambda x: (-x[0], x[1]))
+    merged = [r for r in st["prs"].values() if r.get("merged") and dt.datetime.fromisoformat(r["merged"]) > week_ago]
+    return {"problems": problems, "waiting": waiting, "pending": pending, "merged": merged}
+
+
+def weekly(c: dict | None = None) -> str:
+    """The Saturday "Image updates" email body (markdown)."""
+    c = c or collect()
+    lines = ["## Image updates (Renovate + breaking-change review)"]
+    lines += [f"- **{p}**" for p in c["problems"]]
+    waiting = c["waiting"]
     if waiting:
         aff = sum(1 for w in waiting if w[3].get("verdict") == "affects_you")
         lines.append(f"- **{len(waiting)} update(s) waiting for you** ({aff} affect you): merge the PR on GitHub, "
@@ -871,12 +892,35 @@ def weekly() -> str:
                 summ = rec["results"][0]["summary"] if len(rec.get("results") or []) == 1 else ""
                 lines.append(f"  - [{name}]({pr['html_url']}): {v}. {summ}".rstrip())
     else:
-        lines.append("- Nothing waiting.")
-    merged = [r for r in st["prs"].values() if r.get("merged") and dt.datetime.fromisoformat(r["merged"]) > week_ago]
+        lines.append("- No PRs waiting.")
+    if c["pending"]:
+        lines.append(f"- Held by Renovate for approval ({len(c['pending'])}): no PR or review until you tick it "
+                     "on the dashboard issue")
+        for repo, title, url in c["pending"]:
+            lines.append(f"  - [{repo.split('/')[1]}: {title}]({url})")
+    merged = c["merged"]
     lines.append(f"- Merged on their own this week: {len(merged)}" + (":" if merged else "."))
     for r in merged:
         lines.append(f"  - [{r['title']}]({r['url']})")
     lines.append("- Merged pins change git only; nothing on wyse moves until an upgrade is applied.")
+    return "\n".join(lines)
+
+
+def summary(c: dict | None = None) -> str:
+    """The Sunday health email's short "Image updates" section; detail is in
+    the Saturday email."""
+    c = c or collect()
+    lines = ["## Image updates"]
+    lines += [f"- **{p}**" for p in c["problems"]]
+    w = c["waiting"]
+    if w:
+        high = sum(1 for x in w if (x[3].get("brief") or {}).get("risk") == "high")
+        lines.append(f"- **{len(w)} image update(s) waiting ({high} high risk)**: see the Saturday "
+                     "\"Image updates\" email or the PRs on GitHub.")
+    else:
+        lines.append("- No image update PRs waiting.")
+    if c["pending"]:
+        lines.append(f"- {len(c['pending'])} more held by Renovate for approval (in the Saturday email).")
     return "\n".join(lines)
 
 
@@ -887,9 +931,13 @@ def main() -> int:
     ap.add_argument("--from", dest="frm")
     ap.add_argument("--to")
     ap.add_argument("--weekly", action="store_true")
+    ap.add_argument("--summary", action="store_true")
     a = ap.parse_args()
     if a.weekly:
         print(weekly())
+        return 0
+    if a.summary:
+        print(summary())
         return 0
     if a.dep:
         ch = {"dep": a.dep, "from": a.frm, "to": a.to, "type": update_type(a.frm, a.to)}
