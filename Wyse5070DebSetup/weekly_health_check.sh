@@ -526,7 +526,7 @@ if [ -x "${RENOVATE_DIR}/upgrade.sh" ]; then
   UPG_LINES="$(timeout 300 "${RENOVATE_DIR}/upgrade.sh" --weekly 2>/dev/null)" \
     || UPG_LINES="- **upgrade.sh --weekly failed** (run: ${RENOVATE_DIR}/upgrade.sh --status)"
   # Top-level lines only (counts); the per-service list is in the Saturday email.
-  UPG_LINES="$(printf '%s\n' "$UPG_LINES" | grep -v '^  ')"
+  UPG_LINES="$(printf '%s\n' "$UPG_LINES" | grep -v '^  ' | sed 's/: apply with the command shown, or ask Claude/ (list and commands in the Saturday email)/')"
   IMAGE_SECTION="${IMAGE_SECTION:-## Image updates}
 ${UPG_LINES}"
 fi
