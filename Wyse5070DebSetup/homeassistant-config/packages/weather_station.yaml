@@ -686,7 +686,9 @@ template:
 # it), a circle when calm. Only a template
 # sensor can change its icon; state and degrees are the MQTT "Wind from" ones.
 # The tile shows `picture` (www/wind/<point>.svg, 16 points, 22.5 deg steps;
-# Mark: 8 MDI arrows were too coarse); the icon is the fallback.
+# Mark: 8 MDI arrows were too coarse); the icon is the fallback. The images
+# point DOWNWIND, the way the wind blows (Mark read an into-the-wind arrow
+# as "from the west"); <point>.svg = wind FROM <point>.
 - sensor:
   - name: Weather station wind arrow
     unique_id: weather_station_wind_arrow
