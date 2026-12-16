@@ -624,6 +624,21 @@ template:
         {% set prev = this.state | as_datetime %}
         {{ (prev if prev is not none and (boot - prev).total_seconds() | abs < 30 else boot.replace(microsecond=0)).isoformat() }}
       {% endif %}
+  # When the rain sensor (moisture grid) last turned wet; unknown while dry.
+  # A trigger-based sensor keeps its state through reloads and restarts,
+  # unlike the MQTT binary sensor's last_changed, which every deploy resets
+  # (seen 2026-12-16). Used by "Rain now".
+  - name: Weather station rain sensor wet since
+    unique_id: weather_station_rain_wet_since
+    device_class: timestamp
+    icon: mdi:water-check
+    state: >-
+      {%- set m = trigger.payload_json.moisture | default(none) -%}
+      {%- if m == 'wet' -%}
+        {{ this.state if this.state | as_datetime is not none else now().replace(microsecond=0).isoformat() }}
+      {%- elif m is none -%} {{ this.state }}
+      {%- else -%} {{ none }}
+      {%- endif -%}
 
 - sensor:
   # Empty until the window holds ~3 h of data (age_coverage_ratio), so a
@@ -728,7 +743,8 @@ template:
   # "No rain" (Mark's word, not "Dry") = no tip for 60 min. The rain sensor
   # (moisture grid) overrides (Mark): dry = "No rain" whatever the bucket
   # did; wet with no tip = "Light rain" (it feels rain before a tip fills),
-  # but only for 60 min after it turned wet, so a grid that stays wet after
+  # but only for 60 min after it turned wet ("wet since", kept through
+  # reloads), so a grid that stays wet after
   # the rain stops doesn't say "Light rain" until it dries; not reporting =
   # bucket only.
   - name: Weather station rain now
@@ -741,7 +757,9 @@ template:
       {%- set r = (state_attr('sensor.weather_station_rain_rate', 'recent') or [])
                   | selectattr(0, '>', t - 3600) | list -%}
       {%- set wet = states('binary_sensor.weather_station_raining') -%}
-      {%- set wet_for = t - as_timestamp(states.binary_sensor.weather_station_raining.last_changed, t)
+      {%- set since = states('sensor.weather_station_rain_sensor_wet_since') | as_datetime -%}
+      {%- set wet_for = (t - as_timestamp(since if since is not none
+                          else states.binary_sensor.weather_station_raining.last_changed, t))
                         if wet == 'on' else 99999 -%}
       {%- if wet == 'off' -%} No rain
       {%- elif r | length == 0 -%} {{ 'Light rain' if wet_for < 3600 else 'No rain' }}
