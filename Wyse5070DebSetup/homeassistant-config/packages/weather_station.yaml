@@ -702,8 +702,10 @@ template:
   # "Rate (now)" reads 0 in light rain (tips over 30 min apart) and after
   # every reboot (tip times are only in RAM). This uses the tips HA already
   # keeps (`recent` on the 60-min rate: [report time, rain]), so a station
-  # reboot doesn't matter. Bands as the NWS/AMS use them: light < 0.10 in/h,
-  # moderate 0.10-0.30, heavy > 0.30. Rate = the higher of the last hour's
+  # reboot doesn't matter. Bands from the AMS Glossary ("Rain"): light up to
+  # 0.10 in/h, moderate 0.11-0.30, heavy over 0.30. Its 6-minute limits
+  # (light <= 0.01 in, moderate <= 0.03 in) are finer than one 0.02 in tip,
+  # so they aren't used. Rate = the higher of the last hour's
   # rain and 4x the last 15 min's (a downpour shows within minutes). Dry =
   # no tip for 60 min. Re-evaluated every minute (now()). The rain sensor
   # (moisture grid) overrides (Mark): dry = "Dry" whatever the bucket did;
@@ -726,8 +728,8 @@ template:
       {%- set wet = states('binary_sensor.weather_station_raining') -%}
       {%- if wet == 'off' -%} Dry
       {%- elif ns.h <= 0 -%} {{ 'Light rain' if wet == 'on' else 'Dry' }}
-      {%- elif rate >= 0.30 -%} Heavy rain
-      {%- elif rate >= 0.10 -%} Moderate rain
+      {%- elif rate > 0.30 -%} Heavy rain
+      {%- elif rate > 0.10 -%} Moderate rain
       {%- else -%} Light rain
       {%- endif -%}
     attributes:
