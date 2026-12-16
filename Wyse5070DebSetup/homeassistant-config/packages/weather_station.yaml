@@ -75,10 +75,22 @@ mqtt:
     unit_of_measurement: hPa
     suggested_display_precision: 1
     device: *dev
+  # Dew point and feels like: computed here from the temperature and the
+  # approximate humidity (2026-12-15, issue #54), not the station's own
+  # dew_point / heat_index, which use the faulty BME280 humidity. Same
+  # formulas as the firmware (sensors.c: Magnus b 17.62 c 243.12; NOAA heat
+  # index). Go back to value_json.dew_point / heat_index once the humidity
+  # sensor is fixed.
   - name: Dew point
     unique_id: weather_station_dew_point
     state_topic: weatherstation/state
-    value_template: "{{ value_json.dew_point if value_json.dew_point is defined else none }}"
+    value_template: >-
+      {% if value_json.temperature is defined and value_json.humidity is defined %}
+        {% set t = value_json.temperature | float %}
+        {% set rh = [[25.3 + 0.318 * value_json.humidity, 1] | max, 100] | min %}
+        {% set g = (rh / 100) | log + 17.62 * t / (243.12 + t) %}
+        {{ (243.12 * g / (17.62 - g)) | round(2) }}
+      {% else %}{{ none }}{% endif %}
     device_class: temperature
     state_class: measurement
     unit_of_measurement: "°C"
@@ -87,7 +99,23 @@ mqtt:
   - name: Feels like
     unique_id: weather_station_heat_index
     state_topic: weatherstation/state
-    value_template: "{{ value_json.heat_index if value_json.heat_index is defined else none }}"
+    value_template: >-
+      {% if value_json.temperature is defined and value_json.humidity is defined %}
+        {% set f = value_json.temperature | float * 9 / 5 + 32 %}
+        {% set rh = [[25.3 + 0.318 * value_json.humidity, 1] | max, 100] | min %}
+        {% set hi = 0.5 * (f + 61.0 + (f - 68.0) * 1.2 + rh * 0.094) %}
+        {% if (hi + f) / 2 >= 80 %}
+          {% set hi = -42.379 + 2.04901523 * f + 10.14333127 * rh - 0.22475541 * f * rh - 0.00683783 * f * f
+                      - 0.05481717 * rh * rh + 0.00122874 * f * f * rh + 0.00085282 * f * rh * rh
+                      - 0.00000199 * f * f * rh * rh %}
+          {% if rh < 13 and 80 <= f <= 112 %}
+            {% set hi = hi - (13 - rh) / 4 * ((17 - (f - 95) | abs) / 17) | sqrt %}
+          {% elif rh > 85 and 80 <= f <= 87 %}
+            {% set hi = hi + (rh - 85) / 10 * (87 - f) / 5 %}
+          {% endif %}
+        {% endif %}
+        {{ ((hi - 32) * 5 / 9) | round(2) }}
+      {% else %}{{ none }}{% endif %}
     device_class: temperature
     state_class: measurement
     unit_of_measurement: "°C"
