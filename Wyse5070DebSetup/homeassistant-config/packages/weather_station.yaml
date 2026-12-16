@@ -715,34 +715,39 @@ template:
   # reboot doesn't matter. Bands from the AMS Glossary ("Rain"): light up to
   # 0.10 in/h, moderate 0.11-0.30, heavy over 0.30. Its 6-minute limits
   # (light <= 0.01 in, moderate <= 0.03 in) are finer than one 0.02 in tip,
-  # so they aren't used. Rate = 2x the last 30 min's rain (3+ tips =
-  # moderate, 8+ = heavy). Was max(last hour, 4x last 15 min): it said
-  # "Moderate" for 30+ min after the rain eased (Mark, 2026-12-16 15:30,
-  # looking outside: 9 tips in the hour but only 2 in the last 30 min).
-  # Dry = no tip for 60 min (and the rain sensor not wet). Re-evaluated every minute (now()). The rain sensor
-  # (moisture grid) overrides (Mark): dry = "Dry" whatever the bucket did;
-  # wet with no tip yet = "Light rain" (it feels rain before a tip fills);
-  # not reporting = bucket only.
+  # so they aren't used. Rate "now" (Mark: "now should mean now") = the
+  # last report's rain / the longer of (time since the report before it with
+  # rain) and (time since that last report), so it falls the moment tips stop
+  # coming as fast: 0.02 in / 12 min = 0.10 in/h, so after the last tip it
+  # says Light within 12 min of moderate rain stopping and Moderate within
+  # 4 min of heavy rain stopping. One tip after none in the hour counts its
+  # gap as 60 min (light). Report times are 2 min apart, so gaps are at
+  # least 120 s. Was max(last hour, 4x last 15 min), then 2x last 30 min:
+  # both kept "Moderate" for 15-30 min after the rain eased (2026-12-16).
+  # Dry = no tip for 60 min (and the rain sensor not wet).
+  # The rain sensor (moisture grid) overrides (Mark): dry = "Dry" whatever
+  # the bucket did; wet with no tip yet = "Light rain" (it feels rain before
+  # a tip fills); not reporting = bucket only.
   - name: Weather station rain now
     unique_id: weather_station_rain_now
     icon: >-
       {%- set s = states('sensor.weather_station_rain_now') -%}
       {{ 'mdi:weather-pouring' if s == 'Heavy rain' else 'mdi:weather-rainy' if s in ['Moderate rain', 'Light rain'] else 'mdi:weather-cloudy' }}
     state: >-
-      {%- set r = state_attr('sensor.weather_station_rain_rate', 'recent') or [] -%}
       {%- set t = as_timestamp(now()) -%}
-      {%- set ns = namespace(h=0, q=0) -%}
-      {%- for e in r -%}
-        {%- if e[0] > t - 3600 -%}{%- set ns.h = ns.h + e[1] -%}{%- endif -%}
-        {%- if e[0] > t - 1800 -%}{%- set ns.q = ns.q + e[1] -%}{%- endif -%}
-      {%- endfor -%}
-      {%- set rate = ns.q * 2 -%}
+      {%- set r = (state_attr('sensor.weather_station_rain_rate', 'recent') or [])
+                  | selectattr(0, '>', t - 3600) | list -%}
       {%- set wet = states('binary_sensor.weather_station_raining') -%}
       {%- if wet == 'off' -%} Dry
-      {%- elif ns.h <= 0 -%} {{ 'Light rain' if wet == 'on' else 'Dry' }}
-      {%- elif rate > 0.30 -%} Heavy rain
-      {%- elif rate > 0.10 -%} Moderate rain
-      {%- else -%} Light rain
+      {%- elif r | length == 0 -%} {{ 'Light rain' if wet == 'on' else 'Dry' }}
+      {%- else -%}
+        {%- set last = r[-1] -%}
+        {%- set gap = (last[0] - r[-2][0]) if r | length > 1 else 3600 -%}
+        {%- set rate = last[1] * 3600 / ([gap, t - last[0], 120] | max) -%}
+        {%- if rate > 0.30 -%} Heavy rain
+        {%- elif rate > 0.10 -%} Moderate rain
+        {%- else -%} Light rain
+        {%- endif -%}
       {%- endif -%}
     attributes:
       last_hour_in: >-
