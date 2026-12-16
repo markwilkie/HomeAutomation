@@ -2,7 +2,7 @@
  "_comment": [
   "Breaking-change reviewer config (reviewer.py, issue #39).",
   "merge: whether the reviewer merges PRs it finds 'probably fine' and that don't carry",
-  "the waits-for-mark label. Off until Mark has seen the first round of verdicts.",
+  "the waits-for-mark label. On since 2026-12-14.",
   "deps: where each image's release notes come from, and which slice of 'what wyse runs'",
   "the model compares them with. notes: ha | github | changelog | rule.",
   "  rule = no notes needed; 'why' is the reason given in the PR comment.",

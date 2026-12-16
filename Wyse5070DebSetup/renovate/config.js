@@ -7,7 +7,8 @@
 // Rules agreed with Mark 2026-12-13:
 // - Every image is pinned as repo:version@sha256:digest (step 1 of #39).
 // - Patch, minor and digest updates merge on their own, unless the
-//   breaking-change reviewer flags them (step 5, not built yet).
+//   breaking-change reviewer (reviewer.py, step 5, live since 2026-12-14)
+//   flags them. The reviewer does the merging, not Renovate.
 // - Always wait for Mark: Home Assistant, the radio stack (Zigbee2MQTT,
 //   Z-Wave JS UI, Matter server, OTBR, the dongle flasher), every major.
 // - Merging only changes the pin in git. Nothing is applied to wyse until
@@ -17,8 +18,8 @@
 //   the WhatsApp gateway's upstream tag). App dependencies (pip, npm) are
 //   out of scope.
 
-// Off until the breaking-change reviewer exists (step 5 of #39): without it
-// nothing would hold back a patch/minor that breaks something here.
+// Renovate's own automerge stays off: reviewer.py is the gate and merges the
+// PRs it finds "probably fine" that don't wait for Mark (sources.json "merge").
 const AUTOMERGE = false;
 
 const WAIT_FOR_MARK = 'waits-for-mark';
@@ -92,7 +93,7 @@ module.exports = {
 
   packageRules: [
     {
-      description: 'Patch, minor and digest updates merge on their own (gated by the reviewer, step 5)',
+      description: 'Patch, minor and digest updates merge on their own (the reviewer merges them, step 5)',
       matchUpdateTypes: ['patch', 'minor', 'digest'],
       automerge: AUTOMERGE,
     },
@@ -194,7 +195,7 @@ module.exports = {
       groupSlug: 'services-routine',
     },
     {
-      description: 'Majors and Python minors: no PR until ticked on the dependency dashboard (they show there and in the Sunday email)',
+      description: 'Majors and Python minors: no PR until ticked on the dependency dashboard (they show there and in the Saturday "Image updates" email)',
       matchUpdateTypes: ['major'],
       dependencyDashboardApproval: true,
     },
