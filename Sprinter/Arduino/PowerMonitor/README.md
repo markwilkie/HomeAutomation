@@ -174,6 +174,7 @@ Two sparkline graphs display power flow history:
 - The only button on the back is reset. Download mode: hold pin 6 to pin 7 while powering up (or pressing reset).
 - With a DFRobot FTDI breakout at 3.3 V, the working wiring was FTDI GND→7, TX→3, RX→4 (measured: the ROM log came through only in this order). DTR isn't needed when BOOT/reset are done by hand.
 - 2026-12-12: the van's board failed. It boot-looped, its USB failed enumeration, and over UART its ROM printed `Download boot modes disabled` with continuous `RTC_SW_SYS_RST` resets once, then nothing at all, with 3.3 V and EN high (measured). esptool never connected. The cause is unknown; the board was set aside for replacement.
+- 2026-12-16: replacement board (MAC 90:70:69:90:5C:B8, 16 MB flash, measured) flashed over its own USB-C (COM7, no BOOT/reset needed) with the core-2.0.11 build at the offsets above. It booted, joined WiFi and started BLE (measured on serial). The flashed image is archived in `%LOCALAPPDATA%\fw-archive\907069905CB8\`; the factory firmware was not saved.
 
 **WT32-SC01 Plus Touch Screen (by Wireless-Tag):**
 - ESP32S3 processor  (use esp32s3 dev module for Arduino IDE)
