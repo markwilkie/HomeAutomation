@@ -1379,8 +1379,9 @@ delay turns out to matter.
   "Calm", or "<dir> (variable)" when `wind_dir_share` < 0.4 (Mark: yes),
   attributes `calm`, `share`, `measured_s_ago`; new template sensor
   `sensor.weather_station_wind_arrow` gives the dashboard's From tile an
-  arrow pointing downwind (circle when calm; Mark asked for a direction
-  icon). Thresholds 0.5 kn / 4 readings / 0.4 are first guesses: check
+  arrow pointing toward where the wind comes from (circle when calm; Mark
+  asked for a direction icon; first drawn downwind, flipped the same day
+  because it read backwards next to "From"). Thresholds 0.5 kn / 4 readings / 0.4 are first guesses: check
   against a few days of diag. Not built into HA history: whether the
   anemometer starts turning at 0.5 kn (spec not checked).
   **Installed 2026-12-16 12:40 local** (first try; image 896,624 B, built

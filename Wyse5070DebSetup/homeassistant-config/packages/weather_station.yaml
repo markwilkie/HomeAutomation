@@ -681,8 +681,9 @@ template:
 # pressure state is in the display unit (inHg, HA converts the station's
 # hPa), so the raw change is inHg; the templates below show it in inHg and
 # name it with the UK Met Office tendency terms, which are defined in hPa.
-# The "From" tile's icon: an arrow pointing the way the wind blows (downwind,
-# as on weather maps), a circle when calm (Mark 2026-12-16). Only a template
+# The "From" tile's icon: an arrow pointing toward where the wind comes from,
+# matching the "From" label (Mark 2026-12-16: downwind read backwards next to
+# it), a circle when calm. Only a template
 # sensor can change its icon; state and degrees are the MQTT "Wind from" ones.
 - sensor:
   - name: Weather station wind arrow
@@ -694,7 +695,7 @@ template:
       {%- if is_state_attr(w, 'calm', true) or d is none -%} mdi:circle-outline
       {%- else -%} {{ ['mdi:arrow-up','mdi:arrow-top-right','mdi:arrow-right','mdi:arrow-bottom-right',
                     'mdi:arrow-down','mdi:arrow-bottom-left','mdi:arrow-left','mdi:arrow-top-left']
-                   [(((d | int + 180) % 360 + 22) % 360 / 45) | int] }} {%- endif %}
+                   [((d | int % 360 + 22) % 360 / 45) | int] }} {%- endif %}
     attributes:
       degrees: "{{ state_attr('sensor.weather_station_wind_from', 'degrees') }}"
   # "Rain now" as a word, not a number (Mark 2026-12-16): the station's
