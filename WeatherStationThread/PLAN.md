@@ -213,6 +213,9 @@ mode plus sensor quiescent current, not by bursts of 5V load.
      air** (hysteresis), Kconfig values. Check every report cycle. If the
      BME280 read fails, keep the previous state. Retune the margin after
      M8 if the box temperature turns out to track air closely.
+     **Changed in 0.9.6 (Mark, 2026-12-16):** off below **1.1 °C (34 °F)**,
+     back on only after the air has stayed above **4.4 °C (40 °F) for 2 h**
+     (see M8 "Cold-charge cutoff retuned").
    - **Fail-safe default:** pull EN to the *enabled* state in hardware, so
      if firmware hangs, charging continues rather than the station dying.
      This means the cutoff only works while firmware runs (including sleep,
@@ -470,7 +473,7 @@ Done 2026-11-16 (see Decisions). M1 can start.
   (for roof calibration), rain (in this interval), rain_tips, moisture, ldr,
   uv, uv1-3, battery, charging_enabled, low_battery_mode, interval,
   firmware_version, reset_reason, uptime, rloc16, parent_rssi.
-  Also done: cold-charge cutoff (4/7 °C, `main/charge.c`), low-battery mode
+  Also done: cold-charge cutoff (4/7 °C, `main/charge.c`; 34 °F / 40 °F for 2 h since 0.9.6), low-battery mode
   (3.55 V → 3600 s), GPIO pulse counting with the 2 s rain lockout
   (`main/pulses.c`, awake only until M3). The station also runs the M4a
   probes once after joining (`CONFIG_WS_REACH_AT_BOOT`), so flashing it
@@ -1422,6 +1425,24 @@ delay turns out to matter.
   notification). Not yet checked: the old 8-point table never had a
   roof-measured basis; whether the vane gives 8 or 16 positions (only the
   eight points were recorded).
+- **Cold-charge cutoff retuned (0.9.6, Mark 2026-12-16).** 4/7 °C had kept
+  charging off from 23:01 on 12-15 (air ~38.6 °F) through at least 12:20
+  on 12-16 (42.4 °F, under the 44.6 °F re-enable) although the night's
+  low was only ~36.4 °F (HA history, measured). New rule (`main/charge.c`,
+  Kconfig `WS_CHARGE_OFF_DECI_C` 11, `WS_CHARGE_ON_DECI_C` 44,
+  `WS_CHARGE_ON_HOLD_MIN` 120): off below 34 °F air; on again only once the
+  air has been above 40 °F for 2 h without a break. Reasoning (not
+  measured): while the air cools the lagging box is warmer than the air,
+  so cutting at 34 °F air keeps the cell above 0 °C; the risk is a sunny
+  cold morning, when the cell is still at the night's temperature, which
+  the 2-h hold covers; the panel only charges by day, so night radiative
+  cooling of the box hardly matters. A failed BME280 read keeps the state
+  and restarts the hold. After a boot charging is on only if the first
+  good reading is above 40 °F (no history), otherwise off with the hold
+  starting then. Report adds `charge_on_in_s` (0 = charging, -1 = not
+  above 40 °F, else seconds left); HA "Charging back on in". Still not
+  measured: cell vs BME280 temperature (a probe on the cell would settle
+  the margin), and how often 34-40 °F days keep charging off this winter.
 
 ---
 
@@ -1466,7 +1487,8 @@ delay turns out to matter.
    converter choice on 2026-11-25).
    Firmware-only cutoff accepted, no hardware cutoff. **Revised
    2026-11-25:** battery thermistor cut; the cutoff uses the BME280 air
-   temperature with extra margin (off < 4 °C, on > 7 °C).
+   temperature with extra margin (off < 4 °C, on > 7 °C). **Revised
+   2026-12-16 (0.9.6):** off < 34 °F, on after > 40 °F for 2 h.
 5. **Sensors:** keep all three GY-8511 UV sensors (report each, plus the
    max as `uv`) and the moisture sensor. **Changed in 0.9.4 (2026-12-15):**
    `uv` is the midday-facing sensor, not the max; the three face sunrise /

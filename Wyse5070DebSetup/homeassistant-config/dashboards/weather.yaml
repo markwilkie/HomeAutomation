@@ -410,6 +410,9 @@ views:
       entity: binary_sensor.weather_station_charging_enabled
       name: Battery cold cutoff
     - type: tile
+      entity: sensor.roof_weather_station_charging_back_on_in
+      name: Charging back on in
+    - type: tile
       entity: binary_sensor.weather_station_low_battery_mode
       name: Low battery mode
     - type: tile

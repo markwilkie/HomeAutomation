@@ -63,12 +63,15 @@ config WS_LOW_BATT_MV
 config WS_LOW_BATT_INTERVAL_S
     int "Report interval in low-battery mode, seconds"
     default 3600
-config WS_CHARGE_OFF_C
-    int "Cold-charge cutoff: stop charging below this air temperature, C"
-    default 4
-config WS_CHARGE_ON_C
-    int "Cold-charge cutoff: charge again above this air temperature, C"
-    default 7
+config WS_CHARGE_OFF_DECI_C
+    int "Cold-charge cutoff: stop charging below this air temperature, tenths of C (11 = 1.1 C = 34 F)"
+    default 11
+config WS_CHARGE_ON_DECI_C
+    int "Cold-charge cutoff: charge again once the air stays above this, tenths of C (44 = 4.4 C = 40 F)"
+    default 44
+config WS_CHARGE_ON_HOLD_MIN
+    int "Cold-charge cutoff: minutes the air must stay above the on temperature"
+    default 120
 config WS_WIND_DIR_OFFSET
     int "Wind vane mounting offset, degrees (old firmware: -70)"
     default -70

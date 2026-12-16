@@ -414,6 +414,7 @@ void station_run(void)
         cJSON_AddNumberToObject(j, "uv_sunset_mv", s.uv_mv[UV_SUNSET]);
         cJSON_AddNumberToObject(j, "battery", r2(s.battery_v));
         cJSON_AddBoolToObject(j, "charging_enabled", charge_enabled());
+        cJSON_AddNumberToObject(j, "charge_on_in_s", charge_on_in_s());   // 0.9.6: -1 = still too cold
         cJSON_AddBoolToObject(j, "low_battery_mode", low_batt);
         cJSON_AddNumberToObject(j, "interval", interval);
         cJSON_AddNumberToObject(j, "low_batt_mv", st->low_batt_mv);

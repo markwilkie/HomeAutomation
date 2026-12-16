@@ -210,6 +210,23 @@ mqtt:
     suggested_display_precision: 2
     icon: mdi:weather-pouring
     device: *dev
+  # Cold-charge cutoff countdown (firmware 0.9.6): charging comes back on once
+  # the air has stayed above 40 F for 2 h. Minutes left; 0 = charging; empty
+  # while the air is still at or below 40 F (status attribute says which).
+  - name: Charging back on in
+    unique_id: weather_station_charge_on_in
+    state_topic: weatherstation/state
+    value_template: >-
+      {% set s = value_json.charge_on_in_s if value_json.charge_on_in_s is defined else none %}
+      {{ none if s is none or s < 0 else (s / 60) | round(0) | int }}
+    json_attributes_topic: weatherstation/state
+    json_attributes_template: >-
+      {% set s = value_json.charge_on_in_s if value_json.charge_on_in_s is defined else none %}
+      {{ {'status': 'charging' if s == 0 else ('too cold (at or below 40 F)' if s == -1 else ('counting down' if s is not none else 'firmware before 0.9.6'))} | to_json }}
+    unit_of_measurement: min
+    icon: mdi:timer-sand
+    entity_category: diagnostic
+    device: *dev
   - name: Illuminance
     unique_id: weather_station_illuminance
     state_topic: weatherstation/state
