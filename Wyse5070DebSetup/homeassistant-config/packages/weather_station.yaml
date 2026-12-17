@@ -727,7 +727,8 @@ template:
   # both kept "Moderate" for 15-30 min after the rain eased (2026-12-16).
   # Rain stopped (Mark 2026-12-16: still "Light rain" 10-15 min after it
   # stopped): "No rain" once the time since the last tip is over twice the
-  # gap before it (at least 10 min), e.g. 13 min after tips 6.5 min apart.
+  # gap before it (at least 10 min), e.g. 13 min after tips 6.5 min apart;
+  # a lone tip in the hour (no gap to compare) counts for 20 min.
   # The wet rain sensor doesn't count then: the grid stays wet long after.
   # "No rain" (Mark's word, not "Dry") = no tip for 60 min. The rain sensor
   # (moisture grid) can only say "No rain" (dry = No rain whatever the
@@ -748,7 +749,7 @@ template:
       {%- else -%}
         {%- set last = r[-1] -%}
         {%- set gap = (last[0] - r[-2][0]) if r | length > 1 else 3600 -%}
-        {%- if r | length > 1 and t - last[0] > [2 * gap, 600] | max -%} No rain
+        {%- if t - last[0] > ([2 * gap, 600] | max if r | length > 1 else 1200) -%} No rain
         {%- else -%}
         {%- set rate = last[1] * 3600 / ([gap, t - last[0], 120] | max) -%}
         {%- if rate > 0.30 -%} Heavy rain
