@@ -21,7 +21,7 @@ views:
       heading: Now
       icon: mdi:thermometer
     - type: tile
-      entity: sensor.weather_station_temperature
+      entity: sensor.weather_station_temperature_trend
       name: Temperature
     - type: tile
       entity: sensor.weather_station_feels_like

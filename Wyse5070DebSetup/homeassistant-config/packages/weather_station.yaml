@@ -636,6 +636,25 @@ template:
       {% set s = states.sensor.weather_station_pressure_change_raw %}
       {% set cov = (s.attributes.age_coverage_ratio | float(0)) if s else 0 %}
       {{ (s.state | float) | round(3) if s and s.state | is_number and cov >= 0.9 else none }}
+  # Temperature with a trend icon for the dashboard tile (Mark 2026-12-16):
+  # thermometer with an up/down chevron when the last hour's change is
+  # 1.0 F or more (threshold a guess, not tuned), plain otherwise or until
+  # the 1 h window is ~full. State = the temperature, so the tile reads as
+  # before; no state_class, so it doesn't duplicate the temperature's stats.
+  - name: Weather station temperature trend
+    unique_id: weather_station_temperature_trend
+    unit_of_measurement: "°F"
+    device_class: temperature
+    state: "{{ states('sensor.weather_station_temperature') if states('sensor.weather_station_temperature') | is_number else none }}"
+    icon: >-
+      {% set s = states.sensor.weather_station_temperature_change_raw %}
+      {% set ok = s and s.state | is_number and (s.attributes.age_coverage_ratio | float(0)) >= 0.9 %}
+      {% set c = s.state | float(0) if ok else 0 %}
+      {{ 'mdi:thermometer-chevron-up' if c >= 1.0 else 'mdi:thermometer-chevron-down' if c <= -1.0 else 'mdi:thermometer' }}
+    attributes:
+      change_1h: >-
+        {% set s = states.sensor.weather_station_temperature_change_raw %}
+        {{ (s.state | float) | round(1) if s and s.state | is_number and (s.attributes.age_coverage_ratio | float(0)) >= 0.9 else none }}
   - name: Weather station pressure trend
     unique_id: weather_station_pressure_trend
     icon: >-
@@ -775,6 +794,17 @@ sensor:
   sampling_size: 2000
   keep_last_sample: true
   precision: 4
+
+- platform: statistics
+  name: Weather station temperature change raw
+  unique_id: weather_station_temperature_change_raw
+  entity_id: sensor.weather_station_temperature
+  state_characteristic: change
+  max_age:
+    hours: 1
+  sampling_size: 500
+  keep_last_sample: true
+  precision: 2
 
 utility_meter:
   weather_station_rain_today:
