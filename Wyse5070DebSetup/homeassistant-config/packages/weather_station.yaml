@@ -645,7 +645,7 @@ template:
     unique_id: weather_station_temperature_trend
     unit_of_measurement: "°F"
     device_class: temperature
-    state: "{{ states('sensor.weather_station_temperature') if states('sensor.weather_station_temperature') | is_number else none }}"
+    state: "{{ states('sensor.weather_station_temperature') | float | round(1) if states('sensor.weather_station_temperature') | is_number else none }}"
     icon: >-
       {% set s = states.sensor.weather_station_temperature_change_raw %}
       {% set ok = s and s.state | is_number and (s.attributes.age_coverage_ratio | float(0)) >= 0.9 %}
