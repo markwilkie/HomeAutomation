@@ -1121,7 +1121,8 @@ delay turns out to matter.
   measured here). Mount (Mark): on a pole on the chimney, cups ~6 ft above
   it, highest point for 200+ ft, so rooftop turbulence is unlikely. Same
   scaling as the old station (20 pulses/rev, 1.75 m/s per rev/s: Makerfabs
-  demo comment; the wiki datasheet link is dead); the ratio doesn't depend
+  demo comment; the wiki datasheet link is dead [2026-12-17: wiki moved to
+  wiki.makerfabs.com/Anemometer.html, same figures]); the ratio doesn't depend
   on it. Ruled out: slot length (LP timer tracks wall time within 0.4%,
   from the last-boot drift), contact bounce (shortest gaps 4.6-6.7 ms).
   Not ruled out: dropped pulses (low mean), spurious pulse bursts (bench:
@@ -1227,6 +1228,18 @@ delay turns out to matter.
   2-4 such hours; about the same as the 12-09 comparison (2-6 kn vs 7-23),
   so no drop. Low readings are the sheltered site. Speed calibration (1.75
   m/s per rev/s) still unverified, as above.
+- **Anemometer datasheet (2026-12-17, read from wiki.makerfabs.com/Anemometer.html
+  and the MSE02WIND store page):** power 5-30 V DC; NPN(R) pulse output
+  (RL 5.1K), PNP output = inverse; 20 pulses = 1.75 m/s at 1 rev/s,
+  resolution 0.0875 m/s per pulse/s (matches the firmware's scaling);
+  accuracy +/-(0.2 + 0.03 V) m/s (V undefined, presumably the speed); range
+  0-70 m/s; -20 to 60 C, 0-80 %RH. **Not given:** starting speed, minimum
+  supply, sensor type. **This station runs it at ~3.3 V (GPIO6), below the
+  5 V minimum.** It counts fine at 3.3 V; whether a low supply drops pulses
+  isn't covered by the rising/falling edge check (that only sees pulses the
+  sensor makes). Evidence against (measured 12-07 wind live, 0.7.9): 1 gap
+  ~2x its neighbours in 12,774, i.e. no missing-pulse pattern. A capture now
+  would re-check it on 0.9.6.
 - **Rain rate (2026-12-08, Mark):** the HA per-report rate (rain x 3600 /
   120 s) could only read 0 or multiples of 0.61 in/h (one tip per 2-min
   report); real rates that morning were ~0.15 in/h (hour) to ~0.5 in/h
@@ -1395,7 +1408,9 @@ delay turns out to matter.
   asked for a direction icon; first drawn downwind, flipped the same day
   because it read backwards next to "From"). Thresholds 0.5 kn / 4 readings / 0.4 are first guesses: check
   against a few days of diag. Not built into HA history: whether the
-  anemometer starts turning at 0.5 kn (spec not checked).
+  anemometer starts turning at 0.5 kn (spec not checked; 2026-12-17: the
+  Makerfabs datasheet gives no starting speed, see the datasheet note under
+  2026-12-17).
   **Installed 2026-12-16 12:40 local** (first try; image 896,624 B, built
   from 789f4c69, with the cold-charge cutoff in the same 0.9.6). Rollback:
   0.9.5 in `%LOCALAPPDATA%\fw-archive\10BDA3A202F0\ota-0.9.5\` and on
