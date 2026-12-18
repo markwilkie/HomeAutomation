@@ -1215,6 +1215,18 @@ delay turns out to matter.
   spread is wide (8-position vane, local terrain). **Offset changed +65 ->
   +20 (Mark, 2026-12-09 ~14:50 local);** re-check against the airports after a
   few windy days.
+- **Pulse counting and wind vs airports re-checked (2026-12-17 ~20:00 local,
+  0.9.6, measured; Mark: wind feels low).** Three reports' diag: each
+  report's counted pulses = its skipped rising edges (2079/2079,
+  1867/1866), so no falling edges missed; since boot (31 h) 1,301,369
+  counted vs 1,301,923 rising edges skipped (0.04 % apart);
+  `wind_rejected` 37 ever, `lp_restarts` 0, no LP errors, anemometer power
+  on. Counting is fine. Hourly mean vs median of Boeing Field / Sea-Tac /
+  Paine / Renton (api.weather.gov), hours with airports >= 8 kn: ours ~0.19x
+  the airports on 12-14 (n=20) and 12-17 (n=7), 0.11-0.55 on days with
+  2-4 such hours; about the same as the 12-09 comparison (2-6 kn vs 7-23),
+  so no drop. Low readings are the sheltered site. Speed calibration (1.75
+  m/s per rev/s) still unverified, as above.
 - **Rain rate (2026-12-08, Mark):** the HA per-report rate (rain x 3600 /
   120 s) could only read 0 or multiples of 0.61 in/h (one tip per 2-min
   report); real rates that morning were ~0.15 in/h (hour) to ~0.5 in/h
