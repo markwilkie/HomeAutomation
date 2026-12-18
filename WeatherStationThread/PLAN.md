@@ -1240,6 +1240,13 @@ delay turns out to matter.
   sensor makes). Evidence against (measured 12-07 wind live, 0.7.9): 1 gap
   ~2x its neighbours in 12,774, i.e. no missing-pulse pattern. A capture now
   would re-check it on 0.9.6.
+  **Re-checked (2026-12-17 20:13-20:28 local, 0.9.6 wind live, measured):**
+  19,963 gaps over 880 s, 877 messages, no sequence gaps, 0 lockout rejects,
+  0 ring overruns; mean 3.9 kn, single-gap speeds 1.7 / 4.8 / 11.6 kn
+  (p5/median/p95), max 19.3 kn. **No gap over 1.4x or under 0.6x the mean
+  of its two neighbours** (0 of 19,961), so not one missed pulse at 3.3 V;
+  gaps 8.8-408 ms. No per-revolution pattern (autocorrelation has no peak
+  at lag 20). The low readings aren't the supply voltage.
 - **Rain rate (2026-12-08, Mark):** the HA per-report rate (rain x 3600 /
   120 s) could only read 0 or multiples of 0.61 in/h (one tip per 2-min
   report); real rates that morning were ~0.15 in/h (hour) to ~0.5 in/h
