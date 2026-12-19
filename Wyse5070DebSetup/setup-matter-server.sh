@@ -71,7 +71,7 @@ set -euo pipefail
 APPDATA_ROOT="/mnt/data/appdata/matter-server"
 COMPOSE_DIR="${APPDATA_ROOT}"
 CONTAINER_NAME="matter-server"
-IMAGE="${IMAGE:-ghcr.io/matter-js/matterjs-server:1.2.8@sha256:cb5696f5d5584d63bcc22eea1565e21d0de9c41e86f212bf2fe5bce21f95897d}"
+IMAGE="${IMAGE:-ghcr.io/matter-js/matterjs-server:1.6.2@sha256:586a52ccca1f6818f852751c0df6668a5111fc25384bb24478a27b566b994dbb}"
 WEBSOCKET_PORT="5580"
 # -----------------------------------------------------------------------------
 
