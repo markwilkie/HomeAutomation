@@ -41,7 +41,7 @@ STORE_DIR="${APPDATA_ROOT}/store"
 CONTAINER_NAME="mcp-gateway-whatsapp"
 LISTEN_PORT="8606"
 REPO_URL="https://github.com/Sealjay/mcp-whatsapp.git"
-PINNED_REF="v0.6.0"
+PINNED_REF="v0.10.1"
 
 echo "==> Creating directory structure under ${APPDATA_ROOT}"
 mkdir -p "${APPDATA_ROOT}" "${STORE_DIR}"
