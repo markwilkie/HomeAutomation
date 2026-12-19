@@ -318,10 +318,17 @@ def prune_done(note: str, today: datetime.date) -> tuple[str, int]:
 DONE_MATCH_PROMPT = """Below is a personal daily brief email, then items the reader marked done.
 The next brief will leave out every item that matches a done item by what it is
 about (not exact words). For each done item, list the brief's bullets it would
-hide, quoted exactly but cut to about 120 characters. If none match, give an
-empty list and suggest a few words that would match the bullet they most likely
-meant, or "" if nothing in the brief is close. Answer JSON only:
-{"items": [{"done": "<done item as given>", "hides": ["<bullet>"], "suggest": "<words or empty>"}]}"""
+hide, quoted exactly but cut to about 120 characters. A short done item like
+"enterprise" means the bullet(s) about it in this brief, not every future
+message from Enterprise. So also give "entry": a specific name for just what
+those bullets are about (who, and the particular ask, question or problem), in
+under 12 words, that would not hide other news from the same sender or about
+the same subject, e.g. "enterprise" for a bullet about adding a rental driver
+-> "Enterprise: the add-a-rental-driver / GEICO coverage question". If none
+match, give an empty list, "entry": "", and suggest a few words that would
+match the bullet they most likely meant, or "" if nothing in the brief is close.
+Answer JSON only:
+{"items": [{"done": "<done item as given>", "hides": ["<bullet>"], "entry": "<specific name or empty>", "suggest": "<words or empty>"}]}"""
 
 
 def brief_replied_to(message_id: str) -> str:
@@ -342,28 +349,51 @@ def match_done(things: list[str], brief_text: str) -> list[dict]:
     return json.loads(text).get("items") or []
 
 
-def done_section(things: list[str], brief_text: str) -> str:
+def done_matches(things: list[str], brief_text: str) -> dict | None:
+    """The model's reading of each done item against the brief replied to,
+    keyed by the item lowercased; None without brief text or if it failed."""
+    if not things or not brief_text.strip():
+        return None
+    try:
+        return {(i.get("done") or "").strip().lower(): i for i in match_done(things, brief_text)}
+    except Exception as exc:  # the done still goes in, as typed
+        brief.log(f"replies: done preview failed: {type(exc).__name__}: {exc}")
+        return None
+
+
+def specific_done(thing: str, items: dict | None) -> str:
+    """What to store for "done <thing>": the model's specific name for the
+    bullet it matched ("done enterprise" -> "Enterprise: the
+    add-a-rental-driver question"), so later news from the same sender still
+    shows (2026-12-19). As typed when nothing matched or there's no answer."""
+    item = (items or {}).get(thing.strip().lower()) or {}
+    entry = " ".join((item.get("entry") or "").split())
+    return entry if entry and item.get("hides") else thing
+
+
+def done_section(things: list[str], brief_text: str, items: dict | None = None,
+                 said_as: dict | None = None) -> str:
     """The Markdown confirmation for done items: one line, then one bullet
     each with what it hides in the brief replied to. Without the model's
-    answer (no brief text, or the call failed) it just lists them."""
+    answer (no brief text, or the call failed) it just lists them. said_as
+    maps a stored entry back to what was typed, when they differ."""
     if not things:
         return ""
+    said_as = said_as or {}
     when = "They leave the brief from tomorrow and come off the list after 30 days."
-    items = None
-    if brief_text.strip():
-        try:
-            items = {(i.get("done") or "").strip().lower(): i for i in match_done(things, brief_text)}
-        except Exception as exc:  # the confirmation still goes out without it
-            brief.log(f"replies: done preview failed: {type(exc).__name__}: {exc}")
+    if items is None:
+        items = done_matches(things, brief_text)
     if items is None:
         return f"Marked done. {when}\n\n" + "\n".join(f"- **{t}**" for t in things)
     rows, matched = [], 0
     for thing in things:
-        item = items.get(thing.strip().lower()) or {}
+        typed = said_as.get(thing, thing)
+        item = items.get(typed.strip().lower()) or {}
         hides = [h for h in item.get("hides") or [] if h]
         if hides:
             matched += 1
-            rows.append(f"- **{thing}** hides " + " and ".join(f"\u201c{h}\u201d" for h in hides))
+            stored = f" (saved as \u201c{thing}\u201d, so other news about it still shows)" if typed != thing else ""
+            rows.append(f"- **{typed}**{stored} hides " + " and ".join(f"\u201c{h}\u201d" for h in hides))
         else:
             suggest = (item.get("suggest") or "").strip()
             rows.append(f"- **{thing}** matches nothing in that brief"
@@ -464,6 +494,16 @@ async def _main(dry_run: bool, quiet: bool) -> None:
                     elif not commands:
                         reply(m["id"], "I only understand a few commands, so nothing was changed.\n\n" + HELP.format(what=what))
                     else:
+                        # "done enterprise": store what it meant in that brief, not the bare word
+                        typed_done = [t for c, t in commands if c == "done"] if which == "brief" else []
+                        brief_text = brief_replied_to(m["id"]) if typed_done else ""
+                        matches = done_matches(typed_done, brief_text)
+                        said_as = {}
+                        for i, (c, t) in enumerate(commands):
+                            if c == "done" and which == "brief":
+                                entry = specific_done(t, matches)
+                                said_as[entry] = t
+                                commands[i] = (c, entry)
                         note_id, note, blob = await trilium_note(session, NOTES[which])
                         new_note, said, added, show = apply(which, who, note, commands, state["history"])
                         if new_note != note:
@@ -477,7 +517,7 @@ async def _main(dry_run: bool, quiet: bool) -> None:
                         done_things_added = [a["done"] for a in added if a.get("done")]
                         parts = []
                         if done_things_added:
-                            parts.append(done_section(done_things_added, brief_replied_to(m["id"])))
+                            parts.append(done_section(done_things_added, brief_text, matches, said_as))
                         other = [s for s in said if not s.startswith("Marked done: ")]
                         if other:
                             parts.append("\n".join(f"- {s}" for s in other))

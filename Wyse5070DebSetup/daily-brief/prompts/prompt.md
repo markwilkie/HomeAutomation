@@ -54,7 +54,10 @@ plan (Mark)"). Leave out of every section any item that matches one, even
 though its source still looks open. Match on what the item is about, not
 the exact words. Bring it back only when something new arrives after that
 date in the same thread or about the same thing (a new message, a new
-deadline), and then show only the new part. Entries are deleted
+deadline), and then show only the new part. An entry names one specific
+item ("Enterprise: the add-a-rental-driver / GEICO coverage question"):
+hide only that, never everything from the same sender or about the same
+subject; other Enterprise news still shows. Entries are deleted
 automatically after 30 days; never mention them in the brief.
 
 ## Sober count

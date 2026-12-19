@@ -209,3 +209,20 @@ def test_lock_lets_only_one_run_at_a_time(tmp_path, monkeypatch):
             assert not second
     with replies.locked() as again:
         assert again
+
+
+def test_done_stores_the_specific_item_not_the_bare_word(monkeypatch):
+    monkeypatch.setattr(replies, "match_done", lambda things, text: [
+        {"done": "enterprise", "hides": ["Enterprise — you asked how to add a rental driver"],
+         "entry": "Enterprise: the add-a-rental-driver / GEICO coverage question", "suggest": ""},
+        {"done": "tyrone", "hides": [], "entry": "", "suggest": ""}])
+    items = replies.done_matches(["enterprise", "tyrone"], "brief text")
+    assert replies.specific_done("Enterprise", items) == "Enterprise: the add-a-rental-driver / GEICO coverage question"
+    assert replies.specific_done("tyrone", items) == "tyrone"  # nothing matched: as typed
+    assert replies.specific_done("enterprise", None) == "enterprise"  # model down: as typed
+    entry = replies.specific_done("enterprise", items)
+    note, _, added, _ = replies.apply("brief", "Mark", BRIEF_NOTE, [("done", entry)], [])
+    assert f" {entry} (Mark)" in note and added[0]["done"] == entry
+    out = replies.done_section([entry], "brief text", items, {entry: "enterprise"})
+    assert ("- **enterprise** (saved as “Enterprise: the add-a-rental-driver / GEICO coverage question”, "
+            "so other news about it still shows) hides “Enterprise — you asked how to add a rental driver”") in out
