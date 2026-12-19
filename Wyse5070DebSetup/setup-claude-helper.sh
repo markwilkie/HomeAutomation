@@ -40,7 +40,7 @@
 set -euo pipefail
 
 # ---- Config you may want to tweak -----------------------------------------
-CLAUDE_CODE_VERSION="2.1.337"
+CLAUDE_CODE_VERSION="2.1.353"
 APPDATA_ROOT="/mnt/data/appdata/claude-helper"
 CONTAINER_NAME="claude-helper"
 MEM_LIMIT="2g"

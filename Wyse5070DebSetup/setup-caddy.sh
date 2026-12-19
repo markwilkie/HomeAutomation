@@ -151,7 +151,7 @@ echo "==> Writing ${COMPOSE_FILE}"
 tee "${COMPOSE_FILE}" > /dev/null <<EOF
 services:
   ${CONTAINER_NAME}:
-    image: caddy:2.11.4-alpine@sha256:5f5c8640aae01df9654968d946d8f1a56c497f1dd5c5cda4cf95ab7c14d58648
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     container_name: ${CONTAINER_NAME}
     restart: unless-stopped
     network_mode: host

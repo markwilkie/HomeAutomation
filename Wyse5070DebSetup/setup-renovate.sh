@@ -30,7 +30,7 @@
 set -euo pipefail
 
 APPDATA_ROOT="/mnt/data/appdata/renovate"
-IMAGE="renovate/renovate:45.32.5@sha256:96a5f517a981449ae2096c5c773056b333909859c26de77a5231af22511254ec"
+IMAGE="renovate/renovate:45.43.5@sha256:56a9f35bddccdc57cd512db4c3e6a3a9f93cf2f875e12228c7bfdba41105c98c"
 CRON_LINE="23 4 * * 6 ${APPDATA_ROOT}/run.sh >/dev/null 2>&1"
 EMAIL_CRON_LINE="0 7 * * 6 ${APPDATA_ROOT}/updates_email.sh >> ${APPDATA_ROOT}/logs/updates-email.log 2>&1"
 # Weekly (Mark, 2026-12-14: upgrades are applied by hand, so a faster cadence
