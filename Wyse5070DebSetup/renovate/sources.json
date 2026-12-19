@@ -10,7 +10,8 @@
   "usage: ha (integrations, devices), zigbee, zwave, matter, otbr, script (the setup script",
   "that runs it), dockerfile (the file the pin is in). Unknown deps get notes from the",
   "sourceUrl-less fallback: none -> couldn't tell.",
-  "files: what the image runs with (live config on wyse, or ~/github/<repo>/... in wyse's deploy clones); secret-looking values are masked."
+  "files: what the image runs with (live config on wyse, or ~/github/<repo>/... in wyse's deploy clones); secret-looking values are masked.",
+  "exposure: who can reach the running service (internet / internet with token / home network); the email's Bottom line uses it to judge urgency. Checked 2026-12-19 unless it says otherwise."
  ],
  "merge": true,
  "deps": {
@@ -18,7 +19,8 @@
    "notes": "ha",
    "usage": [
     "ha"
-   ]
+   ],
+   "exposure": "not forwarded and not behind Caddy: home network / Tailscale only."
   },
   "ghcr.io/koenkk/zigbee2mqtt": {
    "notes": "github",
@@ -29,7 +31,8 @@
    ],
    "files": [
     "~/github/HomeAutomation/Wyse5070DebSetup/setup-zigbee2mqtt.sh"
-   ]
+   ],
+   "exposure": "home network only."
   },
   "zwavejs/zwave-js-ui": {
    "notes": "github",
@@ -40,7 +43,8 @@
    ],
    "files": [
     "~/github/HomeAutomation/Wyse5070DebSetup/setup-zwave-js-ui.sh"
-   ]
+   ],
+   "exposure": "home network only."
   },
   "ghcr.io/matter-js/matterjs-server": {
    "notes": "changelog",
@@ -51,7 +55,8 @@
    "files": [
     "~/github/HomeAutomation/Wyse5070DebSetup/setup-matter-server.sh"
    ],
-   "url": "https://raw.githubusercontent.com/matter-js/matterjs-server/main/CHANGELOG.md"
+   "url": "https://raw.githubusercontent.com/matter-js/matterjs-server/main/CHANGELOG.md",
+   "exposure": "home network only."
   },
   "openthread/border-router": {
    "notes": "github",
@@ -62,21 +67,24 @@
    ],
    "files": [
     "~/github/HomeAutomation/Wyse5070DebSetup/setup-mg24-production.sh"
-   ]
+   ],
+   "exposure": "home network only (web UI 8080 not forwarded; the UI has no login anyway)."
   },
   "openthread/otbr": {
    "notes": "rule",
    "rule_types": [
     "digest"
    ],
-   "why": "legacy OTBR image used only by the rollback script setup-mg24.sh; a rebuild of the same tag"
+   "why": "legacy OTBR image used only by the rollback script setup-mg24.sh; a rebuild of the same tag",
+   "exposure": "home network only (not running)."
   },
   "ewelink/sonoff-dongle-flasher": {
    "notes": "rule",
    "rule_types": [
     "digest"
    ],
-   "why": "only runs by hand while flashing the dongle; a rebuild of the same tag"
+   "why": "only runs by hand while flashing the dongle; a rebuild of the same tag",
+   "exposure": "not running (one-off tool)."
   },
   "triliumnext/trilium": {
    "notes": "github",
@@ -87,7 +95,8 @@
    "files": [
     "~/github/HomeAutomation/Wyse5070DebSetup/setup-trilium.sh",
     "~/github/HomeAutomation/Wyse5070DebSetup/setup-mcp-gateway-trilium.sh"
-   ]
+   ],
+   "exposure": "home network only (8090 not forwarded). The internet-facing Trilium MCP gateway reaches it with an ETAPI token."
   },
   "Sealjay/mcp-whatsapp": {
    "notes": "github",
@@ -98,7 +107,8 @@
    "files": [
     "~/github/HomeAutomation/Wyse5070DebSetup/setup-mcp-gateway-whatsapp.sh",
     "~/github/HomeAutomation/Wyse5070DebSetup/mcp-whatsapp-patches/README.md"
-   ]
+   ],
+   "exposure": "INTERNET with token: via Caddy /whatsapp/<token>/mcp only."
   },
   "caddy": {
    "notes": "github",
@@ -109,7 +119,8 @@
    "files": [
     "/mnt/data/appdata/caddy/Caddyfile",
     "~/github/HomeAutomation/Wyse5070DebSetup/setup-caddy.sh"
-   ]
+   ],
+   "exposure": "INTERNET: the only internet-facing service (pfSense forwards 80/443 to it). Fronts RaceTimes (basic_auth login) and the MCP gateways (secret token in the URL path). Path-bypass probes on RaceTimes all got 401 on 2026-12-19."
   },
   "eclipse-mosquitto": {
    "notes": "changelog",
@@ -120,15 +131,18 @@
    "files": [
     "/mnt/data/appdata/mosquitto/config/mosquitto.conf",
     "~/github/HomeAutomation/Wyse5070DebSetup/setup-mosquitto.sh"
-   ]
+   ],
+   "exposure": "home network only (1883 and 9001 not forwarded). The 9001 WebSockets listener has had no client connection since July 2026 (mosquitto log)."
   },
   "nginx": {
    "notes": "rule",
-   "why": "serves only the static quick-links dashboard (no config beyond the default site)"
+   "why": "serves only the static quick-links dashboard (no config beyond the default site)",
+   "exposure": "home network only (wyse dashboard, 8085)."
   },
   "alpine": {
    "notes": "rule",
-   "why": "only used for one-off helper commands (chown, mkdir, chroot for jool)"
+   "why": "only used for one-off helper commands (chown, mkdir, chroot for jool)",
+   "exposure": "one-off helper containers and some image bases; not a running service by itself."
   },
   "python": {
    "notes": "rule",
@@ -136,7 +150,8 @@
     "patch",
     "digest"
    ],
-   "why": "Python patch releases and image rebuilds don't change the language or installed packages' compatibility"
+   "why": "Python patch releases and image rebuilds don't change the language or installed packages' compatibility",
+   "exposure": "base image of the MCP gateways (internet with token), texts-mcp and TripTracker."
   },
   "node": {
    "notes": "rule",
@@ -145,14 +160,16 @@
     "minor",
     "digest"
    ],
-   "why": "same Node.js major line (semver-compatible releases)"
+   "why": "same Node.js major line (semver-compatible releases)",
+   "exposure": "base image of claude-helper and some MCP gateways (internet with token)."
   },
   "postgis/postgis": {
    "notes": "rule",
    "rule_types": [
     "digest"
    ],
-   "why": "a rebuild of the same PostgreSQL/PostGIS version"
+   "why": "a rebuild of the same PostgreSQL/PostGIS version",
+   "exposure": "TripTracker's database; exposure not checked."
   },
   "mcr.microsoft.com/playwright/python": {
    "notes": "github",
@@ -163,7 +180,8 @@
    "files": [
     "~/github/RaceTimes/Dockerfile",
     "~/github/RaceTimes/requirements.txt"
-   ]
+   ],
+   "exposure": "INTERNET behind login: the RaceTimes app, via Caddy basic_auth."
   },
   "renovate/renovate": {
    "notes": "github",
@@ -174,7 +192,8 @@
    "files": [
     "~/github/HomeAutomation/Wyse5070DebSetup/setup-renovate.sh",
     "~/github/HomeAutomation/Wyse5070DebSetup/renovate/config.js"
-   ]
+   ],
+   "exposure": "weekly job, outbound only."
   },
   "@anthropic-ai/claude-code": {
    "notes": "github",
@@ -187,7 +206,8 @@
     "~/github/HomeAutomation/Wyse5070DebSetup/claude-helper/settings.json",
     "~/github/HomeAutomation/Wyse5070DebSetup/claude-helper/entrypoint.sh",
     "~/github/HomeAutomation/Wyse5070DebSetup/setup-claude-helper.sh"
-   ]
+   ],
+   "exposure": "claude-helper container, outbound only (Remote Control)."
   }
  }
 }

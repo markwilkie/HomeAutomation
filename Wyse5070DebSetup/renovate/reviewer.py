@@ -870,10 +870,93 @@ def collect() -> dict:
     return {"problems": problems, "waiting": waiting, "pending": pending, "merged": merged}
 
 
+HEADLINE_PROMPT = """You write the "Bottom line" at the top of the owner's weekly image-update email for his
+home server (wyse). You get every update waiting for him: its PR, the reviewer's risk/action/why/value, the
+review's findings and worth-having items (with release-note quotes), and who can reach the affected service
+("exposure"). Network fact: only ports 80/443 are forwarded from the internet, to Caddy; everything else is
+reachable from the home network only. You also get the majors Renovate holds for approval.
+
+Sort the updates into:
+- urgent: a fix for a security hole that someone on the INTERNET could use against this setup (per exposure),
+  or something on wyse that is broken now or stops working soon unless updated. Not urgent just because an
+  update is risky or a release note says "security". Usually empty.
+- important: a security fix reachable only from the home network, a fix for a problem this setup actually has
+  (named in the review), or an update another important one depends on.
+- everything else: ONE sentence under 25 words for the whole group (e.g. "Routine: no security fixes or
+  breakage; apply when convenient, Z-Wave JS UI before Home Assistant."). Don't list items one by one.
+
+Each urgent/important item: "Name (#PR): reason", under 18 words, plain English, saying who can reach it.
+Describe a security problem only in the words of the quotes (don't upgrade "potentially serious" to "code
+execution"). Use only the facts given; if exposure is unknown, say so. No item may appear in two lists."""
+
+HEADLINE_SCHEMA = {
+    "type": "object", "additionalProperties": False, "required": ["urgent", "important", "routine"],
+    "properties": {"urgent": {"type": "array", "items": {"type": "string"}},
+                   "important": {"type": "array", "items": {"type": "string"}},
+                   "routine": {"type": "string"}},
+}
+
+
+def headline(c: dict) -> list[str]:
+    """Bottom line for the top of the email: urgent / important / routine. One model call,
+    reused while the waiting PRs, their reviews and the exposure facts are unchanged."""
+    items = []
+    for _, key, pr, rec in c["waiting"]:
+        deps = {r["dep"] for r in rec.get("results", [])}
+        items.append({
+            "pr": f"#{pr['number']}" + ("" if key.startswith("markwilkie/HomeAutomation#") else f" ({key.split('/')[1]})")
+                  + f": {short_title(pr['title'])}",
+            "brief": rec.get("brief"),
+            "results": [{k: r.get(k) for k in ("dep", "from", "to", "verdict", "summary", "findings", "worth_having")}
+                        for r in rec.get("results", [])],
+            "exposure": {d: SOURCES["deps"].get(d, {}).get("exposure", "unknown") for d in deps}})
+    held = [f"{r.split('/')[1]}: {t}" for r, t, _ in c["pending"]]
+    if not items and not held:
+        return ["- Nothing waiting."]
+    text = json.dumps({"waiting": items, "held_for_approval": held}, indent=1)
+    import hashlib
+    h = hashlib.sha256((HEADLINE_PROMPT + text).encode()).hexdigest()[:16]
+    st = load_state()
+    out = (st.get("headline") or {}).get("out") if (st.get("headline") or {}).get("hash") == h else None
+    if out is None:
+        from openai import OpenAI
+        env = env_file(AZURE_ENV)
+        client = OpenAI(base_url=env["AZURE_OPENAI_BASE_URL"], api_key=env["AZURE_OPENAI_API_KEY"])
+        resp = client.responses.create(
+            model=env.get("AZURE_OPENAI_DEPLOYMENT", "gpt-6.1-sol"), reasoning={"effort": "medium"},
+            instructions=HEADLINE_PROMPT, input=text, max_output_tokens=3000,
+            text={"format": {"type": "json_schema", "name": "headline", "schema": HEADLINE_SCHEMA, "strict": True}})
+        u = resp.usage
+        SPENT["calls"] += 1
+        if u:
+            SPENT["input"] += u.input_tokens
+            SPENT["cached"] += getattr(u.input_tokens_details, "cached_tokens", 0) or 0
+            SPENT["output"] += u.output_tokens
+        SPENT["chars"] += len(HEADLINE_PROMPT) + len(text)
+        out = json.loads(resp.output_text)
+        st["headline"] = {"hash": h, "out": out, "made": dt.datetime.now(dt.timezone.utc).isoformat()}
+        save_state(st)
+    lines = []
+    if out["urgent"]:
+        lines += [f"- **Urgent: {u}**" for u in out["urgent"]]
+    else:
+        lines.append("- **Urgent:** nothing.")
+    if out["important"]:
+        lines.append("- **Important, not urgent:**")
+        lines += [f"  - {i}" for i in out["important"]]
+    lines.append(f"- **Everything else:** {out['routine']}")
+    return lines
+
+
 def weekly(c: dict | None = None) -> str:
     """The Saturday "Image updates" email body (markdown)."""
     c = c or collect()
-    lines = ["## Image updates (Renovate + breaking-change review)"]
+    lines = ["## Bottom line"]
+    try:
+        lines += headline(c)
+    except Exception as exc:  # the rest of the email still goes out
+        lines.append(f"- (Couldn't write the bottom line: {type(exc).__name__}: {str(exc)[:150]})")
+    lines += ["", "## Image updates (Renovate + breaking-change review)"]
     lines += [f"- **{p}**" for p in c["problems"]]
     waiting = c["waiting"]
     if waiting:
