@@ -29,7 +29,7 @@ set -euo pipefail
 # ---- Config you may want to tweak -----------------------------------------
 APPDATA_ROOT="/mnt/data/appdata/dashboard"
 CONTAINER_NAME="dashboard"
-IMAGE="nginx:1.27.5-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10"
+IMAGE="nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8"
 WEB_UI_PORT="8085"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LOCAL_HTML="${SCRIPT_DIR}/dashboard/index.html"

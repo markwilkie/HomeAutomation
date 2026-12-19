@@ -5,7 +5,7 @@
 FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
 
 # Pinned: the image tag is this version, so the previous image is the rollback.
-ARG CLAUDE_CODE_VERSION=2.1.337
+ARG CLAUDE_CODE_VERSION=2.1.353
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
