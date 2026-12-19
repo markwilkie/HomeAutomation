@@ -347,6 +347,22 @@ Dorr's Oct 31 WhatsApp ask to fill in Main on the crew doc was listed,
 but Todd had texted the same ask Nov 1 and I replied "doc is updated"
 Nov 3).
 
+Also ask whether later events settled it, even if nobody said so. If
+the thing the item was waiting on went ahead, the item is resolved:
+repairs moved on after an insurance review (so the approval and payment
+are sorted), "parts came in" after I asked about a part (so it was
+answered), the appointment happened (so the booking is done). Look in
+every source for what came after the item's own message. If later
+events clearly settle it, drop it. If they only probably do, don't list
+it as a to-do: put one line at the end of 💬 Catch-up as "Probably
+settled: <item> — <the later event that shows it>. Reply 'done <item>'
+if not." Redo this check every day for any item that has been listed 7+
+days (2026-12-19: "John's Frontier — check how GEICO is handling the
+canceled $4,899.39 payment" was listed 12 days in a row while the same
+bullet reported Caliber's repairs going ahead after GEICO's review, and
+"Jason hasn't answered the fender question" stayed after "parts came
+in").
+
 ### 🎯 Needs you
 Everything that needs an action or answer from me, from any source, each
 bullet ending or starting with the source in parentheses ("(text)",
