@@ -197,6 +197,12 @@ async def todo_due_tasks(session: ClientSession) -> str:
 TEXTS_OPEN_DAYS = 14  # how far back an unanswered text still counts as open (prompt.md: How long items stay)
 TEXTS_BUSY = 3  # messages since yesterday morning that make a thread "busy" (this many or more)
 TEXTS_BODY_CHARS = 280
+# 1:1 threads: what they sent after my last reply, shown nearly whole so the
+# model can tell a heartfelt message that deserves an answer from chatter
+# (2026-12-19: Karl's Dec 5 Christmas-memories letter showed as its first
+# 280 chars, read like a newsletter, and was never flagged).
+TEXTS_UNANSWERED_CHARS = 1200
+TEXTS_UNANSWERED_MAX = 3  # of their latest unanswered messages get the long cut
 TEXTS_WAITING_DAYS = 10  # prompt.md: waiting on others stays 10 days from my latest ask
 TEXTS_WAITING_CHARS = 600  # my unanswered messages are shown in full up to this
 TEXTS_WAITING_MAX = 25  # threads in awaiting_reply, newest first
@@ -282,6 +288,13 @@ async def texts_digest(session: ClientSession) -> str:
             shown = messages[-3:]
         else:
             shown = messages[-6:]
+        # their messages since my last one, in a 1:1 thread: the long cut
+        unanswered = set()
+        if not name.endswith("[group]") and not messages[-1][1]:
+            j = len(messages)
+            while j > 0 and not messages[j - 1][1]:
+                j -= 1
+            unanswered = {id(m) for m in messages[j:][-TEXTS_UNANSWERED_MAX:]}
         conversations.append(
             {
                 "name": name,
@@ -296,9 +309,11 @@ async def texts_digest(session: ClientSession) -> str:
                     {
                         "at": at.astimezone(TZ).strftime("%a %-I:%M %p"),
                         "from": "me" if mine else sender,
-                        "text": body[:TEXTS_BODY_CHARS],
+                        "text": body[:TEXTS_UNANSWERED_CHARS if id(m) in unanswered else TEXTS_BODY_CHARS],
+                        **({"unanswered": True, "chars": len(body)} if id(m) in unanswered else {}),
                     }
-                    for at, mine, sender, body in shown
+                    for m in shown
+                    for at, mine, sender, body in [m]
                 ],
             }
         )
@@ -320,7 +335,9 @@ async def texts_digest(session: ClientSession) -> str:
             break
         for conv in conversations:
             limit = keep * 5 if conv["messages_since_yesterday"] >= TEXTS_BUSY else keep
-            conv["messages"] = [{**m, "text": m["text"][:chars]} for m in conv["messages"][-limit:]]
+            # unanswered 1:1 messages keep their long cut (they're last, so the slice keeps them)
+            conv["messages"] = [m if m.get("unanswered") else {**m, "text": m["text"][:chars]}
+                                for m in conv["messages"][-max(limit, sum(1 for x in conv["messages"] if x.get("unanswered"))):]]
     # Still too big: leave out quiet threads, and say how many so a cut is
     # visible instead of mid-JSON. First those already in awaiting_reply
     # (only their lead-up is lost), then the oldest. awaiting_reply stays.

@@ -131,6 +131,16 @@ From these, find:
   closes it). Never count automated texts (verification codes,
   delivery/appointment bots, political or marketing blasts, short-code
   senders).
+  A heartfelt personal message to me counts too, even with no question:
+  love, memories, gratitude, grief, encouragement, family news shared
+  with feeling. It's open until I reply in any way after it. Judge by
+  what it says, not its length; messages marked `"unanswered": true`
+  are shown nearly whole for this (`chars` is the full length). List it
+  as e.g. "Karl — sent you a Christmas memories letter Sat 12/5; you
+  haven't replied." A poem or blessing someone shared with me counts.
+  Not "forward this to 10 friends" chain letters or group threads
+  (2026-12-19: Karl's Dec 5 letter and Dec 19 poem went unflagged
+  because neither asked anything).
 - **My unanswered asks**: my latest message asks something and nothing
   came back after it. Invitations and offers count, not just questions
   marked with "?": "come over for Thanksgiving if you're still in town",

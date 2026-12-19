@@ -75,3 +75,23 @@ def test_awaiting_thread_shows_only_the_lead_up_in_conversations(monkeypatch):
     assert isaac["my_last_messages"] == "in awaiting_reply"
     assert "quiet_conversations_left_out" not in out
     assert len(json.dumps(out, ensure_ascii=False, separators=(",", ":"))) <= brief.MAX_TOOL_OUTPUT_CHARS
+
+
+def test_unanswered_heartfelt_text_is_shown_nearly_whole(monkeypatch):
+    letter = ("Christmas Memories From the Heart. Awwww, Christmas time is here! " + "memories " * 200
+              + "Love to you all, and from the bottom of my heart, Merry Christmas!")
+    monkeypatch.setitem(CONVERSATIONS, "15", ("Karl Abel", [
+        (14, "→", "Me", "Amen and well said cuz."), (13.5, "←", "Karl Abel", "Dad and Uncle Lyle"),
+        (13, "←", "Karl Abel", letter)]))
+    monkeypatch.setitem(CONVERSATIONS, "77", ("Cousins [group]", [(2, "←", "Ann", "z" * 900)]))
+    monkeypatch.setattr(brief, "call_mcp", fake_call)
+    out = json.loads(asyncio.run(brief.texts_digest(None)))
+    convs = {c["name"]: c for c in out["conversations"]}
+    karl = convs["Karl Abel"]["messages"]
+    assert karl[0] == {"at": karl[0]["at"], "from": "me", "text": "Amen and well said cuz."}
+    assert karl[-1]["unanswered"] and karl[-1]["chars"] == len(letter)
+    assert karl[-1]["text"] == letter[:brief.TEXTS_UNANSWERED_CHARS]
+    assert karl[-2]["unanswered"]
+    # group threads keep the short cut
+    assert len(convs["Cousins [group]"]["messages"][0]["text"]) == brief.TEXTS_BODY_CHARS
+    assert "unanswered" not in convs["Cousins [group]"]["messages"][0]
