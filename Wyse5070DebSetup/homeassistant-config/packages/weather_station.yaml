@@ -744,6 +744,10 @@ template:
   # gap as 60 min (light). Report times are 2 min apart, so gaps are at
   # least 120 s. Was max(last hour, 4x last 15 min), then 2x last 30 min:
   # both kept "Moderate" for 15-30 min after the rain eased (2026-12-16).
+  # "Very light rain" (Mark 2026-12-19: the bucket isn't precise, and the
+  # usual barely-wet rain here differs from rain that gets you wet) = 0.02
+  # in/h or less, i.e. one 0.02 in tip in the hour. Not an AMS band; an old
+  # NWS San Francisco glossary had very light < 0.01 in/h.
   # Rain stopped (Mark 2026-12-16: still "Light rain" 10-15 min after it
   # stopped): "No rain" once the time since the last tip is over twice the
   # gap before it (at least 10 min), e.g. 13 min after tips 6.5 min apart;
@@ -757,7 +761,7 @@ template:
     unique_id: weather_station_rain_now
     icon: >-
       {%- set s = states('sensor.weather_station_rain_now') -%}
-      {{ 'mdi:weather-pouring' if s == 'Heavy rain' else 'mdi:weather-rainy' if s in ['Moderate rain', 'Light rain'] else 'mdi:weather-cloudy' }}
+      {{ 'mdi:weather-pouring' if s == 'Heavy rain' else 'mdi:weather-rainy' if s in ['Moderate rain', 'Light rain', 'Very light rain'] else 'mdi:weather-cloudy' }}
     state: >-
       {%- set t = as_timestamp(now()) -%}
       {%- set r = (state_attr('sensor.weather_station_rain_rate', 'recent') or [])
@@ -773,7 +777,8 @@ template:
         {%- set rate = last[1] * 3600 / ([gap, t - last[0], 120] | max) -%}
         {%- if rate > 0.30 -%} Heavy rain
         {%- elif rate > 0.10 -%} Moderate rain
-        {%- else -%} Light rain
+        {%- elif rate > 0.025 -%} Light rain
+        {%- else -%} Very light rain
         {%- endif -%}
         {%- endif -%}
       {%- endif -%}
