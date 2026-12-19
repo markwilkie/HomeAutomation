@@ -98,7 +98,7 @@ fi
 # ---- Dockerfile: upstream server (Python) + supergateway (Node) on top -----
 echo "==> Writing ${APP_DIR}/Dockerfile"
 tee "${APP_DIR}/Dockerfile" > /dev/null <<'EOF'
-FROM python:3.12.16-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+FROM python:3.12.16-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends \
       git curl ca-certificates gnupg \
