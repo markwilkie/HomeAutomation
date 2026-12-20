@@ -1488,6 +1488,22 @@ delay turns out to matter.
   above 40 °F, else seconds left); HA "Charging back on in". Still not
   measured: cell vs BME280 temperature (a probe on the cell would settle
   the margin), and how often 34-40 °F days keep charging off this winter.
+- **Pressure checked against airports, sea-level sensor added (Mark,
+  2026-12-20; HA only, firmware unchanged).** The station sends raw station
+  pressure (no sea-level reduction; HA's own elevation is 0). Compared 240
+  hourly obs 2026-12-10..20 (HA history) with Sea-Tac and Paine Field
+  altimeter settings (IEM ASOS archive), interpolated by latitude
+  (**measured**): after the NWS altimeter reduction the best-fit height is
+  47.8 m; residual sd 0.24 hPa (0.007 inHg), gain 0.9997, daily mean
+  residuals within ±0.2 hPa, no drift seen. The raw reading ran 5.45 hPa
+  (0.16 inHg) below the airports. Ground is 47.2 m (USGS EPQS); the sensor is
+  ~10 m higher on the chimney (**guess**), so the BME280 probably reads ~1 hPa
+  high — the fitted 47.8 m absorbs both. New `sensor.weather_station_sea_level_pressure`
+  (packages/weather_station.yaml) with a `label` attribute (barometer-dial
+  words: Stormy < 29.0, Rain < 29.5, Change < 30.0, Fair < 30.5, Very dry);
+  the Weather dashboard's Pressure tile and both pressure graphs use it, with
+  constant lines at 29.0 / 29.5 / 30.0 / 30.5 inHg. The 3 h trend and the
+  storm alert still use raw `sensor.weather_station_pressure`.
 
 ---
 

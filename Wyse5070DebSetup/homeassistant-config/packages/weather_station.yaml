@@ -80,6 +80,41 @@ mqtt:
     unit_of_measurement: hPa
     suggested_display_precision: 1
     device: *dev
+  # Sea-level pressure (2026-12-20, Mark): what weather reports and
+  # barometers show. "Pressure" above is the BME280's raw station pressure.
+  # NWS altimeter-setting reduction (the US "pressure" figure) with H = 47.8 m,
+  # FITTED (measured): 240 hourly obs 2026-12-10..20 vs Sea-Tac and Paine
+  # Field altimeter (interpolated by latitude, LFP is ~2/3 of the way to
+  # Paine): bias 0, sd 0.24 hPa (0.007 inHg), gain 0.9997 (no scale error),
+  # daily means within +/-0.2 hPa (12-10 -0.4, partial day). Ground is 47.2 m
+  # (USGS) and the sensor is ~10 m higher on the chimney (guess), so the BME280
+  # probably reads ~1 hPa high; H absorbs both. Re-fit if the sensor or
+  # mount changes. k = 1013.25^0.190284 * 0.0065 / 288.
+  # label: classic barometer-dial words on the national (US) sea-level
+  # scale, inHg: Stormy < 29.0, Rain 29.0-29.5, Change 29.5-30.0,
+  # Fair 30.0-30.5, Very dry >= 30.5. Same bounds as the graph lines
+  # (sensor.weather_pressure_line_*).
+  - name: Sea-level pressure
+    unique_id: weather_station_sea_level_pressure
+    state_topic: weatherstation/state
+    value_template: >-
+      {% if value_json.pressure is defined and value_json.pressure | is_number %}
+        {% set p = value_json.pressure | float - 0.3 %}
+        {{ (p * (1 + 8.42288e-05 * 47.8 / p ** 0.190284) ** (1 / 0.190284)) | round(2) }}
+      {% else %}{{ none }}{% endif %}
+    json_attributes_topic: weatherstation/state
+    json_attributes_template: >-
+      {% if value_json.pressure is defined and value_json.pressure | is_number %}
+        {% set p = value_json.pressure | float - 0.3 %}
+        {% set inhg = p * (1 + 8.42288e-05 * 47.8 / p ** 0.190284) ** (1 / 0.190284) / 33.8639 %}
+        {% set label = 'Stormy' if inhg < 29.0 else 'Rain' if inhg < 29.5 else 'Change' if inhg < 30.0 else 'Fair' if inhg < 30.5 else 'Very dry' %}
+        {{ {'label': label} | tojson }}
+      {% else %}{}{% endif %}
+    device_class: atmospheric_pressure
+    state_class: measurement
+    unit_of_measurement: hPa
+    suggested_display_precision: 1
+    device: *dev
   # Dew point and feels like: computed here from the temperature and the
   # approximate humidity (2026-12-15, issue #54), not the station's own
   # dew_point / heat_index, which use the faulty BME280 humidity. Same
@@ -626,6 +661,33 @@ template:
       {% endif %}
 
 - sensor:
+  # Constant lines for the pressure graphs at the barometer-label bounds
+  # (Sea-level pressure's `label`). HA's built-in graphs have no threshold
+  # lines, so each is a constant sensor drawn as its own series.
+  - name: Weather pressure line rain
+    unique_id: weather_pressure_line_rain
+    state: "29.0"
+    unit_of_measurement: inHg
+    device_class: atmospheric_pressure
+    state_class: measurement
+  - name: Weather pressure line change
+    unique_id: weather_pressure_line_change
+    state: "29.5"
+    unit_of_measurement: inHg
+    device_class: atmospheric_pressure
+    state_class: measurement
+  - name: Weather pressure line fair
+    unique_id: weather_pressure_line_fair
+    state: "30.0"
+    unit_of_measurement: inHg
+    device_class: atmospheric_pressure
+    state_class: measurement
+  - name: Weather pressure line very dry
+    unique_id: weather_pressure_line_very_dry
+    state: "30.5"
+    unit_of_measurement: inHg
+    device_class: atmospheric_pressure
+    state_class: measurement
   # Empty until the window holds ~3 h of data (age_coverage_ratio), so a
   # fresh start doesn't show a partial change as a 3 h one.
   - name: Weather station pressure change 3 h
