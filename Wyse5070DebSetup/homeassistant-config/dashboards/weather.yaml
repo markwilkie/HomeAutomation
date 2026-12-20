@@ -33,7 +33,7 @@ views:
       entity: sensor.weather_station_dew_point
       name: Dew point
     - type: tile
-      entity: sensor.weather_station_sea_level_pressure
+      entity: sensor.roof_weather_station_sea_level_pressure
       name: Pressure (sea level)
       state_content: [label, state]
     - type: tile
@@ -161,7 +161,7 @@ views:
       grid_options:
         columns: 6
       entities:
-      - entity: sensor.weather_station_sea_level_pressure
+      - entity: sensor.roof_weather_station_sea_level_pressure
         name: Pressure (sea level)
       - entity: sensor.weather_pressure_line_very_dry
         name: Very dry 30.5
@@ -179,7 +179,7 @@ views:
       grid_options:
         columns: 6
       entities:
-      - entity: sensor.weather_station_sea_level_pressure
+      - entity: sensor.roof_weather_station_sea_level_pressure
         name: Pressure (sea level)
       - entity: sensor.weather_pressure_line_very_dry
         name: Very dry 30.5

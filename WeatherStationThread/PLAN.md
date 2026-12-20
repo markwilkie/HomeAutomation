@@ -1498,7 +1498,7 @@ delay turns out to matter.
   residuals within ±0.2 hPa, no drift seen. The raw reading ran 5.45 hPa
   (0.16 inHg) below the airports. Ground is 47.2 m (USGS EPQS); the sensor is
   ~10 m higher on the chimney (**guess**), so the BME280 probably reads ~1 hPa
-  high — the fitted 47.8 m absorbs both. New `sensor.weather_station_sea_level_pressure`
+  high — the fitted 47.8 m absorbs both. New `sensor.roof_weather_station_sea_level_pressure`
   (packages/weather_station.yaml) with a `label` attribute (barometer-dial
   words: Stormy < 29.0, Rain < 29.5, Change < 30.0, Fair < 30.5, Very dry);
   the Weather dashboard's Pressure tile and both pressure graphs use it, with
