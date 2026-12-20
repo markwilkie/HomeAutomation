@@ -696,7 +696,7 @@ template:
     icon: mdi:gauge
     state: >-
       {% set s = states.sensor.weather_station_pressure_change_raw %}
-      {% set cov = (s.attributes.age_coverage_ratio | float(0)) if s else 0 %}
+      {% set cov = (s.attributes.get('age_coverage_ratio', 0) | float(0)) if s else 0 %}
       {{ (s.state | float) | round(3) if s and s.state | is_number and cov >= 0.9 else none }}
   # Temperature with a trend icon for the dashboard tile (Mark 2026-12-16):
   # thermometer with an up/down chevron when the last hour's change is
@@ -710,13 +710,13 @@ template:
     state: "{{ states('sensor.weather_station_temperature') | float | round(1) if states('sensor.weather_station_temperature') | is_number else none }}"
     icon: >-
       {% set s = states.sensor.weather_station_temperature_change_raw %}
-      {% set ok = s and s.state | is_number and (s.attributes.age_coverage_ratio | float(0)) >= 0.9 %}
+      {% set ok = s and s.state | is_number and (s.attributes.get('age_coverage_ratio', 0) | float(0)) >= 0.9 %}
       {% set c = s.state | float(0) if ok else 0 %}
       {{ 'mdi:thermometer-chevron-up' if c >= 1.0 else 'mdi:thermometer-chevron-down' if c <= -1.0 else 'mdi:thermometer' }}
     attributes:
       change_1h: >-
         {% set s = states.sensor.weather_station_temperature_change_raw %}
-        {{ (s.state | float) | round(1) if s and s.state | is_number and (s.attributes.age_coverage_ratio | float(0)) >= 0.9 else none }}
+        {{ (s.state | float) | round(1) if s and s.state | is_number and (s.attributes.get('age_coverage_ratio', 0) | float(0)) >= 0.9 else none }}
   - name: Weather station pressure trend
     unique_id: weather_station_pressure_trend
     icon: >-

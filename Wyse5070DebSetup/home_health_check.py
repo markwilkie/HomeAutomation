@@ -70,7 +70,7 @@ RED_ALERTS = [
     ("Chlorinator no power", "input_boolean.alert_sent_spa_fault", None, ""),
     ("Chlorinator shut down (salt over max)", "input_boolean.alert_sent_spa_salt_shutdown", None, ""),
     ("High wind", "input_boolean.alert_sent_weather_high_wind", "sensor.weather_station_wind_gust", " kn"),
-    ("Storm", "input_boolean.alert_sent_weather_storm", "sensor.weather_station_pressure", " inHg"),
+    ("Storm", "input_boolean.alert_sent_weather_storm", "sensor.roof_weather_station_sea_level_pressure", " inHg"),
     ("MiniSplit not taking Follow-Me", "input_boolean.alert_sent_minisplit_followme_not_taken",
      "sensor.mini_split_ac_bridge_temperature_1", "F"),
     ("MiniSplit room sensor problem", "input_boolean.alert_sent_minisplit_room_sensor",
@@ -307,7 +307,7 @@ def check_red_without_alert(states, latch_hist):
         ("Spa pH red", "sensor.spa_ph", lambda v: v < ph_lo or v > ph_hi, 30, "input_boolean.alert_sent_spa_ph"),
         ("Spa chlorine very low", "sensor.spa_orp", lambda v: v < orp_lo, 180, "input_boolean.alert_sent_spa_orp"),
         ("High wind", "sensor.weather_station_wind_gust", lambda v: v > gust, 0, "input_boolean.alert_sent_weather_high_wind"),
-        ("Storm (low pressure)", "sensor.weather_station_pressure", lambda v: v < pres, 0, "input_boolean.alert_sent_weather_storm"),
+        ("Storm (low pressure)", "sensor.roof_weather_station_sea_level_pressure", lambda v: v < pres, 0, "input_boolean.alert_sent_weather_storm"),
     ]
     # Chlorine-too-high is left out: its 24 h Boost/MPS skip can't be re-checked here reliably.
     hist = history([c[1] for c in checks])

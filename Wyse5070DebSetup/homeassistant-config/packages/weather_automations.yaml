@@ -587,16 +587,19 @@ automation:
   description: >-
     Replaces SmartThings "Storm Alert": low pressure, or pressure falling very
     rapidly (> 6 hPa in 3 h, sensor.weather_station_pressure_trend). One alert per storm.
+    Low = sea-level pressure (the dashboard figure) since 2026-12-20; the
+    threshold moved 29.40 -> 29.56 inHg to keep the same trigger point
+    (raw station pressure reads 0.16 inHg below sea level here).
   mode: restart
   variables:
     latch: input_boolean.alert_sent_weather_storm
     calm: >-
-      {% set p = states('sensor.weather_station_pressure') %}
+      {% set p = states('sensor.roof_weather_station_sea_level_pressure') %}
       {{ is_number(p) and p | float >= states('input_number.weather_storm_alert_pressure') | float(0)
          and not is_state('sensor.weather_station_pressure_trend', 'falling very rapidly') }}
   triggers:
   - trigger: numeric_state
-    entity_id: sensor.weather_station_pressure
+    entity_id: sensor.roof_weather_station_sea_level_pressure
     below: input_number.weather_storm_alert_pressure
     id: red
   - trigger: state
@@ -604,7 +607,7 @@ automation:
     to: falling very rapidly
     id: red
   - trigger: numeric_state
-    entity_id: sensor.weather_station_pressure
+    entity_id: sensor.roof_weather_station_sea_level_pressure
     above: input_number.weather_storm_alert_pressure
     id: clear
   - trigger: state
@@ -624,7 +627,7 @@ automation:
         data:
           title: Storm alert
           message: >-
-            Pressure {{ states('sensor.weather_station_pressure') | float(0) | round(2) }} inHg,
+            Pressure {{ states('sensor.roof_weather_station_sea_level_pressure') | float(0) | round(2) }} inHg,
             {{ states('sensor.weather_station_pressure_trend') }}
             ({{ state_attr('sensor.weather_station_pressure_trend', 'change_hpa_3h') }} hPa in 3 h).
             No more storm alerts until it has been calm for 6 h.
@@ -632,7 +635,7 @@ automation:
     - conditions: "{{ trigger.id == 'clear' and is_state(latch, 'on') and calm }}"
       sequence:
       - wait_template: >-
-          {% set p = states('sensor.weather_station_pressure') %}
+          {% set p = states('sensor.roof_weather_station_sea_level_pressure') %}
           {{ not (is_number(p) and p | float >= states('input_number.weather_storm_alert_pressure') | float(0)
              and not is_state('sensor.weather_station_pressure_trend', 'falling very rapidly')) }}
         timeout: "06:00:00"
