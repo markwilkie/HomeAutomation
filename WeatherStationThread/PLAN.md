@@ -1499,11 +1499,14 @@ delay turns out to matter.
   (0.16 inHg) below the airports. Ground is 47.2 m (USGS EPQS); the sensor is
   ~10 m higher on the chimney (**guess**), so the BME280 probably reads ~1 hPa
   high — the fitted 47.8 m absorbs both. New `sensor.roof_weather_station_sea_level_pressure`
-  (packages/weather_station.yaml) with a `label` attribute (barometer-dial
-  words: Stormy < 29.0, Rain < 29.5, Change < 30.0, Fair < 30.5, Very dry);
+  (packages/weather_station.yaml) with a `label` attribute (High >= 30.12,
+  Normal >= 29.80, Mildly low >= 29.53, Low >= 28.94, Deep low; replaced the
+  barometer-dial words the same day);
   the Weather dashboard's Pressure tile and both pressure graphs use it, with
-  constant lines at 29.0 / 29.5 / 30.0 / 30.5 inHg. The 3 h trend and the
-  storm alert still use raw `sensor.weather_station_pressure`.
+  constant lines at 29.53 / 29.80 / 30.12 inHg. The 3 h trend uses raw
+  `sensor.weather_station_pressure` (same change either way). The storm alert
+  uses the sea-level sensor: red on a > 6 hPa/3 h fall or below 29.38 inHg
+  (995 hPa), chosen on last winter's Sea-Tac obs (weather_automations.yaml).
 
 ---
 

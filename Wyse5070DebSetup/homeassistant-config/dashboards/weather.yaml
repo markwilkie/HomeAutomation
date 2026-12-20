@@ -163,14 +163,12 @@ views:
       entities:
       - entity: sensor.roof_weather_station_sea_level_pressure
         name: Pressure (sea level)
-      - entity: sensor.weather_pressure_line_very_dry
-        name: Very dry 30.5
-      - entity: sensor.weather_pressure_line_fair
-        name: Fair 30.0
-      - entity: sensor.weather_pressure_line_change
-        name: Change 29.5
-      - entity: sensor.weather_pressure_line_rain
-        name: Rain 29.0 (Stormy below)
+      - entity: sensor.weather_pressure_line_high
+        name: High above 30.12
+      - entity: sensor.weather_pressure_line_normal
+        name: Normal above 29.80
+      - entity: sensor.weather_pressure_line_low
+        name: Low below 29.53
     - type: statistics-graph
       title: Pressure, last 7 days (hourly)
       period: hour
@@ -181,14 +179,12 @@ views:
       entities:
       - entity: sensor.roof_weather_station_sea_level_pressure
         name: Pressure (sea level)
-      - entity: sensor.weather_pressure_line_very_dry
-        name: Very dry 30.5
-      - entity: sensor.weather_pressure_line_fair
-        name: Fair 30.0
-      - entity: sensor.weather_pressure_line_change
-        name: Change 29.5
-      - entity: sensor.weather_pressure_line_rain
-        name: Rain 29.0 (Stormy below)
+      - entity: sensor.weather_pressure_line_high
+        name: High above 30.12
+      - entity: sensor.weather_pressure_line_normal
+        name: Normal above 29.80
+      - entity: sensor.weather_pressure_line_low
+        name: Low below 29.53
     - type: statistics-graph
       title: Humidity, last 24 hours (5-minute)
       period: 5minute

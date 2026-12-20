@@ -587,9 +587,12 @@ automation:
   description: >-
     Replaces SmartThings "Storm Alert": low pressure, or pressure falling very
     rapidly (> 6 hPa in 3 h, sensor.weather_station_pressure_trend). One alert per storm.
-    Low = sea-level pressure (the dashboard figure) since 2026-12-20; the
-    threshold moved 29.40 -> 29.56 inHg to keep the same trigger point
-    (raw station pressure reads 0.16 inHg below sea level here).
+    Low = sea-level pressure (the dashboard figure) since 2026-12-20, red
+    below 29.38 inHg (995 hPa; Mark 2026-12-20, was 29.56). Picked on Sea-Tac
+    hourly obs Oct 2025-Mar 2026 (measured): "fall > 6 hPa/3 h or < 995" =
+    5 episodes (12-17, 12-18, 12-24, 01-04, 02-16) vs 9 for "< 1001"; a
+    3 hPa/3 h fall alone = 27 episodes, only 7 reaching < 1000. Whether
+    those 5 were the windy/damaging days is not checked.
   mode: restart
   variables:
     latch: input_boolean.alert_sent_weather_storm

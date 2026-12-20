@@ -90,10 +90,11 @@ mqtt:
   # (USGS) and the sensor is ~10 m higher on the chimney (guess), so the BME280
   # probably reads ~1 hPa high; H absorbs both. Re-fit if the sensor or
   # mount changes. k = 1013.25^0.190284 * 0.0065 / 288.
-  # label: classic barometer-dial words on the national (US) sea-level
-  # scale, inHg: Stormy < 29.0, Rain 29.0-29.5, Change 29.5-30.0,
-  # Fair 30.0-30.5, Very dry >= 30.5. Same bounds as the graph lines
-  # (sensor.weather_pressure_line_*).
+  # label (Mark 2026-12-20): sea-level bands, inHg (hPa): High >= 30.12
+  # (1020), Normal 29.80-30.12 (1009-1020), Mildly low 29.53-29.80
+  # (1000-1009), Low 28.94-29.53 (980-1000), Deep low < 28.94 (980). Graph
+  # lines at the three upper bounds (sensor.weather_pressure_line_*); none at
+  # 28.94, since Sea-Tac's lowest Oct 2025-Mar 2026 was 991 hPa (29.27).
   - name: Sea-level pressure
     unique_id: weather_station_sea_level_pressure
     state_topic: weatherstation/state
@@ -107,7 +108,7 @@ mqtt:
       {% if value_json.pressure is defined and value_json.pressure | is_number %}
         {% set p = value_json.pressure | float - 0.3 %}
         {% set inhg = p * (1 + 8.42288e-05 * 47.8 / p ** 0.190284) ** (1 / 0.190284) / 33.8639 %}
-        {% set label = 'Stormy' if inhg < 29.0 else 'Rain' if inhg < 29.5 else 'Change' if inhg < 30.0 else 'Fair' if inhg < 30.5 else 'Very dry' %}
+        {% set label = 'Deep low' if inhg < 28.94 else 'Low' if inhg < 29.53 else 'Mildly low' if inhg < 29.80 else 'Normal' if inhg < 30.12 else 'High' %}
         {{ {'label': label} | tojson }}
       {% else %}{}{% endif %}
     device_class: atmospheric_pressure
@@ -661,30 +662,24 @@ template:
       {% endif %}
 
 - sensor:
-  # Constant lines for the pressure graphs at the barometer-label bounds
+  # Constant lines for the pressure graphs at the label bounds
   # (Sea-level pressure's `label`). HA's built-in graphs have no threshold
   # lines, so each is a constant sensor drawn as its own series.
-  - name: Weather pressure line rain
-    unique_id: weather_pressure_line_rain
-    state: "29.0"
+  - name: Weather pressure line low
+    unique_id: weather_pressure_line_low
+    state: "29.53"
     unit_of_measurement: inHg
     device_class: atmospheric_pressure
     state_class: measurement
-  - name: Weather pressure line change
-    unique_id: weather_pressure_line_change
-    state: "29.5"
+  - name: Weather pressure line normal
+    unique_id: weather_pressure_line_normal
+    state: "29.80"
     unit_of_measurement: inHg
     device_class: atmospheric_pressure
     state_class: measurement
-  - name: Weather pressure line fair
-    unique_id: weather_pressure_line_fair
-    state: "30.0"
-    unit_of_measurement: inHg
-    device_class: atmospheric_pressure
-    state_class: measurement
-  - name: Weather pressure line very dry
-    unique_id: weather_pressure_line_very_dry
-    state: "30.5"
+  - name: Weather pressure line high
+    unique_id: weather_pressure_line_high
+    state: "30.12"
     unit_of_measurement: inHg
     device_class: atmospheric_pressure
     state_class: measurement
