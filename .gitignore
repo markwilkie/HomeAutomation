@@ -77,3 +77,10 @@ Sprinter/Arduino/ArduinoOutput/
 # Import Photos run logs
 cam_copy/logs/
 cam_copy/CameraCopy.log
+
+# Python caches
+__pycache__/
+
+# Local data pulls and caches (re-fetchable)
+SpaV2/analysis/ph_co2_model/hall.json
+used-car-scanner/distance_cache_*.json
