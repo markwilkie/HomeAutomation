@@ -24,7 +24,7 @@ sources.json need no model; HA's notes are filtered to the integrations
 loaded on wyse before the model sees them (the filter is stated in the
 comment). Everything it decides is kept in reviewer-state.json, which
 --weekly turns into the Saturday "Image updates" email (updates_email.sh),
---summary into the Sunday health email's short section.
+--summary into the Sunday health email (urgent items only).
 
 Usage (installed in /mnt/data/appdata/renovate by setup-renovate.sh):
   reviewer.py                         review open Renovate PRs (run.sh calls this after Renovate)
@@ -990,21 +990,22 @@ def weekly(c: dict | None = None) -> str:
 
 
 def summary(c: dict | None = None) -> str:
-    """The Sunday health email's short "Image updates" section; detail is in
-    the Saturday email."""
+    """The Sunday health email's "Image updates" section: only urgent items
+    (the Saturday email's bottom-line "urgent" list) and a broken reviewer,
+    since that would hide urgent ones. Empty output = no section (owner
+    2026-12-20: drop it from the health email unless urgent)."""
     c = c or collect()
-    lines = ["## Image updates"]
-    lines += [f"- **{p}**" for p in c["problems"]]
-    w = c["waiting"]
-    if w:
-        high = sum(1 for x in w if (x[3].get("brief") or {}).get("risk") == "high")
-        lines.append(f"- **{len(w)} image update(s) waiting ({high} high risk)**: see the Saturday "
-                     "\"Image updates\" email or the PRs on GitHub.")
-    else:
-        lines.append("- No image update PRs waiting.")
-    if c["pending"]:
-        lines.append(f"- {len(c['pending'])} more held by Renovate for approval (in the Saturday email).")
-    return "\n".join(lines)
+    lines = [f"- **{p}**" for p in c["problems"]]
+    if c["waiting"] or c["pending"]:
+        try:
+            urgent = [l for l in headline(c) if l.startswith("- **Urgent: ")]
+        except Exception as exc:
+            urgent = [f"- **Couldn't check image updates for urgent ones: {type(exc).__name__}** "
+                      "(see the Saturday \"Image updates\" email)"]
+        lines += urgent
+    if not lines:
+        return ""
+    return "\n".join(["## Image updates"] + lines + ["- Full list in the Saturday \"Image updates\" email."])
 
 
 def main() -> int:

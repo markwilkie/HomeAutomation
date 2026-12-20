@@ -37,7 +37,7 @@ EMAIL_CRON_LINE="0 7 * * 6 ${APPDATA_ROOT}/updates_email.sh >> ${APPDATA_ROOT}/l
 # only adds PR churn and model calls). Saturday 4:23, a few hours before the
 # Saturday 7:00 "Image updates" email, so it shows that morning's PRs (moved
 # from Sunday 2026-12-16 when the updates got their own email; the Sunday
-# health email keeps a one-line count).
+# health email shows only urgent ones).
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 mkdir -p "${APPDATA_ROOT}/cache" "${APPDATA_ROOT}/logs"

@@ -3,7 +3,7 @@
 # Mark with the reviewer's risk / what to check / why / value, updates
 # Renovate holds for approval, merged pins not yet applied on wyse and open
 # rollback points. Sent only when there is something to act on. The Sunday
-# health email keeps a one-line count (reviewer.py --summary).
+# health email shows only urgent ones (reviewer.py --summary).
 # Installed to /mnt/data/appdata/renovate/ by ../setup-renovate.sh; cron runs it
 # Saturdays 7:00, after Renovate's own run at 4:23 the same morning.
 #
