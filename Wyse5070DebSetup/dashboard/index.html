@@ -533,6 +533,17 @@
         </div>
       </div>
       <div class="card disabled">
+        <div class="row"><span class="name">Container boot check</span><span class="badge ok">at boot · 5 min</span></div>
+        <div class="desc">After a reboot, starts any container Docker didn't bring back (mosquitto was skipped after the
+          2026-12-20 power cuts). Every 5 min it records which containers are running; containers stopped by hand drop
+          off that list, so they stay stopped.</div>
+        <div class="meta"><code>/mnt/data/appdata/container-boot-check</code> · log <code>~/container-boot-check.log</code></div>
+        <div class="links">
+          <a href="https://github.com/markwilkie/HomeAutomation/blob/master/Wyse5070DebSetup/container_boot_check.sh" target="_blank" rel="noopener">Script</a>
+          <a href="https://github.com/markwilkie/HomeAutomation/blob/master/Wyse5070DebSetup/setup-container-boot-check.sh" target="_blank" rel="noopener">Setup</a>
+        </div>
+      </div>
+      <div class="card disabled">
         <div class="row"><span class="name">RaceTimes login alerts</span><span class="badge ok">every 5 min</span></div>
         <div class="desc">Emails Mark when anyone other than him logs in to RaceTimes (user, time, address, browser),
           from the visits the app writes to <code>logins.jsonl</code>. Uses daily-brief-cc's mailer.</div>
