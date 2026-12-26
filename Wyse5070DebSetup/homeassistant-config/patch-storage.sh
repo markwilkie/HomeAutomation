@@ -29,7 +29,7 @@ ssh "$HOST" "git -C ~/github/HomeAutomation pull -q --ff-only" || exit 1
     || { echo "wyse's clone doesn't match $patch after pulling (local branch behind GitHub?)." >&2; exit 1; }
 ssh "$HOST" "
     docker stop homeassistant >/dev/null
-    docker run --rm -v /mnt/data/appdata/homeassistant/config:/config -v $remote_patch:/patch.py python:3.14.11-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76 python3 /patch.py
+    docker run --rm -v /mnt/data/appdata/homeassistant/config:/config -v $remote_patch:/patch.py python:3.14.11-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0 python3 /patch.py
     rc=\$?
     docker start homeassistant >/dev/null
     until docker exec homeassistant python3 -c \"import urllib.request; urllib.request.urlopen('http://localhost:8123/manifest.json', timeout=3)\" 2>/dev/null; do sleep 5; done
