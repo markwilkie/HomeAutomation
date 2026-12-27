@@ -236,7 +236,15 @@ ff 03 0e 00 64 00 85 00 00 10 10 00 7a 00 00 00 00 31 68     Data response from 
   `PAPERTRAIL_TOKEN=... python3 tools/battery_count_check.py --csv log.csv --since 2026-12-28T18:00`
 - The main test is Bat1 against Bat2. One battery against its own amps isn't reliable alone: in simulation, a fridge cycling in step with the 10-minute snapshots made a healthy battery look 20-30 Ah off, while the Bat1/Bat2 comparison stayed within about 3 Ah.
 - It can't see an error that is also in the BMS's reported amps, or one that both counters share. Those need a shunt.
-- Status 2026-12-27: tested on simulated logs only, not yet on real ones (needs a Papertrail API token). Why it exists: that day Bat1 read 70% and Bat2 31%, both at 13.1 V.
+- The token is on wyse in `~/.config/powermonitor/.env`. The search API returns about an hour of logs per request, so long ranges are slow; Papertrail also has hourly archives going back a year.
+
+**Findings, 2026-12-23 to 12-27** (Bat1 is the 2023 battery, Bat2 the 2025 one; Bat1 read 69% and Bat2 31% at the end):
+- Both read 100% at 14.6 V on 12-23, so the gap built up in under four days (measured).
+- Neither BMS reports small currents: the smallest discharge logged was 0.89 A on Bat1 and 0.78 A on Bat2 (measured). While Bat2 was discharging, Bat1 read exactly 0 A in 242 of 387 readings since that full charge.
+- Bat1's percentage reads high. On 12-23 it went from 96% to 100% within 30 minutes, then kept taking 7-8 A for most of an hour; it took about 10 Ah in total where its percentage implied 4 (measured, from 10-minute snapshots).
+- Under loads of 3 A or more, Bat1 supplies about 40% and Bat2 about 60% (measured), so part of the gap is real. Cause not known: age or connection resistance are guesses.
+- True Bat1 level on 12-27 is probably 40-60%, not 69% (estimate, assuming the same 40/60 split at small loads).
+- The "hours remaining" figure doesn't use the charge left: 90.9 h x 0.89 A = 81 Ah on Bat1 and 91.0 h x 0.97 A = 88 Ah on Bat2, while the percentages were 70% and 31% (inferred from one photo and the log line nearest it). What bytes 11-13 of the 0xF0 packet really hold isn't confirmed.
 
 ## The SOK BMS Protocol
 

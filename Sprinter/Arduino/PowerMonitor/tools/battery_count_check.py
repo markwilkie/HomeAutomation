@@ -56,9 +56,11 @@ def fetch(token, start):
             t = datetime.fromisoformat(e["received_at"].replace("Z", "+00:00")).timestamp()
             if t >= start and parse(e["message"]):
                 rows[str(e["id"])] = (t, e["message"].strip())
-        if d.get("reached_beginning") or not d.get("min_id") or d["min_id"] == max_id:
-            return rows
-        if not d.get("events") and not d.get("reached_time_limit"):
+        # Pages cover about an hour each and can be empty where the van was offline,
+        # so stop on time reached, not on an empty page.
+        seen = d.get("min_time_at")
+        if d.get("reached_beginning") or not d.get("min_id") or d["min_id"] == max_id or not seen \
+                or datetime.fromisoformat(seen.replace("Z", "+00:00")).timestamp() <= start + 1:
             return rows
         max_id = d["min_id"]
         time.sleep(0.5)
@@ -160,6 +162,16 @@ def report(rows, capacity):
     if both:
         a1, a2 = (sum(x) / len(both) for x in zip(*both))
         print(f"\nAverage amps, same moments: Bat1 {a1:+.2f}, Bat2 {a2:+.2f}")
+    for b in (0, 1):
+        busy = [p for _, p in data if p[b][2] and p[1 - b][2] and p[1 - b][1] < 0]
+        zero = sum(p[b][1] == 0 for p in busy)
+        steps = [abs(p[b][1]) for _, p in data if p[b][1]]
+        if busy and steps:
+            print(f"Bat{b + 1} reads exactly 0 A in {zero} of {len(busy)} readings while the other "
+                  f"discharges; smallest non-zero reading {min(steps):.2f} A")
+            if zero > 0.25 * len(busy):
+                print(f"  -> Bat{b + 1} likely misses small loads, so its percentage reads high "
+                      "even if it matches its amps")
     if rel["hours"]:
         print(f"Bat1 vs Bat2 (main test): {rel['diff']:+.1f} +/- {rel['err']:.1f} Ah over "
               f"{rel['hours']:.1f} h, {rel['diff'] / rel['hours'] * 24 * 100 / capacity:+.2f} % per day")
