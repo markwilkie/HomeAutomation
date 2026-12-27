@@ -228,6 +228,16 @@ ff 03 0e 00 64 00 85 00 00 10 10 00 7a 00 00 00 00 31 68     Data response from 
                                                              Renogy BT app does
 ```
 
+## Checking the BMS charge counters
+
+`tools/battery_count_check.py` checks whether Bat1 and Bat2's percentages are being counted properly. It reads the 10-minute `Status:` lines from Papertrail, adds up each battery's logged amps and compares the total with how far its percentage moved.
+
+- Start it after a full charge (both at 100%) and give it at least 48 hours, better 5 days or more:
+  `PAPERTRAIL_TOKEN=... python3 tools/battery_count_check.py --csv log.csv --since 2026-12-28T18:00`
+- The main test is Bat1 against Bat2. One battery against its own amps isn't reliable alone: in simulation, a fridge cycling in step with the 10-minute snapshots made a healthy battery look 20-30 Ah off, while the Bat1/Bat2 comparison stayed within about 3 Ah.
+- It can't see an error that is also in the BMS's reported amps, or one that both counters share. Those need a shunt.
+- Status 2026-12-27: tested on simulated logs only, not yet on real ones (needs a Papertrail API token). Why it exists: that day Bat1 read 70% and Bat2 31%, both at 13.1 V.
+
 ## The SOK BMS Protocol
 
 SOK batteries ship with a Bluetooth-enabled BMS (Battery Management System). The protocol was reverse-engineered by capturing traffic from the SOK mobile app.
