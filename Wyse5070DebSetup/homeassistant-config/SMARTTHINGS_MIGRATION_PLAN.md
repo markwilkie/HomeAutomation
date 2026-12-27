@@ -61,9 +61,13 @@ Facts that shape the plan [measured]:
   not published by SmartThings (one forum user quotes GBP 59.88/year, unverified). The SmartThings
   app and the hub's local routines stay free. wyse runs HA 2026.8.0 with the cloud-linked
   SmartThings integration [measured], so everything HA sees through SmartThings goes dark on the
-  15th unless the plan is bought or that device has already moved. **Open decision (Mark):** buy
-  the plan as a bridge, rush steps 1-4, or let it lapse. The SmartThings CLI used in this plan may
-  be affected too [guess].
+  15th unless the plan is bought or that device has already moved. ~~Open decision (Mark): buy
+  the plan as a bridge, rush steps 1-4, or let it lapse.~~ **Decided 2026-12-27 (Mark): let it
+  lapse.** HA's SmartThings integration has failed setup since 2026-12-20 14:30 (`subscription_id`
+  missing from `create_subscription`, HA log) [measured]; whether that is the paywall is a
+  [guess]. Its devices staying unavailable is expected until each is migrated; don't treat them as
+  a fault (history/power-outage-2026-12-20.md). The SmartThings CLI used in this plan may be
+  affected too [guess].
 - ST app-made routines are invisible to the public API (history/smartthings-routines-2026-12-07.md),
   so turning them off is done on my.smartthings.com (Claude via Chrome if signed in) or in the app.
 
