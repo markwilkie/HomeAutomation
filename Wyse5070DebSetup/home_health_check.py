@@ -15,6 +15,17 @@ actionable items are flagged; weekly_health_check.sh repeats every flagged
 line in a list at the top (owner 2026-12-13). Cleared alerts and OTA
 restarts are not actionable.
 
+Grid outages (owner 2026-12-27, history/power-outage-2026-12-20.md): the
+house has a generator that powers wyse but not the MiniSplit or the spa.
+A stretch where both of those are unavailable AND wyse lost power is a
+grid outage; what it causes (wyse reboots, devices offline, the weather
+station hunting for a Thread parent, the MiniSplit's restart) is listed
+but not flagged. Both conditions are needed so a Thread/OTBR fault (devices
+gone, wyse up) still flags. Its windows go out on an OUTAGES= line for
+weekly_health_check.sh's reboot check. SmartThings devices are offline on
+purpose (left to lapse 2026-12-27, SMARTTHINGS_MIGRATION_PLAN.md): one
+unflagged line.
+
 Data: HA REST API (current state, 7 days of history, logbook) with the
 token in /mnt/data/appdata/homeassistant/.env; HA's long-term hourly
 statistics (read-only from the recorder DB, via docker exec) for hourly
@@ -23,7 +34,7 @@ min/mean/max. HA keeps 10 days of detailed history (recorder default).
 Thresholds below are marked (fitted) when set from this home's data, or
 (guess) when not; re-fit the guesses after a few weeks of reports.
 
-Usage: home_health_check.py            # the sections + FLAGS line
+Usage: home_health_check.py            # the sections + OUTAGES and FLAGS lines
 """
 import datetime as dt
 import json
@@ -61,6 +72,11 @@ MS_OVERRIDES_YELLOW = 3          # (guess) manual overrides/week = schedule not 
 # Devices
 BATTERY_YELLOW_PCT = 20          # (guess)
 UNAVAILABLE_YELLOW_H = 1.0       # (guess) total hours unavailable this week
+# Grid outages
+GRID_ONLY = ["climate.mini_split_ac_bridge_thermostat_1", "binary_sensor.spa_readings_live"]
+GRID_MIN_H = 0.5                 # (guess) both grid-only devices out at least this long
+GRID_MERGE_MIN = 15              # (guess) join pieces split by brief returns / wyse restarts
+GRID_RECOVERY_H = 3              # (guess) after the grid returns, devices rejoin (spa took 2.3 h on 2026-12-23)
 
 # Red alerts: (label, latch, sensor for the value, unit).
 RED_ALERTS = [
@@ -86,6 +102,7 @@ START = NOW - dt.timedelta(days=DAYS)
 LOCAL = dt.datetime.now().astimezone().tzinfo
 flags = 0
 out = []
+OUTAGES = []   # [(start, end)] grid outages in the window, utc; end = grid back
 
 
 def flag(text):
@@ -222,21 +239,31 @@ print(json.dumps(out))
 
 
 def unavailable_hours():
-    """{entity: hours unavailable in the window}, from the recorder (all entities)."""
+    """{entity: hours unavailable in the window, not counting grid outages (+ recovery)},
+    from the recorder (all entities)."""
     script = r"""
 import json, sqlite3, sys, time
 c = sqlite3.connect("file:/config/home-assistant_v2.db?mode=ro", uri=True)
 now = time.time(); since = now - float(sys.argv[1]) * 86400
+skip = json.loads(sys.argv[2])
 rows = c.execute('''
   with s as (
     select m.entity_id e, st.state v, st.last_updated_ts t,
            lead(st.last_updated_ts, 1, ?) over (partition by st.metadata_id order by st.last_updated_ts) t2
     from states st join states_meta m on m.metadata_id = st.metadata_id)
-  select e, sum(min(t2, ?) - max(t, ?)) / 3600.0 from s
-  where v = 'unavailable' and t2 > ? group by e''', (now, now, since, since)).fetchall()
-print(json.dumps(dict(rows)))
+  select e, max(t, ?), min(t2, ?) from s
+  where v = 'unavailable' and t2 > ?''', (now, since, now, since)).fetchall()
+out = {}
+for e, a, b in rows:
+    sec = b - a
+    for sa, sb in skip:
+        sec -= max(0, min(b, sb) - max(a, sa))
+    out[e] = out.get(e, 0) + max(sec, 0) / 3600.0
+print(json.dumps(out))
 """
-    res = subprocess.run(["docker", "exec", "-i", "homeassistant", "python3", "-", str(DAYS)],
+    grace = dt.timedelta(hours=GRID_RECOVERY_H)
+    skip = json.dumps([(a.timestamp(), (b + grace).timestamp()) for a, b in OUTAGES])
+    res = subprocess.run(["docker", "exec", "-i", "homeassistant", "python3", "-", str(DAYS), skip],
                          input=script, capture_output=True, text=True, timeout=300, check=True)
     return json.loads(res.stdout)
 
@@ -247,6 +274,66 @@ def when(t):
 
 def dur(h):
     return f"{h * 60:.0f} min" if h < 1 else f"{h:.1f} h"
+
+
+def in_outage(t, grace_h=GRID_RECOVERY_H):
+    """t falls in a grid outage or the recovery time after it."""
+    return any(a <= t <= b + dt.timedelta(hours=grace_h) for a, b in OUTAGES)
+
+
+def outside_outage_h(a, b, grace_h=GRID_RECOVERY_H):
+    """Hours of [a, b) not covered by a grid outage (+ recovery)."""
+    sec = (b - a).total_seconds()
+    for oa, ob in OUTAGES:
+        ob = ob + dt.timedelta(hours=grace_h)
+        lo, hi = max(a, oa), min(b, ob)
+        if hi > lo:
+            sec -= (hi - lo).total_seconds()
+    return max(sec, 0) / 3600
+
+
+def wyse_down():
+    """[(stopped, booted)] utc: gaps between wyse's boots, from the journal."""
+    res = subprocess.run(["sudo", "-n", "journalctl", "--list-boots", "--no-pager", "-q", "-o", "json"],
+                         capture_output=True, text=True, timeout=60, check=True)
+    boots = sorted(json.loads(res.stdout), key=lambda b: b["index"])
+    t = lambda us: dt.datetime.fromtimestamp(us / 1e6, dt.timezone.utc)
+    return [(t(p["last_entry"]), t(c["first_entry"])) for p, c in zip(boots, boots[1:])]
+
+
+def find_grid_outages():
+    """Grid outages overlapping the window (see the header)."""
+    hist = history(GRID_ONLY)
+    per = [runs(segments(hist.get(e, [])), lambda s: s == "unavailable", 0) for e in GRID_ONLY]
+    both = per[0]
+    for other in per[1:]:
+        both = [(max(a, c), min(b, d)) for a, b in both for c, d in other if min(b, d) > max(a, c)]
+    gaps = [(a, b) for a, b in wyse_down() if b >= START]
+    pieces = sorted([(a, b, "dev") for a, b in both] + [(a, b, "wyse") for a, b in gaps])
+    merged = []
+    for a, b, k in pieces:
+        if merged and a <= merged[-1][1] + dt.timedelta(minutes=GRID_MERGE_MIN):
+            m = merged[-1]
+            m[1] = max(m[1], b)
+            m[2].add(k)
+            if k == "dev":
+                m[3] += (b - a).total_seconds() / 3600
+        else:
+            merged.append([a, b, {k}, (b - a).total_seconds() / 3600 if k == "dev" else 0])
+    return [(a, b) for a, b, kinds, dev_h in merged if kinds == {"dev", "wyse"} and dev_h >= GRID_MIN_H]
+
+
+def section_power(states):
+    out.append("")
+    out.append("## Power")
+    if not OUTAGES:
+        info("No grid outage this week.")
+        return
+    for a, b in OUTAGES:
+        info(f"Grid outage: {when(a)} to {when(b)} ({dur((b - a).total_seconds() / 3600)}). MiniSplit and spa "
+             "were off; wyse ran when the generator did.")
+    info(f"What it caused (wyse reboots, devices offline, weather-station signal, MiniSplit restart, "
+         f"up to {GRID_RECOVERY_H} h after the grid returned) is listed below but not flagged.")
 
 
 # --- Sections -----------------------------------------------------------------
@@ -364,7 +451,7 @@ def section_spa(states):
             flag(f"{line}{trend} (still green; heading out).")
         else:
             info(line + ".")
-        off = hours(segs, lambda s: num(s) is None)
+        off = sum(outside_outage_h(a, b) for a, b, s in segs if num(s) is None)
         if name == "pH" and off >= SPA_OFFLINE_YELLOW_H:
             flag(f"Spa Monitor: no pH reading for {dur(off)} this week")
         vals = [num(s) for a, b, s in segs if num(s) is not None]
@@ -438,14 +525,25 @@ def section_weather(states):
     info(f"Charging blocked by the cold cutoff (air below 4 C) for {blocked:.0f} h this week.")
     rs = st["sensor.weather_station_thread_parent_rssi"]
     if rs:
-        means = [me for _, _, me, _ in rs if me is not None]
-        weak = sum(1 for m in means if m < WX_RSSI_WEAK)
-        worst = min(mn for _, mn, _, _ in rs if mn is not None)
-        rloc = [s for _, s in hist.get("sensor.weather_station_thread_rloc16", []) if s not in ("unavailable", "unknown")]
-        changes = sum(1 for a, b in zip(rloc, rloc[1:]) if a != b)
-        line = (f"Signal (Thread parent RSSI): median {statistics.median(means):.0f} dBm, worst {worst:.0f}; "
-                f"{weak} h below {WX_RSSI_WEAK}; {changes} parent change(s)")
-        (flag if weak >= WX_RSSI_WEAK_HOURS else info)(line + ("" if weak < WX_RSSI_WEAK_HOURS else " -- weak link"))
+        # Hours in a grid outage don't count: the station is on its battery and hunts
+        # for a parent while the grid-powered Thread routers are off (2026-12-20: 11 of
+        # its 12 weak hours).
+        hour = dt.timedelta(hours=1)
+        normal = [r for r in rs if outside_outage_h(r[0], r[0] + hour) > 0]
+        n_out = len(rs) - len(normal)
+        means = [me for _, _, me, _ in normal if me is not None]
+        rloc = [(t, s) for t, s in hist.get("sensor.weather_station_thread_rloc16", [])
+                if s not in ("unavailable", "unknown")]
+        changes = sum(1 for (_, a), (t, b) in zip(rloc, rloc[1:]) if a != b and not in_outage(t))
+        if means:
+            weak = sum(1 for m in means if m < WX_RSSI_WEAK)
+            worst = min(mn for _, mn, _, _ in normal if mn is not None)
+            line = (f"Signal (Thread parent RSSI): median {statistics.median(means):.0f} dBm, worst {worst:.0f}; "
+                    f"{weak} h below {WX_RSSI_WEAK}; {changes} parent change(s)"
+                    + (f" (not counting {n_out} h of grid outage)" if n_out else ""))
+            (flag if weak >= WX_RSSI_WEAK_HOURS else info)(line + ("" if weak < WX_RSSI_WEAK_HOURS else " -- weak link"))
+        else:
+            info(f"Signal (Thread parent RSSI): only grid-outage hours this week ({n_out} h), not judged.")
     off_runs = runs(segments(hist.get("binary_sensor.weather_station_online", [])), lambda s: s != "on",
                     WX_OFFLINE_EPISODE_MIN)
     if off_runs:
@@ -470,17 +568,20 @@ def section_weather(states):
     fw_changes = [(t, a, b) for (_, a), (t, b) in zip(fw, fw[1:]) if a != b]
     is_ota = lambda t: any(abs((tc - t).total_seconds()) <= 900 for tc, _, _ in fw_changes)
     ota = [x for x in reasons if is_ota(x[0])]
-    other = [x for x in reasons if not is_ota(x[0])]
+    grid = [x for x in reasons if not is_ota(x[0]) and in_outage(x[0])]
+    other = [x for x in reasons if not is_ota(x[0]) and not in_outage(x[0])]
     bad = [x for x in other if x[1] in WX_BAD_RESETS]
     fw_now = states.get("sensor.weather_station_firmware", {}).get("state")
     week_fw = [(a, b) for t, a, b in fw_changes if t >= START]
     upd = "firmware updates" + (f" {week_fw[0][0]} -> {week_fw[-1][1]}" if week_fw else "")
+    expected = ", ".join(x for x in (f"{len(ota)} {upd}" if ota else "",
+                                     f"{len(grid)} during the grid outage" if grid else "") if x)
     if not reasons:
         text = "Restarts: 0"
     elif not other:
-        text = f"Restarts: {len(reasons)}, all expected ({upd})"
+        text = f"Restarts: {len(reasons)}, all expected ({expected})"
     else:
-        text = (f"Restarts: {len(reasons)}" + (f" -- {len(ota)} expected ({upd})" if ota else "") +
+        text = (f"Restarts: {len(reasons)}" + (f" -- expected: {expected}" if expected else "") +
                 f"; {len(other)} unexpected: " + ", ".join(f"{when(t)} {r}" for t, r in other))
     many = len(other) >= WX_RESTARTS_YELLOW
     (flag if bad or many else info)(text + (" -- crash/power restarts" if bad else "") +
@@ -521,10 +622,13 @@ def section_minisplit(states):
     hist = history(["sensor.minisplit_outage_status", "sensor.minisplit_thread_rssi"])
     outs = [(t, s) for t, s in hist.get("sensor.minisplit_outage_status", [])
             if t >= START and s not in ("Clear", "unavailable", "unknown")]
+    grid = [x for x in outs if in_outage(x[0])]     # the unit restarting when the grid returns
+    outs = [x for x in outs if not in_outage(x[0])]
+    note = f" ({len(grid)} more as the grid came back, not counted)" if grid else ""
     if outs:
-        flag(f"Outages: {len(outs)} -- " + ", ".join(f"{when(t)} {s}" for t, s in outs))
+        flag(f"Outages: {len(outs)} -- " + ", ".join(f"{when(t)} {s}" for t, s in outs) + note)
     else:
-        info("Outages: none.")
+        info("Outages: none" + note + ".")
     segs = segments(hist.get("sensor.minisplit_thread_rssi", []))
     med = weighted_median(segs)
     if med is not None:
@@ -563,9 +667,17 @@ def section_devices(states):
     else:
         info(f"Batteries: all at {BATTERY_YELLOW_PCT}% or more.")
     unav = unavailable_hours()
+    # From the entity registry: integration_entities() is empty while the integration fails to load.
+    reg = subprocess.run(["docker", "exec", "homeassistant", "python3", "-c",
+                          "import json; print(json.dumps([e['entity_id'] for e in json.load(open("
+                          "'/config/.storage/core.entity_registry'))['data']['entities'] "
+                          "if e['platform'] == 'smartthings']))"],
+                         capture_output=True, text=True, timeout=60, check=True)
+    st_ents = set(json.loads(reg.stdout))
+    st_off = sorted({names[e] for e in st_ents if e in names and states.get(e, {}).get("state") == "unavailable"})
     by_dev = {}
     for eid, h in unav.items():
-        if eid in names:
+        if eid in names and eid not in st_ents:
             by_dev[names[eid]] = max(by_dev.get(names[eid], 0), h)
     all_week = sorted(n for n, h in by_dev.items() if h >= DAYS * 24 - 1)
     this_week = sorted(((n, h) for n, h in by_dev.items() if UNAVAILABLE_YELLOW_H <= h < DAYS * 24 - 1),
@@ -573,10 +685,13 @@ def section_devices(states):
     if this_week:
         flag("Offline this week: " + ", ".join(f"{n} ({dur(h)})" for n, h in this_week))
     else:
-        info(f"No device went offline for {dur(UNAVAILABLE_YELLOW_H)}+ this week.")
+        info(f"No device went offline for {dur(UNAVAILABLE_YELLOW_H)}+ this week"
+             + (" (outside the grid outage)." if OUTAGES else "."))
     if all_week:
-        info(f"Offline all week ({len(all_week)}, not counted -- known dead or not yet moved from SmartThings?): "
-             + ", ".join(all_week))
+        info(f"Offline all week ({len(all_week)}, not counted -- known dead?): " + ", ".join(all_week))
+    if st_off:
+        info(f"SmartThings: {len(st_off)} devices offline, expected -- left to lapse until each is moved "
+             "(SMARTTHINGS_MIGRATION_PLAN.md): " + ", ".join(st_off))
 
 
 def main():
@@ -587,8 +702,13 @@ def main():
     except Exception as e:  # HA down is itself the finding
         print("## Home Assistant\n- **Couldn't read Home Assistant: " + str(e)[:200] + "**\nFLAGS=1")
         return
+    global OUTAGES
+    try:
+        OUTAGES = find_grid_outages()
+    except Exception as e:
+        flag(f"Grid-outage check failed to run ({type(e).__name__}: {str(e)[:150]}); outage effects may be flagged")
     urgent_block = []
-    for name, fn in (("urgent", None), ("spa", section_spa), ("weather", section_weather),
+    for name, fn in (("urgent", None), ("power", section_power), ("spa", section_spa), ("weather", section_weather),
                      ("minisplit", section_minisplit), ("devices", section_devices)):
         try:
             if name == "urgent":
@@ -606,6 +726,7 @@ def main():
     else:
         lines = out[1:] + [""] + urgent_block   # out[0] is the blank line before ## Spa
     print("\n".join(lines))
+    print("OUTAGES=" + json.dumps([(a.isoformat(), b.isoformat()) for a, b in OUTAGES]))
     print(f"FLAGS={flags}")
 
 

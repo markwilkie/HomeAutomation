@@ -136,11 +136,39 @@ else
   OOM_NOTE="None."
 fi
 
+# ---- Home: urgent alerts, spa, weather station, MiniSplit, devices ----------
+# home_health_check.py (copied here by setup-daily-brief-cc.sh) reads Home
+# Assistant and prints markdown sections plus a last FLAGS=<n> line, counted
+# here like the other sections. Green/yellow/red rules: its header comment.
+# Run before the reboot check: its OUTAGES= line (grid outages, as JSON
+# [start, end] pairs) tells that check which unclean reboots were the grid.
+HOME_OUT="$(python3 home_health_check.py 2>&1 || true)"
+HOME_FLAGS="$(printf '%s\n' "$HOME_OUT" | sed -n 's/^FLAGS=//p' | tail -1)"
+OUTAGES_JSON="$(printf '%s\n' "$HOME_OUT" | sed -n 's/^OUTAGES=//p' | tail -1)"
+HOME_SECTIONS="$(printf '%s\n' "$HOME_OUT" | grep -v -e '^FLAGS=' -e '^OUTAGES=')"
+if ! [[ "${HOME_FLAGS:-}" =~ ^[0-9]+$ ]]; then
+  HOME_SECTIONS="## Home
+- **home_health_check.py failed:** $(printf '%s' "$HOME_OUT" | tail -3)"
+  HOME_FLAGS=1
+fi
+ISSUES=$((ISSUES + HOME_FLAGS))
+
 # ---- Reboots -------------------------------------------------------------
 # A boot whose predecessor's journal ends without a clean-shutdown marker
 # means the box lost power or hard-hung. 2026-10-09 had two (04:10, 05:41)
 # with the ISP modem restarting at the same moments (public IP changed
 # each time) -- i.e. power blips, not software.
+# A reboot whose previous run stopped inside a grid outage that
+# home_health_check.py found (MiniSplit + spa off too) is the grid, with
+# the generator coming and going (owner 2026-12-27): listed, not flagged.
+in_outage() {  # $1 = ISO time; true if inside one of OUTAGES_JSON's windows
+  python3 -c 'import json, sys, datetime as d
+t = d.datetime.fromisoformat(sys.argv[1])
+slack = d.timedelta(minutes=5)  # the window can start at this very stop (journal times are whole seconds)
+sys.exit(0 if any(d.datetime.fromisoformat(a) - slack <= t <= d.datetime.fromisoformat(b)
+                  for a, b in json.loads(sys.argv[2] or "[]")) else 1)' "$1" "${OUTAGES_JSON:-[]}" 2>/dev/null
+}
+GRID_REBOOTS=0
 WEEK_AGO_EPOCH="$(date -d '7 days ago' +%s)"
 REBOOT_LINES=""
 UNCLEAN=0
@@ -152,18 +180,27 @@ while read -r IDX _ _ SDATE STIME _ _ EDATE ETIME _; do
   PREV=$((IDX - 1))
   if ! sudo -n journalctl -b "$PREV" -n 40 --no-pager -q 2>/dev/null \
       | grep -qE 'Journal stopped|systemd-shutdown|Reached target.*(Shutdown|Power-Off|Reboot)'; then
-    UNCLEAN=$((UNCLEAN + 1))
     PREV_END="$(sudo -n journalctl -b "$PREV" -n 1 --no-pager -q -o short-iso 2>/dev/null | awk '{print $1}')"
-    REBOOT_LINES="${REBOOT_LINES}- Booted ${SDATE} ${STIME}; previous run stopped ${PREV_END:-?} with no clean shutdown (power loss or hang)
+    if [ -n "$PREV_END" ] && in_outage "$PREV_END"; then
+      GRID_REBOOTS=$((GRID_REBOOTS + 1))
+      WHY="grid outage"
+    else
+      UNCLEAN=$((UNCLEAN + 1))
+      WHY="power loss or hang"
+    fi
+    REBOOT_LINES="${REBOOT_LINES}- Booted ${SDATE} ${STIME}; previous run stopped ${PREV_END:-?} with no clean shutdown (${WHY})
 "
   fi
 done < <(sudo -n journalctl --list-boots --no-pager -q 2>/dev/null)
 if [ "$UNCLEAN" -gt 0 ]; then
   REBOOT_NOTE="**${UNCLEAN} unexpected reboot(s) this week.** If your public IP / modem also reset at the same time, it was a power blip -- a small UPS would ride these out."
   ISSUES=$((ISSUES + 1))
+elif [ "$GRID_REBOOTS" -gt 0 ]; then
+  REBOOT_NOTE="No unexpected reboots: ${GRID_REBOOTS} during the grid outage (see Power), ${BOOTS_THIS_WEEK} boot(s) this week."
 else
   REBOOT_NOTE="No unexpected reboots (${BOOTS_THIS_WEEK} boot(s) this week, all after clean shutdowns)."
 fi
+[ "$UNCLEAN" -gt 0 ] && [ "$GRID_REBOOTS" -gt 0 ] && REBOOT_NOTE="${REBOOT_NOTE} (${GRID_REBOOTS} more during the grid outage, not counted.)"
 
 # ---- Disk ----------------------------------------------------------------
 DISK_LOG="/var/log/disk-usage.log"
@@ -484,20 +521,6 @@ PYEOF
 CLAUDE_FLAGS="$(printf '%s\n' "$CLAUDE_LINES" | sed -n 's/^FLAGS=//p' | tail -1)"
 CLAUDE_LINES="$(printf '%s\n' "$CLAUDE_LINES" | grep -v '^FLAGS=')"
 ISSUES=$((ISSUES + ${CLAUDE_FLAGS:-0}))
-
-# ---- Home: urgent alerts, spa, weather station, MiniSplit, devices ----------
-# home_health_check.py (copied here by setup-daily-brief-cc.sh) reads Home
-# Assistant and prints markdown sections plus a last FLAGS=<n> line, counted
-# here like the other sections. Green/yellow/red rules: its header comment.
-HOME_OUT="$(python3 home_health_check.py 2>&1 || true)"
-HOME_FLAGS="$(printf '%s\n' "$HOME_OUT" | sed -n 's/^FLAGS=//p' | tail -1)"
-HOME_SECTIONS="$(printf '%s\n' "$HOME_OUT" | grep -v '^FLAGS=')"
-if ! [[ "${HOME_FLAGS:-}" =~ ^[0-9]+$ ]]; then
-  HOME_SECTIONS="## Home
-- **home_health_check.py failed:** $(printf '%s' "$HOME_OUT" | tail -3)"
-  HOME_FLAGS=1
-fi
-ISSUES=$((ISSUES + HOME_FLAGS))
 
 # ---- Compose report ------------------------------------------------------
 if [ "$ISSUES" -eq 0 ]; then
