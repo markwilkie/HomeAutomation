@@ -20,9 +20,10 @@
 #   - Reboots: journalctl --list-boots, plus whether each predecessor boot
 #     logged a clean shutdown.
 #   - Disk: /var/log/disk-usage.log (setup-disk-usage-log.sh), 10-min samples.
-#   - Containers: docker ps -a / docker inspect, live state only (no history
-#     -- RestartCount is cumulative since each container's last
-#     creation/recreation, not scoped to this week specifically).
+#   - Containers: docker ps -a / docker inspect for state; restarts from
+#     dockerd's journal ("restarting container"), this week only. (RestartCount
+#     isn't usable: it starts over whenever dockerd starts -- measured
+#     2026-12-22 -- so it's neither cumulative nor this week.)
 #
 # Usage:
 #   ./weekly_health_check.sh            # generates and emails
@@ -236,24 +237,44 @@ fi
 
 # ---- Containers ------------------------------------------------------------
 # otbr's exits are expected (see the otbr section below), so a running otbr
-# isn't flagged for its restart count here -- only if it's not running.
+# isn't flagged for its restarts here -- only if it's not running.
+# Restarts in the first BOOT_GRACE_MIN minutes after wyse boots aren't
+# flagged: services that need the network exit until DNS answers, and
+# Docker retries them (mcp-gateway-whatsapp, 3x per boot in the Dec 20-22
+# outage: "lookup web.whatsapp.com on 192.168.15.1:53 ... i/o timeout").
+BOOT_GRACE_MIN=10
+DOCKER_RESTARTS="$(sudo -n journalctl -u docker --since "7 days ago" --no-pager -q -o short-unix 2>/dev/null \
+  | grep 'msg="restarting container"' | sed -n 's/^\([0-9]*\)\..* container=\([0-9a-f]*\) .*/\1 \2/p' || true)"
+BOOT_STARTS="$(sudo -n journalctl --list-boots --no-pager -q -o json 2>/dev/null \
+  | python3 -c 'import json, sys; print(" ".join(str(b["first_entry"] // 1000000) for b in json.load(sys.stdin)))' 2>/dev/null || true)"
 CONTAINER_LINES=""
 CONTAINER_TOTAL=0
 CONTAINER_FLAGGED=0
-while IFS='|' read -r NAME STATUS; do
+while IFS='|' read -r NAME STATUS ID; do
   [ -z "$NAME" ] && continue
   CONTAINER_TOTAL=$((CONTAINER_TOTAL + 1))
-  RESTARTS="$(docker inspect --format '{{.RestartCount}}' "$NAME" 2>/dev/null || echo "?")"
   [ "$NAME" = "otbr" ] && [ "$STATUS" = "running" ] && continue
-  if [ "$STATUS" != "running" ] || { [ "$RESTARTS" != "?" ] && [ "$RESTARTS" -gt 0 ]; }; then
+  # This week's restarts of this container: "<at boot> <other>"
+  read -r AT_BOOT OTHER < <(printf '%s\n' "$DOCKER_RESTARTS" | awk -v id="$ID" -v boots="$BOOT_STARTS" -v g="$BOOT_GRACE_MIN" '
+    BEGIN { n = split(boots, b, " ") }
+    $2 == id { near = 0; for (i = 1; i <= n; i++) if ($1 >= b[i] && $1 - b[i] <= g * 60) near = 1
+               if (near) nb++; else no++ }
+    END { printf "%d %d\n", nb, no }')
+  if [ "$STATUS" != "running" ] || [ "${OTHER:-0}" -gt 0 ]; then
     CONTAINER_FLAGGED=$((CONTAINER_FLAGGED + 1))
-    CONTAINER_LINES="${CONTAINER_LINES}- **${NAME}**: status=${STATUS}, restarts=${RESTARTS} (cumulative since last create)
+    CONTAINER_LINES="${CONTAINER_LINES}- **${NAME}**: status=${STATUS}, ${OTHER:-0} restart(s) this week$( [ "${AT_BOOT:-0}" -gt 0 ] && echo " (+${AT_BOOT} right after wyse booted)")
+"
+  elif [ "${AT_BOOT:-0}" -gt 0 ]; then
+    CONTAINER_LINES="${CONTAINER_LINES}- ${NAME}: ${AT_BOOT} restart(s), all within ${BOOT_GRACE_MIN} min of wyse booting (waiting for the network) -- fine
 "
   fi
-done < <(docker ps -a --format '{{.Names}}|{{.State}}')
+done < <(docker ps -a --no-trunc --format '{{.Names}}|{{.State}}|{{.ID}}')
 if [ "$CONTAINER_FLAGGED" -gt 0 ]; then
   ISSUES=$((ISSUES + 1))
 fi
+CONTAINER_BLOCK="$(printf '%s' "$CONTAINER_LINES" | sed '/^$/d')"
+[ "$CONTAINER_FLAGGED" -eq 0 ] && CONTAINER_BLOCK="${CONTAINER_BLOCK:+${CONTAINER_BLOCK}
+}- All running, no unexplained restarts this week (otbr's are covered below)."
 
 # ---- otbr exits ------------------------------------------------------------
 # otbr exiting is known (the MG24 radio stops answering after a serial
@@ -571,7 +592,7 @@ $( [ -n "$REBOOT_LINES" ] && printf '%s' "$REBOOT_LINES" )
 
 ## Containers
 - ${CONTAINER_TOTAL} total, ${CONTAINER_FLAGGED} flagged
-$( [ "$CONTAINER_FLAGGED" -gt 0 ] && echo "${CONTAINER_LINES}" || echo "- All running, no restarts since last create (otbr's are covered below)." )
+${CONTAINER_BLOCK}
 
 ${IMAGE_SECTION}
 

@@ -902,7 +902,10 @@ def headline(c: dict) -> list[str]:
     reused while the waiting PRs, their reviews and the exposure facts are unchanged."""
     items = []
     for _, key, pr, rec in c["waiting"]:
-        deps = {r["dep"] for r in rec.get("results", [])}
+        # Sorted: a set's order changes between runs, which changed the hash below, so the
+        # cached headline was never reused and each run asked the model again -- and its
+        # urgent list could flip (2026-12-27: Caddy #43 urgent in one run, gone the next).
+        deps = sorted({r["dep"] for r in rec.get("results", [])})
         items.append({
             "pr": f"#{pr['number']}" + ("" if key.startswith("markwilkie/HomeAutomation#") else f" ({key.split('/')[1]})")
                   + f": {short_title(pr['title'])}",
