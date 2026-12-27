@@ -244,7 +244,8 @@ ff 03 0e 00 64 00 85 00 00 10 10 00 7a 00 00 00 00 31 68     Data response from 
 - Bat1's percentage reads high. On 12-23 it went from 96% to 100% within 30 minutes, then kept taking 7-8 A for most of an hour; it took about 10 Ah in total where its percentage implied 4 (measured, from 10-minute snapshots).
 - Under loads of 3 A or more, Bat1 supplies about 40% and Bat2 about 60% (measured), so part of the gap is real. Cause not known: age or connection resistance are guesses.
 - True Bat1 level on 12-27 is probably 40-60%, not 69% (estimate, assuming the same 40/60 split at small loads).
-- The "hours remaining" figure doesn't use the charge left: 90.9 h x 0.89 A = 81 Ah on Bat1 and 91.0 h x 0.97 A = 88 Ah on Bat2, while the percentages were 70% and 31% (inferred from one photo and the log line nearest it). What bytes 11-13 of the 0xF0 packet really hold isn't confirmed.
+- The "hours remaining" figure doesn't use the charge left: it showed 90.9 h and 91.0 h while the percentages were 70% and 31%. It fits full capacity instead: 1.12 A and 1.16 A (steps each BMS reports) give 102 Ah and 106 Ah, and their 2.28 A total matches the -2 A on screen (inferred from one photo). An earlier version of this note said 81 and 88 Ah; that was wrong, because those amps total 1.86 A, which the screen would show as -1 A. What bytes 11-13 of the 0xF0 packet really hold isn't confirmed.
+- Capacity: use the rated 100 Ah each, 200 Ah for the pair, until a full rundown measures it.
 
 ## The SOK BMS Protocol
 
