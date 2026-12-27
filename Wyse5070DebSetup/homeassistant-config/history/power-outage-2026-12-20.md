@@ -55,3 +55,31 @@ Wed 07:42 [measured].
   missing` from `create_subscription` [measured, HA log]. Not caused by the outage. Mark
   (2026-12-27): fine to leave them out, the plan is to migrate them
   (SMARTTHINGS_MIGRATION_PLAN.md).
+
+## After-effect: MiniSplit outdoor temperature missing (fixed 2026-12-27)
+
+The report's "Mini-Split AC Bridge offline 152.9 h" was one entity,
+`sensor.mini_split_ac_bridge_outdoor_temperature`, not the whole bridge (every other
+MiniSplit entity came back Wed Dec 23 05:21) [measured].
+
+- It was unavailable from Mon Dec 21 06:05 and HA showed it with `restored: true`: the
+  Matter integration wasn't providing it at all, only the registry placeholder [measured].
+- The bridge was sending the value the whole time: matter-server held `1/513/1 = 900`
+  (9.00 C / 48.2 F) for node 39 [measured].
+- HA had last started on Tue Dec 22 04:01 while the bridge was unpowered. Why this one
+  entity wasn't rebuilt when the node came back is a [guess]: probably HA's Matter
+  discovery saw a null outdoor temperature in the cached node at startup and skipped it,
+  and only rediscovers on reload/restart.
+- `homeassistant.update_entity` did nothing ("Entity ... not found"). Reloading the Matter
+  config entry (2026-12-27 15:36) brought it back at 48.2 F; all 65 Matter entities
+  available before and after [measured].
+- Impact was small: it is only the fallback for `sensor.minisplit_outdoor_temp`, which
+  used the roof weather station throughout.
+
+**Next time:** if a Matter entity shows `restored: true` / unavailable while its node is
+available in matter-server, reload the Matter integration.
+
+Also not a problem: a second "Mini-Split AC Bridge" device exists, the SmartThings copy of
+the same bridge (already disabled; removed in SMARTTHINGS_MIGRATION_PLAN.md step 8). The
+`thermostat_10 ... missing` warnings in the HA log (731 this week) are the Follow-Me relay
+retrying while the bridge was unpowered, Dec 20 17:44 to Dec 23 05:21 [measured].
