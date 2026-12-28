@@ -242,6 +242,9 @@ ff 03 0e 00 64 00 85 00 00 10 10 00 7a 00 00 00 00 31 68     Data response from 
 **Findings, 2026-12-23 to 12-27** (Bat1 is the 2023 battery, Bat2 the 2025 one; Bat1 read 69% and Bat2 31% at the end):
 - Both read 100% at 14.6 V on 12-23, so the gap built up in under four days (measured).
 - Neither BMS reports small currents: the smallest discharge logged was 0.89 A on Bat1 and 0.78 A on Bat2 (measured). While Bat2 was discharging, Bat1 read exactly 0 A in 242 of 387 readings since that full charge.
+- Why they show 0 A: reported current moves in fixed steps, 0.223 A on Bat1 and 0.194 A on Bat2 (measured; every logged small current is within about 1% of a step). The smallest non-zero reading is exactly 4 steps on both, charging and discharging; 1, 2 and 3 steps never appear. So the BMS most likely sets anything under 4 steps to 0 (inferred; SOK doesn't document it).
+- The percentage counter ignores that current too: on 12-23 Bat1 read 0 A for 10 hours and stayed at 97% while Bat2 went from 90% to 81% (measured).
+- The hidden current looks real: over 12-23 00:08-12:58 the fill-in method (see "Battery gauge firmware") gives 5-6 Ah hidden on Bat1, and the charge right after took about 6 Ah more than Bat1's percentage implied (rough check: one charge, 10-minute snapshots).
 - Bat1's percentage reads high. On 12-23 it went from 96% to 100% within 30 minutes, then kept taking 7-8 A for most of an hour; it took about 10 Ah in total where its percentage implied 4 (measured, from 10-minute snapshots).
 - Under loads of 3 A or more, Bat1 supplies about 40% and Bat2 about 60% (measured), so part of the gap is real. Cause not known: age or connection resistance are guesses.
 - True Bat1 level on 12-27 is probably 40-60%, not 69% (estimate, assuming the same 40/60 split at small loads).
@@ -252,7 +255,7 @@ ff 03 0e 00 64 00 85 00 00 10 10 00 7a 00 00 00 00 31 68     Data response from 
 
 **Status, 2026-12-27: Step 1 is implemented and compiles. It is not flashed and not tested on the device.** Code: `src/battery/BatteryGauge.*`; the tunable numbers are together at the top of `BatteryGauge.h`. Step 2 waits for a full charge.
 
-**Why hidden Ah.** Neither BMS reports small currents, and which battery's current is hidden changes with charge level. From 12-23 to 12-27 Bat1 mostly read 0 A while Bat2 discharged; since about 16:59 on 12-27 Bat1 reads a steady -0.89 A while Bat2 reads 0 A (measured). An earlier version of this spec used Ah left = 200 - 1.9 x (100 - Bat2%) and multiplied Bat2's amps by 1.67; both assumed Bat1 is always the hidden one, so they were dropped. Open question: is the hidden current real (likely, from the logs)? `HIDDEN_FILL` is 1.0 for yes, 0 for no.
+**Why hidden Ah.** Neither BMS reports small currents, and which battery's current is hidden changes with charge level. From 12-23 to 12-27 Bat1 mostly read 0 A while Bat2 discharged; since about 16:59 on 12-27 Bat1 reads a steady -0.89 A while Bat2 reads 0 A (measured). An earlier version of this spec used Ah left = 200 - 1.9 x (100 - Bat2%) and multiplied Bat2's amps by 1.67; both assumed Bat1 is always the hidden one, so they were dropped. Open question: is the hidden current real (likely: one charge on 12-23 fits `HIDDEN_FILL` = 1.0, see the findings above)? `HIDDEN_FILL` is 1.0 for yes, 0 for no.
 
 **Step 1, as implemented**
 1. **One Ah and hours figure for the pair**, replacing the per-battery hours.
