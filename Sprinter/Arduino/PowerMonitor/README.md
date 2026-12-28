@@ -247,6 +247,27 @@ ff 03 0e 00 64 00 85 00 00 10 10 00 7a 00 00 00 00 31 68     Data response from 
 - The "hours remaining" figure doesn't use the charge left: it showed 90.9 h and 91.0 h while the percentages were 70% and 31%. It fits full capacity instead: 1.12 A and 1.16 A (steps each BMS reports) give 102 Ah and 106 Ah, and their 2.28 A total matches the -2 A on screen (inferred from one photo). An earlier version of this note said 81 and 88 Ah; that was wrong, because those amps total 1.86 A, which the screen would show as -1 A. What bytes 11-13 of the 0xF0 packet really hold isn't confirmed.
 - Capacity: use the rated 100 Ah each, 200 Ah for the pair, until a full rundown measures it.
 
+## Still open: battery gauge firmware (spec, 2026-12-27, not built or tested)
+
+Open question: when Bat1 reads 0 A, is it supplying a little uncounted (likely, from the logs) or nothing? Step 1 is safe either way and records what settles it. Step 2 waits for a full charge.
+
+**Step 1**
+1. **One hours figure for the pair**, replacing the per-battery hours (`ScreenController.cpp` ~290 and ~304, `Layout.cpp` ~321 and ~326). Show Ah left and hours, centered under the two bars:
+   - `ahLeft = min(200 - AH_PER_BAT2_PCT * (100 - soc2), soc1 + soc2)`, not below 0. `AH_PER_BAT2_PCT = 1.9` (estimate; plausible 1.5-2.3).
+   - `hours = ahLeft / average load`. Average load: rolling 24 h of pair discharge, only samples with charge amps < 0.5. Pair discharge is amps1 + amps2, but when Bat1 reads 0 and Bat2 is discharging use `amps2 * 1.67`. Start from 1.9 A until there is an hour of data.
+   - Needs both batteries current; otherwise keep the last value in grey like the rest.
+2. **Running Ah totals per battery**, added up on every BMS reading: Ah in, Ah out, and hours at exactly 0 A while the other battery discharges. Skip steps longer than 30 s. Nothing is lost to 10-minute snapshots this way.
+3. **A second log line** every 10 minutes with those totals plus, per battery: volts to 3 decimals, CMOS, DMOS, protection, temperature, cycles, and raw 0xF0 bytes 8-10 and 11-13. Make it a separate line under 180 characters (or one per battery): `PapertrailLogger` splits lines at 200 and the current Status line is already near that. Leave the Status line's format alone, `tools/battery_count_check.py` parses it. `F_PRECISION` is 2, so log volts as whole mV.
+4. **Full-charge detection**: both batteries at 14.4 V or more and total battery current under 8 A for 3 minutes. Don't use Bat1's 100%, it reads full early. On full: log it with the totals, reset them, show days since full. Keep the time and totals in NVS (`Preferences`), written at most every 10 minutes, so a reboot doesn't lose them.
+5. **Low-voltage warning**: turn the Ah/hours figure red when both read under 12.5 V for 5 minutes (threshold is a guess).
+6. **Bug**: `Logger::log(const char[])` checks `sizeof(input)`, which is the pointer size (4), so a long line can write past `logCache` when WiFi is down for a while. Use `strlen(input) + 2`.
+
+**Step 2, after the next full charge**: compare the Ah each battery took with what it said it had used. Bat1 taking clearly more than its percentage implies means it drains uncounted: set `AH_PER_BAT2_PCT` from the measured numbers. If it matches, drop the constant and use `soc1 + soc2`.
+
+Not planned: switching batteries through the BMS (no documented output on/off command).
+
+There is no OTA, so flashing needs USB. Archive the running image first (see Hardware) and confirm both batteries, the BT2 and the log lines come back.
+
 ## The SOK BMS Protocol
 
 SOK batteries ship with a Bluetooth-enabled BMS (Battery Management System). The protocol was reverse-engineered by capturing traffic from the SOK mobile app.
