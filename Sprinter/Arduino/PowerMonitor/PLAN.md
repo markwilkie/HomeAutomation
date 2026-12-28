@@ -1,0 +1,123 @@
+# PowerMonitor plan: SmartShunt and one-battery screen
+
+Status, 2026-12-27: **plan only, nothing written or built.** The shunt (Victron SmartShunt 300A, IP21) isn't installed yet. For a PC session to build; the wyse helper doesn't build or flash.
+
+Labels: *checked* = read in our code, the library source or Victron's own post. *Guess* = a starting number to tune. *Unverified* = needs the real device.
+
+## Goal
+- The main screen shows **one battery**: the pair's charge left, measured by the shunt.
+- Pressing it shows **the two batteries separately**, like today, with each one's temperature and whether it accepts charge. Pressing again goes back.
+- Four Bluetooth connections, held open: Renogy BT-2, SOK 1, SOK 2, SmartShunt. The SOK connections stay because the shunt can't see each battery's temperature, charge/discharge switches, heater or protection.
+
+## Stages
+Each stage is its own build and can be flashed alone.
+
+| Stage | What | Needs the shunt? |
+|---|---|---|
+| 0 | Flash the battery gauge build that already exists (4e3ab020) and check it | No |
+| 1 | One-battery screen, using the gauge's estimate, marked "est" | No |
+| 2 | Fourth connection and shunt reader; the screen switches to measured values | Yes |
+| 3 | Compare the shunt with the BMSs, set `HIDDEN_FILL` | Yes, and one full charge |
+
+## Stage 1: screen
+
+**Pair view (default)**, in the space of the two bars (x 0-94, y 45-319; the sparkline and battery icon start to the right of it):
+- One bar 63 px wide, title "Battery", percent above it.
+- Below it: volts, Ah left, hours left, "full Nd". The last three are there today.
+- "est" next to the Ah when the value is the gauge's estimate and not from the shunt.
+- Before the shunt is in: percent = gauge Ah left / 200.
+
+**Two-battery view**, after a press:
+- Bat1 and Bat2 bars and percent as today. These are the BMS percentages, which miss small currents and read high (README, "Checking the BMS charge counters"), so title the view "BMS".
+- Under each bar, one column per battery in font 1 (30 px fits 5 characters): volts, amps, temperature in F, then two dots: C (accepts charge) and D (can discharge). Green = on, grey = off, no dot = not received yet. "HEAT" in red if its heater is on.
+- The pair's Ah and hours aren't shown here; there's no room.
+- Goes back on a second press, or by itself after 2 minutes (guess).
+
+**Touch**
+- New `isBatteryRegion()`: the bar area (x < 95, y 45-319) **and** the battery icon at the bottom. Both switch the view.
+- This replaces the icon's combined/1/2 cycling (`BatteryDisplayMode`), because the two-battery view shows the same facts at once. The icon always shows the pair: amps, average temperature, heater if either is on.
+- The icon's C and D dots: green = both on, **orange = only one is on**, grey = both off. Today one battery refusing charge looks the same as both.
+
+**Drawing**
+- On a switch: clear x 0-94, y 45-319 and draw that view's titles and bar outlines again. Check whether `BarMeter` and `Text` remember their last value and skip redrawing; reset them if so.
+- Returning from the BT2 detail screen or a long-press reset (`drawInitialScreen()`) must draw the view that was showing.
+- Fix on the way: `batteryTemp` and `batteryAmps` are colored by the BT-2's status (Layout.cpp `updateLCD`). Use the shunt's or the SOKs' status.
+
+## Stage 2: fourth connection
+
+**Connection limit** (*checked*)
+- NimBLE-Arduino 2.3.9 defaults to 3 (`nimconfig.h`), and its client list has the same size, so a 4th client can't even be created. The define is guarded by `#ifndef`.
+- Set it on the build command, not in the library folder, so a library reinstall can't undo it. Both properties are empty in core 2.0.11, and both are needed because the library has C and C++ files:
+  ```
+  --build-property "compiler.cpp.extra_flags=-DCONFIG_BT_NIMBLE_MAX_CONNECTIONS=4"
+  --build-property "compiler.c.extra_flags=-DCONFIG_BT_NIMBLE_MAX_CONNECTIONS=4"
+  ```
+  This rebuilds everything once. Add it to the README build command, and add an `#error` in `BLEManager.h` if the value is below 4 so a build without it fails.
+- The radio firmware in core 2.0.11 allows 6 activities at once (`CONFIG_BT_CTRL_BLE_MAX_ACT=6`). Four connections plus a scan is 5.
+
+**Shunt service** ([Victron's post](https://communityarchive.victronenergy.com/questions/93919/victron-bluetooth-ble-protocol-publication.html), *checked* there, *unverified* on ours). Service `65970000-4bda-4c1e-af4b-551c4cf74769`; the others differ only in the first 8 digits. Little-endian.
+
+| First 8 digits | Value | Type | Unit | Not available |
+|---|---|---|---|---|
+| `65970fff` | Charge left | un16 | 0.01 % | 0xFFFF |
+| `6597ed8c` | Current | sn32 | 0.001 A | 0x7FFFFFFF |
+| `6597ed8d` | Voltage | sn16 | 0.01 V | 0x7FFF |
+| `6597eeff` | Ah used since full | sn32 | 0.1 Ah | |
+| `6597ffff` | Keep-alive (write) | un16 | 0.001 s | 0xFFFF = forever |
+
+- Subscribe to the first four. Values are only sent when they change, so also **read** the charge left every 30 s. Otherwise a van at rest would look like a lost connection.
+- Write the keep-alive (60000 = 60 s) right after connecting and then every 20 s. The shunt disconnects after a minute without it. Victron advises against "forever": the timeout is what clears a stuck connection.
+- Signs to confirm: discharge negative, Ah used negative.
+- Do the 20 s write and 30 s read from the main loop's command step, only when `isWaiting()` is false, like the SOK commands. The callback only stores values.
+
+**Pairing** (*unverified*: whether the service demands it; people in that thread did pair)
+- `setSecurityAuth(true, true, true)`, `setSecurityIOCap(BLE_HS_IO_KEYBOARD_ONLY)`, and `onPassKeyEntry` answers with `injectPassKey(connInfo, SHUNT_PIN)`. The library's default answer is 123456.
+- Only call `secureConnection()` for the shunt. The SOKs and BT-2 must keep connecting without pairing: test this first, because these settings are global.
+- The pairing is saved in NVS, which the normal flash offsets don't touch.
+- **The PIN must not be committed: this repo is public.** Put `SHUNT_NAME` and `SHUNT_PIN` in `src/ble/ShuntConfig.h`, add that path to `.gitignore` before creating the file, and commit a `ShuntConfig.example.h`. Without the file (`__has_include`), build with no shunt.
+
+**Code**
+- New `src/ble/ShuntReader.{h,cpp}`, a `BTDevice`: `getSoc()`, `getAmps()`, `getVolts()`, `getAhUsed()`, `isCurrent()` (heard within 60 s), `resetStale()`.
+- `PowerMonitor.ino`: register it **last, as index 3**. Indexes 0-2 are hard-coded in `ScreenController`, `BLEManager` and the loop. The command cycle becomes `% 4`.
+- `BLEManager::handleConnection()`: add a shunt branch, chosen by device index and not by name, since the shunt can be renamed. Today an unknown type falls through and leaves `waitingForConnection` set until the 15 s timeout.
+- **Backoff:** the shunt gets 2 minutes, not 30. It accepts one connection at a time, so using the Victron app would otherwise keep the screen off the shunt for half an hour.
+- **Scanning while only the shunt is missing:** scan about 30% of the time, not 100% as now (window = interval = 100), so a dead shunt doesn't crowd out the other three (guess).
+- The BLE icon is blue only when all four are connected.
+
+**Values on screen**
+- Capacity 200 Ah, one constant, which must match the capacity set in the Victron app. Ah left = 200 + Ah used (which is negative), clamped to 0-200.
+- Hours left = Ah left / average load over 24 h, from shunt amps while discharging. Reuse the gauge's hourly buckets. Don't use Victron's own time-left figure.
+- Volts and net amps come from the shunt. Draw = charge amps from the BT-2 minus shunt amps, not below 0.
+- Feed `powerLogger` the shunt's amps directly. It now gets charge minus draw, which would be wrong when draw is clamped.
+- Shunt not heard for 60 s: grey, last value. After 5 minutes: the gauge's estimate, marked "est". Keep `BatteryGauge` running for this and for full-charge detection.
+- "Charge left" not available, or never synced: show "--", not 0 or 100.
+- Red at 20% or less (guess), or when the existing low-voltage check trips.
+
+**Log:** add a `Shunt:` line every 10 minutes: percent, amps, volts, Ah used, connected, current. Don't change the `Status:` line; `tools/battery_count_check.py` reads it.
+
+**Size:** the gauge build uses 1,168,125 of 1,310,720 bytes (89%). Stage 2 should fit, but only a build will tell.
+
+## Setup on the shunt (owner)
+1. Install it with **both battery negatives on the battery side** and everything else (loads, chargers, chassis ground) on the system side.
+2. In VictronConnect: update the firmware (2.31 or later is needed), set the capacity and other battery settings, and change the PIN from the default.
+3. Turn on the Bluetooth GATT service in the product info page, then power-cycle the shunt. If that switch isn't there, stop: use the fallback below.
+4. Charge both batteries fully and check that it reads 100%.
+5. Close the app. While the screen is connected the app probably can't connect; a long press on the screen's BLE icon turns the screen's Bluetooth off, and another turns it back on. Check that Bluetooth stays off: `checkForDisconnectedDevices()` looks as if it restarts scanning within a minute or two (from reading the code). Fix that in stage 2.
+
+## Tests before calling stage 2 done
+- All four connect after a cold start, and again after each one is powered off and on, including the shunt.
+- 24 hours with no more SOK or BT-2 disconnects in Papertrail than the day before.
+- Screen matches the Victron app: percent, amps, volts. Check with a load on, and while charging.
+- A load of about 0.5 A shows on the screen. The BMSs report 0 for that.
+- Shunt off: grey, then "est"; back on: measured again.
+- Two-battery view: temperatures and C/D dots match the SOK app for each battery.
+- 100 presses back and forth leave no leftover pixels and don't restart the board.
+
+## Rollback
+Read back the full 16 MB flash before each stage and keep it in `%LOCALAPPDATA%\fw-archive\907069905CB8\`. There is no OTA: flashing needs USB. Check the MAC is 90:70:69:90:5C:B8. If any device doesn't come back, restore first and investigate after.
+
+## If four connections turn out unreliable
+Read the shunt's encrypted broadcasts instead: a 2 s scan every 30 s, no 4th connection, and the Victron app keeps working. It needs the shunt's key from the app (keep it out of git like the PIN). Format: [victron-ble](https://github.com/keshavdv/victron-ble/blob/main/victron_ble/devices/battery_monitor.py). Only `ShuntReader` and the scan code change; the screen doesn't.
+
+## Stage 3: after the next full charge
+Compare the shunt's Ah with the two BMSs' over the same days, set `HIDDEN_FILL` in `BatteryGauge.h`, and update the README findings that are marked as inferred. The shunt also settles the pair's real capacity if it's ever run down to empty.

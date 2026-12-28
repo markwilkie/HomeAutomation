@@ -253,6 +253,8 @@ ff 03 0e 00 64 00 85 00 00 10 10 00 7a 00 00 00 00 31 68     Data response from 
 
 ## Battery gauge firmware
 
+Next: SmartShunt as a 4th connection and a one-battery screen, planned in [PLAN.md](PLAN.md).
+
 **Status, 2026-12-27: Step 1 is implemented and compiles. It is not flashed and not tested on the device.** Code: `src/battery/BatteryGauge.*`; the tunable numbers are together at the top of `BatteryGauge.h`. Step 2 waits for a full charge.
 
 **Why hidden Ah.** Neither BMS reports small currents, and which battery's current is hidden changes with charge level. From 12-23 to 12-27 Bat1 mostly read 0 A while Bat2 discharged; since about 16:59 on 12-27 Bat1 reads a steady -0.89 A while Bat2 reads 0 A (measured). An earlier version of this spec used Ah left = 200 - 1.9 x (100 - Bat2%) and multiplied Bat2's amps by 1.67; both assumed Bat1 is always the hidden one, so they were dropped. Open question: is the hidden current real (likely: one charge on 12-23 fits `HIDDEN_FILL` = 1.0, see the findings above)? `HIDDEN_FILL` is 1.0 for yes, 0 for no.
