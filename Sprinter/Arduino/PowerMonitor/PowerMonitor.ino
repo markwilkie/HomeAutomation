@@ -36,6 +36,7 @@
 #include "src/wifi/wifi.h"
 #include "src/logging/logging.h"
 
+#include "src/battery/BatteryGauge.h"
 #include "src/tanks/WaterTank.h"
 #include "src/tanks/GasTank.h"
 
@@ -77,6 +78,9 @@ Layout layout;           // Display layout and rendering
 // Logging and data tracking
 Logger logger;           // Remote logging via Papertrail + serial
 PowerLogger powerLogger; // Tracks power consumption for sparklines
+
+// Battery gauge
+BatteryGauge batteryGauge; // Ah and hours left for the battery pair, full-charge detection
 
 // Tank sensors
 WaterTank waterTank;     // Water tank level sensor (resistive sender)
@@ -165,6 +169,8 @@ void setup()
 	screenController.init(&layout, &screen, &bleManager);
 	screenController.setDeviceReaders(&bt2Reader, &sokReader1, &sokReader2);
 	screenController.setTankReaders(&waterTank, &gasTank);
+	batteryGauge.begin(&sokReader1, &sokReader2, &bt2Reader, &rtc);
+	screenController.setBatteryGauge(&batteryGauge);
 
 	// ========================================================================
 	// TIME SYNCHRONIZATION
@@ -334,6 +340,7 @@ void loop()
 		screenController.incrementHertzCount();
 		sokReader2.updateValues();
 	}	
+	batteryGauge.poll(wifi.isConnected());
 
 	// ========================================================================
 	// STEP 5: WIFI HEALTH CHECK (every 60 seconds)
@@ -358,6 +365,7 @@ void loop()
 			sokReader2.getSoc(), sokReader2.getAmps(), sokReader2.isCurrent(), sokReader2.isConnected(),
 			bt2Reader.getBatteryVolts(), bt2Reader.getSolarAmps(), bt2Reader.getAlternaterAmps(), bt2Reader.isCurrent(), bt2Reader.isConnected(),
 			waterTank.getWaterLevel(), waterTank.getWaterVoltage(), gasTank.getGasLevel(), gasTank.getGasVoltage());
+		batteryGauge.logStatus();  // Separate lines: tools/battery_count_check.py parses the one above
 		lastStatusLogTime = millis();
 	}
 

@@ -38,6 +38,7 @@
 extern Logger logger;
 
 #define SOK_BLE_STALE 120000     // Data considered stale after 2 minutes without update
+#define SOK_FLAG_BYTES 15        // Flag bytes in the 0xF9 packet (bytes 2-16)
 #define PROTECTION_COUNT 50      // Number of protection flags in BMS data
 
 class SOKReader : public BTDevice
@@ -66,6 +67,15 @@ public:
 	boolean isProtected();
 	boolean isHeating();
 
+	// For BatteryGauge
+	uint32_t getSampleCount() { return sampleCount; }  // Goes up by one per new 0xF0 packet
+	uint32_t getSampleTime() { return sampleTime; }    // millis() when it arrived
+	boolean isCMOSKnown() { return mosKnown; }         // False until a 0xF2 packet has arrived
+	int getMilliVolts() { return milliVolts; }
+	int getRaw8() { return raw8; }                     // 0xF0 bytes 8-10, meaning unknown
+	int getRaw11() { return raw11; }                   // 0xF0 bytes 11-13, "capacity", not confirmed
+	void getProtectionFlags(char *hex);                // Needs 2*SOK_FLAG_BYTES+1 chars; "-" if none yet
+
 	boolean isCurrent();
 	void resetStale();
 
@@ -80,6 +90,17 @@ private:
 	bool receivedSecondPacket=false;  // Track if second packet received
 	uint8_t basePacketData[128];      // Separate buffer for 0xF0 base packet (contains SOC)
 	size_t basePacketLength=0;
+	volatile bool newBasePacket=false;       // Set by notifyCallback, cleared by updateValues
+	volatile bool newSecondaryPacket=false;
+	volatile uint32_t basePacketTime=0;
+	uint32_t sampleCount=0;
+	uint32_t sampleTime=0;
+	int milliVolts=0;
+	int raw8=0;
+	int raw11=0;
+	boolean mosKnown=false;
+	uint8_t protectionBytes[SOK_FLAG_BYTES];
+	int protectionLength=0;
 
 	//variables
 	long lastHeardTime;

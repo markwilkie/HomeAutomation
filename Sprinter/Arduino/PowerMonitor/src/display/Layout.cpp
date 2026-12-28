@@ -36,7 +36,7 @@ void Layout::init()
  * - Battery 1 bar meter (30x160)
  * - Battery 2 bar meter (30x160, adjacent)
  * - SOC % displays above each
- * - Volts and hours remaining below each
+ * - Volts below each, then Ah and hours left for the pair and days since full
  * 
  * CENTER:
  * - Circular charge meter (outer ring, green-to-red)
@@ -107,6 +107,9 @@ void Layout::drawInitialScreen()
 	battery2Meter.drawMeter(&lcd, battery2X, battery2Y, 30, 160, TFT_WHITE, 3);
 	battery2Title.drawText(battery2X + 15 - (lcd.textWidth("Bat2") / 2), battery2Y - 30, "Bat2", 1, TFT_WHITE);
 	soc2.drawCenterText(battery2X + 15, battery2Y - 15, 0, 0, "%", 1, TFT_WHITE);
+
+	// Days since both were full, centered under the two bars
+	pairFullDays.drawCenterText(battery1X + 31, battery1Y + 214, 0, 0, "d", 1, TFT_LIGHTGREY);
 
 	// Water bar meter (30x160 vertical bar)
 	int waterX = lcd.width() - 30 - lx;
@@ -282,7 +285,7 @@ void Layout::updateBitmaps()
  * 1. DateTime string (from RTC)
  * 2. Center circular meters (charge/draw amps)
  * 3. Voltage display
- * 4. Battery 1 & 2 values (SOC, volts, hours remaining)
+ * 4. Battery 1 & 2 values (SOC, volts), Ah and hours left for the pair
  * 5. Water/gas percentage and days remaining
  * 6. Hertz counter (BLE data rate indicator)
  * 7. BT2 values (temps, solar/alternator amps)
@@ -314,16 +317,31 @@ void Layout::updateLCD(ESP32Time *rtc)
 
 	//(int x,int y,float value,int dec,const char *label,int font);
 	//(BitmapConfig *bmCfg,int offset,float value,int dec,const char *label,int font)
-	// Battery 1 SoC and hours left - color based on device status
+	// Battery 1 SoC and volts - color based on device status
 	uint16_t sok1Color = getStatusColor(displayData.sok1Status);
 	soc.updateText(displayData.stateOfCharge, sok1Color);
     battVolts.drawCenterText(battery1Config.x + 15, battery1Config.y + battery1Config.height + 5, displayData.batteryVolts, 1, "V", 1, sok1Color);
-    battHoursLeft.drawCenterText(battery1Config.x + 15, battery1Config.y + battery1Config.height + 20, displayData.batteryHoursRem, 1, "H", 1, sok1Color);
-    // Battery 2 SoC and hours left - color based on device status
+    // Battery 2 SoC and volts - color based on device status
 	uint16_t sok2Color = getStatusColor(displayData.sok2Status);
 	soc2.updateText(displayData.stateOfCharge2, sok2Color);
     battVolts2.drawCenterText(battery2Config.x + 15, battery2Config.y + battery2Config.height + 5, displayData.batteryVolts2, 1, "V", 1, sok2Color);
-    battHoursLeft2.drawCenterText(battery2Config.x + 15, battery2Config.y + battery2Config.height + 20, displayData.batteryHoursRem2, 1, "H", 1, sok2Color);
+    // Ah and hours left for the pair, centered under the two bars
+    // Grey = last known value (needs both batteries), red = low voltage
+    bool pairOnline = displayData.sok1Status == DEVICE_ONLINE && displayData.sok2Status == DEVICE_ONLINE;
+    uint16_t pairColor = !pairOnline ? TFT_DARKGREY : (displayData.pairLowVoltage ? TFT_RED : TFT_WHITE);
+    int pairX = battery1Config.x + 31;
+    int pairY = battery1Config.y + battery1Config.height + 18;
+    // 0 is drawn as "--", which should only mean unknown
+    float pairAh = displayData.pairKnown ? max(0.1f, displayData.pairAhLeft) : 0;
+    float pairHours = displayData.pairKnown ? max(0.1f, displayData.pairHoursLeft) : 0;
+    pairAhLeft.drawCenterText(pairX, pairY, pairAh, 0, "Ah", 2, pairColor);
+    pairHoursLeft.drawCenterText(pairX, pairY + 17, pairHours, 0, "H", 2, pairColor);
+    char fullText[16];
+    if(displayData.pairDaysSinceFull >= 0)
+        snprintf(fullText, sizeof(fullText), "full %dd", displayData.pairDaysSinceFull);
+    else
+        strcpy(fullText, "full --");
+    pairFullDays.updateText(fullText);
     // Water days left - centered below water meter, number only
     waterDaysLeft.drawCenterText(waterConfig.x + 15, waterConfig.y + waterConfig.height + 5, displayData.waterDaysRem, 1, "D", 1, TFT_WHITE);
     // Gas days left - centered below gas meter, number only

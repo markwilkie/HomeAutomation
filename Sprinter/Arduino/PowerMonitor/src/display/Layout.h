@@ -20,7 +20,8 @@
  * │ │    │ │    │      │  ±Amps    │       │    │ │     │   │
  * │ │    │ │    │      │  Volts    │       │    │ │     │   │
  * │ └────┘ └────┘      └───────────┘       └────┘ └─────┘   │
- * │ V1  H1  V2  H2                          D     D         │
+ * │  V1     V2                              D     D         │
+ * │  Ah + hours left (pair), days since full                │
  * │      [Battery Icon]      [Van/Solar Icons]              │
  * │      Temp  Amps          Solar  Alt  ChargerTemp        │
  * │      [C/D MOS indicators]                               │
@@ -106,8 +107,9 @@ class Layout
         Text soc2;
         Text battVolts;
         Text battVolts2;
-        Text battHoursLeft;
-        Text battHoursLeft2;
+        Text pairAhLeft;
+        Text pairHoursLeft;
+        Text pairFullDays;
         Text waterDaysLeft;
         Text waterPercent;
         Text gasPercent;

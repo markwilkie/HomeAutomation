@@ -91,7 +91,8 @@ The screen is pretty self explanatory, but a few notes:
 - Big number in the middle is the current net flow.  e.g. if 4A draw, and 3A charge, then the number would show 1A.
 - Below the big graph is current battery volts
 - Two battery bar graphs on the left show state of charge for each SOK battery (Bat1 and Bat2)
-- Below each battery bar: voltage (V) and hours remaining (H)
+- Below each battery bar: voltage (V)
+- Centered under the two battery bars, for the pair together: Ah left, hours left at the average load, and days since both were full. Grey = last known value (needs both batteries), red = low voltage
 
 ### Touch Interactions
 - **Short tap anywhere** - Increases screen brightness (resets dim timer)
@@ -247,31 +248,38 @@ ff 03 0e 00 64 00 85 00 00 10 10 00 7a 00 00 00 00 31 68     Data response from 
 - The "hours remaining" figure doesn't use the charge left: it showed 90.9 h and 91.0 h while the percentages were 70% and 31%. It fits full capacity instead: 1.12 A and 1.16 A (steps each BMS reports) give 102 Ah and 106 Ah, and their 2.28 A total matches the -2 A on screen (inferred from one photo). An earlier version of this note said 81 and 88 Ah; that was wrong, because those amps total 1.86 A, which the screen would show as -1 A. What bytes 11-13 of the 0xF0 packet really hold isn't confirmed.
 - Capacity: use the rated 100 Ah each, 200 Ah for the pair, until a full rundown measures it.
 
-## Still open: battery gauge firmware (spec, 2026-12-27, not built or tested)
+## Battery gauge firmware
 
-Open question: when Bat1 reads 0 A, is it supplying a little uncounted (likely, from the logs) or nothing? Step 1 is safe either way and records what settles it. Step 2 waits for a full charge.
+**Status, 2026-12-27: Step 1 is implemented and compiles. It is not flashed and not tested on the device.** Code: `src/battery/BatteryGauge.*`; the tunable numbers are together at the top of `BatteryGauge.h`. Step 2 waits for a full charge.
 
-**Step 1**
-1. **One hours figure for the pair**, replacing the per-battery hours (`ScreenController.cpp` ~290 and ~304, `Layout.cpp` ~321 and ~326). Show Ah left and hours, centered under the two bars:
-   - `ahLeft = min(200 - AH_PER_BAT2_PCT * (100 - soc2), soc1 + soc2)`, not below 0. `AH_PER_BAT2_PCT = 1.9` (estimate; plausible 1.5-2.3).
-   - `hours = ahLeft / average load`. Average load: rolling 24 h of pair discharge, only samples with charge amps < 0.5. Pair discharge is amps1 + amps2, but when Bat1 reads 0 and Bat2 is discharging use `amps2 * 1.67`. Start from 1.9 A until there is an hour of data.
-   - Needs both batteries current; otherwise keep the last value in grey like the rest.
-2. **Running Ah totals per battery**, added up on every BMS reading: Ah in, Ah out, and hours at exactly 0 A while the other battery discharges. Skip steps longer than 30 s. Nothing is lost to 10-minute snapshots this way.
-3. **A second log line** every 10 minutes with those totals plus, per battery: volts to 3 decimals, CMOS, DMOS, protection, temperature, cycles, and raw 0xF0 bytes 8-10 and 11-13. Make it a separate line under 180 characters (or one per battery): `PapertrailLogger` splits lines at 200 and the current Status line is already near that. Leave the Status line's format alone, `tools/battery_count_check.py` parses it. `F_PRECISION` is 2, so log volts as whole mV.
-4. **Full-charge detection, per battery.** Don't use the percentage: Bat1 reads 100% early.
-   - Main signal: the BMS turns charging off (CMOS goes 1 to 0, 0xF2 byte 2, already parsed) while that battery is at 14.4 V or more. SOK's manual defines full this way. The voltage check matters because CMOS also turns off for faults (cold, overcurrent, overtemperature).
-   - Backup, if the charger tapers off first: 14.4 V or more and that battery's current under 4 A for 3 minutes.
-   - Log which signal fired, per battery, with its Ah totals, then reset that battery's totals. The pair counts as full when both have been full in the same charge; show days since then.
-   - Also log the 0xF9 flags one by one instead of only the combined `protectedFlag`. aiobmsble lists byte 3 as "fully charged", so a full battery may currently show as "protected" (not confirmed here).
-   - Keep the times and totals in NVS (`Preferences`), written at most every 10 minutes, so a reboot doesn't lose them.
-5. **Low-voltage warning**: turn the Ah/hours figure red when both read under 12.5 V for 5 minutes (threshold is a guess).
-6. **Bug**: `Logger::log(const char[])` checks `sizeof(input)`, which is the pointer size (4), so a long line can write past `logCache` when WiFi is down for a while. Use `strlen(input) + 2`.
+**Why hidden Ah.** Neither BMS reports small currents, and which battery's current is hidden changes with charge level. From 12-23 to 12-27 Bat1 mostly read 0 A while Bat2 discharged; since about 16:59 on 12-27 Bat1 reads a steady -0.89 A while Bat2 reads 0 A (measured). An earlier version of this spec used Ah left = 200 - 1.9 x (100 - Bat2%) and multiplied Bat2's amps by 1.67; both assumed Bat1 is always the hidden one, so they were dropped. Open question: is the hidden current real (likely, from the logs)? `HIDDEN_FILL` is 1.0 for yes, 0 for no.
 
-**Step 2, after the next full charge**: compare the Ah each battery took with what it said it had used. Bat1 taking clearly more than its percentage implies means it drains uncounted: set `AH_PER_BAT2_PCT` from the measured numbers. If it matches, drop the constant and use `soc1 + soc2`.
+**Step 1, as implemented**
+1. **One Ah and hours figure for the pair**, replacing the per-battery hours.
+   - `hidden[i]`: Ah battery i probably supplied while its BMS read 0 A, since its last full charge. When battery i reads exactly 0 A and the other discharges at x amps: `hidden[i] += min(x * share, CUTOFF[i]) * HIDDEN_FILL * dt`. CUTOFF is 0.89 A (Bat1) and 0.78 A (Bat2), the smallest discharge each has reported. Both at 0: nothing is added.
+   - `share` is r for Bat1 and 1/r for Bat2, where r = Bat1 amps / Bat2 amps: median of the last 10 samples, at most one per 10 minutes, taken when both discharge, the total is 2.5 A or more and charge amps are below 0.5. The 10 slots start at 0.9 (estimate); r is clamped to 0.4-2.0.
+   - `ahLeft = max(0, soc1 - hidden[0]) + max(0, soc2 - hidden[1])`, 100 Ah each. Check: 63% / 28% with hidden 27 / 4 gives 60.
+   - `hours = ahLeft / average load`: rolling 24 h of pair discharge with the same fill, only while charge amps are below 0.5. Starts at 1.9 A until there is an hour of data; after a reboot it starts at the last saved average. Samples are skipped when the BT2 isn't current or the pair is net charging (another charger). When both read 0 A the load counts as 0, so the average can read a little low.
+   - Pair math only uses readings less than 10 s apart and skips steps over 30 s.
+   - First boot with nothing in NVS starts `hidden` at 27 / 4 Ah: estimates from the logs as of 2026-12-27 19:59. **If flashing is delayed, update `HIDDEN_SEED_AH_1` / `_2` first.**
+2. **Running totals per battery** since its last full charge: Ah in, Ah out, hours covered, and hours at exactly 0 A while the other discharges. Added up on every new 0xF0 packet.
+3. **Extra log lines** every 10 minutes, each under 180 characters. The `Status:` line is unchanged.
+   - `Gauge SOK1:` / `Gauge SOK2:` with `in`, `out`, `z` (hours at 0 A), `h` (hours covered), `mv`, `c`/`d` (CMOS/DMOS, -1 = not received yet), `p` (combined protection flag), `t`, `cyc`, `r8`/`r11` (raw 0xF0 bytes 8-10 and 11-13) and `f9` (each 0xF9 flag byte in hex, starting at byte 2; aiobmsble lists byte 3 as "fully charged", not confirmed here).
+   - `Gauge pair:` with Ah left, hours, load, hidden Ah of both, r, low-voltage flag and days since full (-1 = unknown).
+4. **Full-charge detection, per battery.** The percentage isn't used: Bat1 reads 100% early.
+   - `cmos`: the BMS turns charging off (CMOS 1 to 0) and the battery was at 14.4 V or more within the last 60 s. The look-back is there because the voltage sags once charging stops. SOK's manual defines full this way; the voltage check excludes faults (cold, overcurrent, overtemperature).
+   - `taper`: 14.4 V or more, under 4 A and CMOS on for 3 minutes. If CMOS turns off later in the same charge, that is logged as `cmos-after-taper`.
+   - Each one logs a `Gauge full:` line with the totals and hidden Ah, then resets them. Up to 6 of these lines are kept (also in NVS) until WiFi is up, because the van is often offline when it charges.
+   - The pair counts as full when both have been full in the same charge. A battery stops counting as full once the pair has discharged 5 Ah (a guess).
+   - State is saved in NVS (`Preferences`, namespace `batgauge`) at most every 10 minutes, so a reboot can lose up to 10 minutes. Times are kept as uptime until the clock is set.
+5. **Low-voltage warning**: the Ah and hours turn red when both batteries read under 12.5 V for 5 minutes (threshold is a guess).
+6. **Logger fix**: `Logger::log(const char[])` checked the pointer size instead of the line length, so a long line could write past `logCache` with WiFi down.
+
+**Step 2, after the next full charge**: compare the Ah each battery took (`in` on the `Gauge full:` lines) with what it said it had used plus `hidden`, and set `HIDDEN_FILL` from that. If the hidden current turns out not to be real, set it to 0. That line's `in` only covers the time since the last full charge or since this firmware was first flashed.
 
 Not planned: switching batteries through the BMS (no documented output on/off command).
 
-There is no OTA, so flashing needs USB. Archive the running image first (see Hardware) and confirm both batteries, the BT2 and the log lines come back.
+There is no OTA, so flashing needs USB. Read back the running flash first, and afterwards confirm that both batteries, the BT2 and the log lines come back.
 
 ## The SOK BMS Protocol
 

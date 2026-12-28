@@ -47,8 +47,11 @@ struct DisplayData
     float batteryVolts2;
     float chargeAmps;
     float drawAmps;
-    float batteryHoursRem = 0;
-    float batteryHoursRem2 = 0;
+    float pairAhLeft = 0;       // Both batteries together, from BatteryGauge
+    float pairHoursLeft = 0;
+    bool pairKnown = false;     // False until both batteries have reported
+    bool pairLowVoltage = false;
+    int pairDaysSinceFull = -1; // -1 = unknown
     float waterDaysRem = 0;
     float gasDaysRem = 0;
     float batteryTemperature;

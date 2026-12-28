@@ -33,6 +33,10 @@ void ScreenController::setTankReaders(WaterTank* water, GasTank* gas) {
     gasTank = gas;
 }
 
+void ScreenController::setBatteryGauge(BatteryGauge* gauge) {
+    batteryGauge = gauge;
+}
+
 /*
  * update() - Main screen update handler, called from Arduino loop()
  * 
@@ -232,7 +236,7 @@ void ScreenController::handleLongTouch(int x, int y) {
  * - chargeAmps: Solar + Alternator from BT2
  * - drawAmps: chargeAmps minus net battery current (shows house load)
  * - currentVolts: Average of both battery voltages
- * - batteryHoursRem: Capacity ÷ discharge rate
+ * - pairAhLeft / pairHoursLeft: from BatteryGauge, which holds the last value
  */
 void ScreenController::loadValues() {
     if(!sokReader1 || !sokReader2 || !bt2Reader) return;
@@ -286,13 +290,6 @@ void ScreenController::loadValues() {
     if(layout->displayData.sok1Status == DEVICE_ONLINE) {
         layout->displayData.stateOfCharge = sokReader1->getSoc();
         layout->displayData.batteryVolts = sokReader1->getVolts();
-        if(sokReader1->getAmps() < 0) {
-            float hours = sokReader1->getCapacity() / (sokReader1->getAmps() * -1);
-            hours = roundf(hours * 10) / 10;  // Round to 1 decimal
-            layout->displayData.batteryHoursRem = (hours > 99) ? 0 : hours;
-        } else {
-            layout->displayData.batteryHoursRem = 0;
-        }
     }
     // Stale or offline (backoff): don't update, keep last values
     
@@ -300,15 +297,17 @@ void ScreenController::loadValues() {
     if(layout->displayData.sok2Status == DEVICE_ONLINE) {
         layout->displayData.stateOfCharge2 = sokReader2->getSoc();
         layout->displayData.batteryVolts2 = sokReader2->getVolts();
-        if(sokReader2->getAmps() < 0) {
-            float hours = sokReader2->getCapacity() / (sokReader2->getAmps() * -1);
-            hours = roundf(hours * 10) / 10;  // Round to 1 decimal
-            layout->displayData.batteryHoursRem2 = (hours > 99) ? 0 : hours;
-        } else {
-            layout->displayData.batteryHoursRem2 = 0;
-        }
     }
     // Stale or offline (backoff): don't update, keep last values
+    
+    // Ah and hours left for the pair
+    if(batteryGauge) {
+        layout->displayData.pairKnown = batteryGauge->hasEstimate();
+        layout->displayData.pairAhLeft = batteryGauge->getAhLeft();
+        layout->displayData.pairHoursLeft = batteryGauge->getHoursLeft();
+        layout->displayData.pairLowVoltage = batteryGauge->isLowVoltage();
+        layout->displayData.pairDaysSinceFull = batteryGauge->getDaysSinceFull();
+    }
     
     // BT2 values - keep last values if offline (backoff) or stale, only update if online
     if(layout->displayData.bt2Status == DEVICE_ONLINE) {
@@ -447,8 +446,9 @@ void ScreenController::loadSimulatedValues() {
     layout->displayData.currentVolts = ((double)random(40) + 100.0) / 10.0;
     layout->displayData.batteryVolts = ((double)random(40) + 100.0) / 10.0;
     layout->displayData.batteryVolts2 = ((double)random(40) + 100.0) / 10.0;
-    layout->displayData.batteryHoursRem = ((double)random(99)) / 10.0;
-    layout->displayData.batteryHoursRem2 = ((double)random(99)) / 10.0;
+    layout->displayData.pairKnown = true;
+    layout->displayData.pairAhLeft = random(200);
+    layout->displayData.pairHoursLeft = random(150);
     layout->displayData.waterDaysRem = ((double)random(10)) / 10.0;
     layout->displayData.gasDaysRem = ((double)random(10)) / 10.0;
 

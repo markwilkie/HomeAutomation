@@ -34,6 +34,7 @@
 #include "../ble/BLEManager.h"
 #include "../ble/BT2Reader.h"
 #include "../ble/SOKReader.h"
+#include "../battery/BatteryGauge.h"
 #include "../logging/logger.h"
 
 // Forward declarations
@@ -67,6 +68,9 @@ public:
     // Set tank readers
     void setTankReaders(WaterTank* water, GasTank* gas);
     
+    // Set battery gauge (Ah and hours left for the pair)
+    void setBatteryGauge(BatteryGauge* gauge);
+    
     // Main update function - call from loop()
     void update(ESP32Time* rtc, bool wifiConnected);
     
@@ -99,6 +103,7 @@ private:
     SOKReader* sokReader2 = nullptr;
     WaterTank* waterTank = nullptr;
     GasTank* gasTank = nullptr;
+    BatteryGauge* batteryGauge = nullptr;
     
     // Screen state
     ScreenState currentScreen = MAIN_SCREEN;

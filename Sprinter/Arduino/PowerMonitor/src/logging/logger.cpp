@@ -115,7 +115,8 @@ void Logger::log(const char input[],bool cr)
     Serial.println();
  #endif
 
- if(logCacheIndex+sizeof(input) >= MAXLOGSIZE)
+ //leave room for the line, a <cr> and the null
+ if(logCacheIndex+strlen(input)+2 >= MAXLOGSIZE)
   return;
   
  int i=0;

@@ -163,12 +163,15 @@ void SOKReader::notifyCallback(NimBLERemoteCharacteristic *characteristic, uint8
 	{
 		memcpy(basePacketData, pData, length);
 		basePacketLength = length;
+		basePacketTime = millis();
+		newBasePacket = true;
 	}
 	else
 	{
 		// Secondary packets (0xF2, 0xF3, 0xF9) go to dataReceived
 		memcpy(dataReceived, pData, length);
 		dataReceivedLength = length;
+		newSecondaryPacket = true;
 	}
 	
 	// For C1/C2: need both 0xF0 (base) and 0xF2/0xF3 (secondary) packets - can arrive in any order
@@ -383,6 +386,12 @@ void SOKReader::resetStale()
  */
 void SOKReader::updateValues()
 {
+	// The buffers keep old packets, so note which ones are new
+	bool isNewBase=newBasePacket;
+	newBasePacket=false;
+	bool isNewSecondary=newSecondaryPacket;
+	newSecondaryPacket=false;
+
 	// Parse base packet (0xF0) from separate buffer - contains SOC, volts, amps, etc.
 	if(basePacketLength > 0 && basePacketData[0]==0xCC && basePacketData[1]==0xF0)
     {
@@ -393,6 +402,15 @@ void SOKReader::updateValues()
 		amps=bytesToInt(basePacketData+5,3,true)*.001;
 		capacity=bytesToInt(basePacketData+11,3,true)*.001;
 		cycles=bytesToInt(basePacketData+14,2,false);
+		milliVolts=bytesToInt(basePacketData+2,3,false);
+		raw8=bytesToInt(basePacketData+8,3,false);
+		raw11=bytesToInt(basePacketData+11,3,false);
+
+		if(isNewBase)
+		{
+			sampleTime=basePacketTime;
+			sampleCount++;
+		}
 
 		//debug
 		//logger.log("Loop:  (cycles?): %d",cycles);
@@ -405,6 +423,7 @@ void SOKReader::updateValues()
 		cmosFlag=dataReceived[2];
 		dmosFlag=dataReceived[3];
 		temperature=bytesToInt(dataReceived+5,2,true);
+		mosKnown=true;
 	}
 
 	//Triggered by C2
@@ -421,6 +440,12 @@ void SOKReader::updateValues()
 		for(int i=2;i<17;i++)
 		{
 			protectedFlag=protectedFlag|dataReceived[i];
+		}
+
+		if(isNewSecondary)
+		{
+			protectionLength=constrain(dataReceivedLength-2,0,SOK_FLAG_BYTES);
+			memcpy(protectionBytes,dataReceived+2,protectionLength);
 		}
 	}	
 
@@ -475,6 +500,13 @@ boolean SOKReader::isProtected()
 boolean SOKReader::isHeating() 
 {
 	return heatingFlag;
+}
+
+void SOKReader::getProtectionFlags(char *hex)
+{
+	strcpy(hex,"-");
+	for(int i=0;i<protectionLength;i++)
+		sprintf(hex+2*i,"%02x",protectionBytes[i]);
 }
 		
 		
