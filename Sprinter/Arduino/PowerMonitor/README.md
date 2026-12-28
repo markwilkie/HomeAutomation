@@ -258,7 +258,12 @@ Open question: when Bat1 reads 0 A, is it supplying a little uncounted (likely, 
    - Needs both batteries current; otherwise keep the last value in grey like the rest.
 2. **Running Ah totals per battery**, added up on every BMS reading: Ah in, Ah out, and hours at exactly 0 A while the other battery discharges. Skip steps longer than 30 s. Nothing is lost to 10-minute snapshots this way.
 3. **A second log line** every 10 minutes with those totals plus, per battery: volts to 3 decimals, CMOS, DMOS, protection, temperature, cycles, and raw 0xF0 bytes 8-10 and 11-13. Make it a separate line under 180 characters (or one per battery): `PapertrailLogger` splits lines at 200 and the current Status line is already near that. Leave the Status line's format alone, `tools/battery_count_check.py` parses it. `F_PRECISION` is 2, so log volts as whole mV.
-4. **Full-charge detection**: both batteries at 14.4 V or more and total battery current under 8 A for 3 minutes. Don't use Bat1's 100%, it reads full early. On full: log it with the totals, reset them, show days since full. Keep the time and totals in NVS (`Preferences`), written at most every 10 minutes, so a reboot doesn't lose them.
+4. **Full-charge detection, per battery.** Don't use the percentage: Bat1 reads 100% early.
+   - Main signal: the BMS turns charging off (CMOS goes 1 to 0, 0xF2 byte 2, already parsed) while that battery is at 14.4 V or more. SOK's manual defines full this way. The voltage check matters because CMOS also turns off for faults (cold, overcurrent, overtemperature).
+   - Backup, if the charger tapers off first: 14.4 V or more and that battery's current under 4 A for 3 minutes.
+   - Log which signal fired, per battery, with its Ah totals, then reset that battery's totals. The pair counts as full when both have been full in the same charge; show days since then.
+   - Also log the 0xF9 flags one by one instead of only the combined `protectedFlag`. aiobmsble lists byte 3 as "fully charged", so a full battery may currently show as "protected" (not confirmed here).
+   - Keep the times and totals in NVS (`Preferences`), written at most every 10 minutes, so a reboot doesn't lose them.
 5. **Low-voltage warning**: turn the Ah/hours figure red when both read under 12.5 V for 5 minutes (threshold is a guess).
 6. **Bug**: `Logger::log(const char[])` checks `sizeof(input)`, which is the pointer size (4), so a long line can write past `logCache` when WiFi is down for a while. Use `strlen(input) + 2`.
 
