@@ -1,6 +1,6 @@
 # PowerMonitor plan: SmartShunt and one-battery screen
 
-Status, 2026-12-27: **plan only, nothing written or built.** The shunt (Victron SmartShunt 300A, IP21) isn't installed yet. For a PC session to build; the wyse helper doesn't build or flash.
+Status, 2026-12-28: stage 0 is done (running in the van, checked over one full charge). **The rest is plan only.** The shunt (Victron SmartShunt 300A, IP21) isn't installed yet. For a PC session to build; the wyse helper doesn't build or flash.
 
 Labels: *checked* = read in our code, the library source or Victron's own post. *Guess* = a starting number to tune. *Unverified* = needs the real device.
 
@@ -14,10 +14,10 @@ Each stage is its own build and can be flashed alone.
 
 | Stage | What | Needs the shunt? |
 |---|---|---|
-| 0 | Flash the battery gauge build that already exists (4e3ab020) and check it | No |
-| 1 | One-battery screen, using the gauge's estimate, marked "est" | No |
+| 0 | Done 2026-12-28: battery gauge build (4e3ab020) flashed and checked, result in README | No |
+| 1 | One-battery screen, using the gauge's estimate, marked "est"; fix the gauge reading low late in a charge (README, "Bug, still open") | No |
 | 2 | Fourth connection and shunt reader; the screen switches to measured values | Yes |
-| 3 | Compare the shunt with the BMSs, set `HIDDEN_FILL` | Yes, and one full charge |
+| 3 | Compare the shunt with the gauge and the BMSs | Yes, and one full charge |
 
 ## Stage 1: screen
 
@@ -120,4 +120,4 @@ Read back the full 16 MB flash before each stage and keep it in `%LOCALAPPDATA%\
 Read the shunt's encrypted broadcasts instead: a 2 s scan every 30 s, no 4th connection, and the Victron app keeps working. It needs the shunt's key from the app (keep it out of git like the PIN). Format: [victron-ble](https://github.com/keshavdv/victron-ble/blob/main/victron_ble/devices/battery_monitor.py). Only `ShuntReader` and the scan code change; the screen doesn't.
 
 ## Stage 3: after the next full charge
-Compare the shunt's Ah with the two BMSs' over the same days, set `HIDDEN_FILL` in `BatteryGauge.h`, and update the README findings that are marked as inferred. The shunt also settles the pair's real capacity if it's ever run down to empty.
+Compare the shunt's Ah with the gauge and the two BMSs over the same days, adjust `HIDDEN_FILL` in `BatteryGauge.h` if needed (the 12-28 charge supports 1.0), and update the README findings that are marked as inferred. The shunt also settles the pair's real capacity if it's ever run down to empty.

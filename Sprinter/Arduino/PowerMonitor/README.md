@@ -247,7 +247,7 @@ ff 03 0e 00 64 00 85 00 00 10 10 00 7a 00 00 00 00 31 68     Data response from 
 - The hidden current looks real: over 12-23 00:08-12:58 the fill-in method (see "Battery gauge firmware") gives 5-6 Ah hidden on Bat1, and the charge right after took about 6 Ah more than Bat1's percentage implied (rough check: one charge, 10-minute snapshots).
 - Bat1's percentage reads high. On 12-23 it went from 96% to 100% within 30 minutes, then kept taking 7-8 A for most of an hour; it took about 10 Ah in total where its percentage implied 4 (measured, from 10-minute snapshots).
 - Under loads of 3 A or more, Bat1 supplies about 40% and Bat2 about 60% (measured), so part of the gap is real. Cause not known: age or connection resistance are guesses.
-- True Bat1 level on 12-27 is probably 40-60%, not 69% (estimate, assuming the same 40/60 split at small loads).
+- True Bat1 level on 12-27 was estimated at 40-60%, not 69%. The 12-28 charge fits the low end (about 25 Ah hidden by 12-28 09:49, see "Battery gauge firmware").
 - The "hours remaining" figure doesn't use the charge left: it showed 90.9 h and 91.0 h while the percentages were 70% and 31%. It fits full capacity instead: 1.12 A and 1.16 A (steps each BMS reports) give 102 Ah and 106 Ah, and their 2.28 A total matches the -2 A on screen (inferred from one photo). An earlier version of this note said 81 and 88 Ah; that was wrong, because those amps total 1.86 A, which the screen would show as -1 A. What bytes 11-13 of the 0xF0 packet really hold isn't confirmed.
 - Capacity: use the rated 100 Ah each, 200 Ah for the pair, until a full rundown measures it.
 
@@ -255,9 +255,21 @@ ff 03 0e 00 64 00 85 00 00 10 10 00 7a 00 00 00 00 31 68     Data response from 
 
 Next: SmartShunt as a 4th connection and a one-battery screen, planned in [PLAN.md](PLAN.md).
 
-**Status, 2026-12-27: Step 1 is implemented and compiles. It is not flashed and not tested on the device.** Code: `src/battery/BatteryGauge.*`; the tunable numbers are together at the top of `BatteryGauge.h`. Step 2 waits for a full charge.
+**Status, 2026-12-28: Step 1 has been running in the van since about 21:10 on 12-27, and Step 2 is done: `HIDDEN_FILL` stays 1.0.** Code: `src/battery/BatteryGauge.*`; the tunable numbers are together at the top of `BatteryGauge.h`.
 
-**Why hidden Ah.** Neither BMS reports small currents, and which battery's current is hidden changes with charge level. From 12-23 to 12-27 Bat1 mostly read 0 A while Bat2 discharged; since about 16:59 on 12-27 Bat1 reads a steady -0.89 A while Bat2 reads 0 A (measured). An earlier version of this spec used Ah left = 200 - 1.9 x (100 - Bat2%) and multiplied Bat2's amps by 1.67; both assumed Bat1 is always the hidden one, so they were dropped. Open question: is the hidden current real (likely: one charge on 12-23 fits `HIDDEN_FILL` = 1.0, see the findings above)? `HIDDEN_FILL` is 1.0 for yes, 0 for no.
+**Result of the first full charge, 2026-12-28.** Both batteries were detected full by the `cmos` signal at 17:34, 9 seconds apart, at 14.4 V or more. Ah from the `Gauge` lines (measured); levels assume 100 Ah each:
+
+| At 09:49, before charging | Bat1 | Bat2 | Pair |
+|---|---|---|---|
+| BMS percentage | 46 | 16 | 62 |
+| Gauge estimate | 18.7 | 9.7 | 28.4 |
+| Real level: 100 minus the net Ah it then took to full | 21 | 7.5 | 28.5 |
+
+- The hidden current is real. Bat1 went on taking about 27 Ah after its BMS read 100%, at under 13.75 V until the last 20 minutes or so.
+- The pair total matched within 1 Ah. The split was off by about 2 Ah each way, so the match is partly luck: it is one charge, and the starting values were fitted by hand from the logs.
+- **Bug, still open:** Ah left is too low late in a charge. The BMS stops at 100% while the battery keeps charging, and `hidden` only resets at full, so the screen showed 166 Ah at 17:29 when about 193 was in (estimate). Fix: while battery i reads 100% and is charging, take the Ah it gains off `hidden[i]`, not below 0.
+
+**Why hidden Ah.** Neither BMS reports small currents, and which battery's current is hidden changes with charge level. From 12-23 to 12-27 Bat1 mostly read 0 A while Bat2 discharged; since about 16:59 on 12-27 Bat1 reads a steady -0.89 A while Bat2 reads 0 A (measured). An earlier version of this spec used Ah left = 200 - 1.9 x (100 - Bat2%) and multiplied Bat2's amps by 1.67; both assumed Bat1 is always the hidden one, so they were dropped. The charge on 12-28 confirmed the hidden current is real, so `HIDDEN_FILL` is 1.0.
 
 **Step 1, as implemented**
 1. **One Ah and hours figure for the pair**, replacing the per-battery hours.
@@ -280,7 +292,7 @@ Next: SmartShunt as a 4th connection and a one-battery screen, planned in [PLAN.
 5. **Low-voltage warning**: the Ah and hours turn red when both batteries read under 12.5 V for 5 minutes (threshold is a guess).
 6. **Logger fix**: `Logger::log(const char[])` checked the pointer size instead of the line length, so a long line could write past `logCache` with WiFi down.
 
-**Step 2, after the next full charge**: compare the Ah each battery took (`in` on the `Gauge full:` lines) with what it said it had used plus `hidden`, and set `HIDDEN_FILL` from that. If the hidden current turns out not to be real, set it to 0. That line's `in` only covers the time since the last full charge or since this firmware was first flashed.
+**Step 2 (done 2026-12-28, result above)**: compare the Ah each battery took (`in` on the `Gauge full:` lines) with what it said it had used plus `hidden`, and set `HIDDEN_FILL` from that. If the hidden current turns out not to be real, set it to 0. That line's `in` only covers the time since the last full charge or since this firmware was first flashed.
 
 Not planned: switching batteries through the BMS (no documented output on/off command).
 
