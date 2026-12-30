@@ -52,9 +52,12 @@ below on content, but not the format or the section rules.
 Its DONE section lists items we've handled ("- 2026-12-03 Jennie dental
 plan (Mark)"). Leave out of every section any item that matches one, even
 though its source still looks open. Match on what the item is about, not
-the exact words. Bring it back only when something new arrives after that
-date in the same thread or about the same thing (a new message, a new
-deadline), and then show only the new part. An entry names one specific
+the exact words. Most entries give the time we marked it done, Pacific
+("- 2026-12-30 14:05 front door battery (Mark)"): bring the item back when
+anything in the same thread or about the same thing (a new message, a new
+alert, a new deadline) is newer than that date and time, even later the
+same day, and then show only the new part. An entry with only a date
+counts as the end of that day. An entry names one specific
 item ("Enterprise: the add-a-rental-driver / GEICO coverage question"):
 hide only that, never everything from the same sender or about the same
 subject; other Enterprise news still shows. Entries are deleted

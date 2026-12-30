@@ -96,10 +96,11 @@ def test_parse_done_and_synonyms():
 
 def test_done_adds_a_dated_entry_without_feedback_and_undoes():
     history = []
-    note, said, added, _ = replies.apply("brief", "Mark", BRIEF_NOTE, [("done", "Jennie dental plan")], history)
-    today = replies.datetime.datetime.now(replies.brief.TZ).date().isoformat()
+    # sent 22:05 UTC on Dec 30 = 14:05 Pacific: the reply's send time, not the run's
+    sent = replies.datetime.datetime(2026, 12, 30, 22, 5, tzinfo=replies.datetime.timezone.utc)
+    note, said, added, _ = replies.apply("brief", "Mark", BRIEF_NOTE, [("done", "Jennie dental plan")], history, sent)
     lines = note.split("\n")
-    assert lines[lines.index("DONE") + 1] == f"- {today} Jennie dental plan (Mark)"
+    assert lines[lines.index("DONE") + 1] == "- 2026-12-30 14:05 Jennie dental plan (Mark)"
     assert not any("Mark: " in l for l in lines)  # no feedback line: nothing to pile up
     assert said[0].startswith("Marked done: Jennie dental plan")
     _, said, _, _ = replies.apply("brief", "Jennie", note, [("done", "jennie dental plan")], history)
@@ -116,7 +117,7 @@ def test_done_is_brief_only():
 
 
 def test_prune_done_drops_entries_past_30_days_only():
-    note = BRIEF_NOTE + "\nDONE\n- 2026-10-01 old thing (Mark)\n- 2026-11-03 edge thing (Jennie)\n- 2026-11-20 recent thing (Mark)\n"
+    note = BRIEF_NOTE + "\nDONE\n- 2026-10-01 old thing (Mark)\n- 2026-11-03 edge thing (Jennie)\n- 2026-11-20 09:41 recent thing (Mark)\n"
     today = replies.datetime.date(2026, 12, 3)
     new, removed = replies.prune_done(note, today)
     assert removed == 1
@@ -125,6 +126,14 @@ def test_prune_done_drops_entries_past_30_days_only():
     emptied, removed = replies.prune_done(new, replies.datetime.date(2027, 3, 1))
     assert removed == 2 and emptied.split("\n")[emptied.split("\n").index("DONE") + 1] == "-"
     assert replies.prune_done(BRIEF_NOTE, today) == (BRIEF_NOTE, 0)
+
+
+def test_done_things_reads_entries_with_and_without_a_time():
+    note = BRIEF_NOTE + "\nDONE\n- 2026-12-03 Jennie dental plan (Mark)\n- 2026-12-30 14:05 front door battery (Jennie)\n"
+    assert replies.done_things(note) == ["jennie dental plan", "front door battery"]
+    sent = replies.datetime.datetime(2026, 12, 31, 3, 0, tzinfo=replies.datetime.timezone.utc)
+    _, said, _, _ = replies.apply("brief", "Mark", note, [("done", "Front door battery")], [], sent)
+    assert said == ["Already marked done: Front door battery"]
 
 
 def test_parse_several_commands_on_one_line():

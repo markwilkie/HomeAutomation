@@ -8,7 +8,9 @@ or "Weekend & Ahead" email may hold commands, one per line:
     skip <thing>    (also: no, less)    add to the skip / leave-out list
     more <thing>    (also: add, like)   add to the likes / include list
     done <thing>    (also: handled, drop, remove)  brief only: an item I've
-                    dealt with; it leaves the brief, and the entry itself
+                    dealt with; it leaves the brief until something newer
+                    than the reply's send time arrives about it (the entry
+                    records the time, 2026-12-30), and the entry itself
                     is deleted after DONE_DAYS (user, 2026-12-03: so the
                     list never grows into a year of old entries)
     undo                                remove your last change
@@ -272,7 +274,10 @@ async def trilium_note(session: ClientSession, title: str) -> tuple[str, str, st
     return match["noteId"], note.get("content", ""), note["blobId"]
 
 
-_DONE_ENTRY = re.compile(r"^- (\d{4}-\d{2}-\d{2}) ")
+# "- 2026-12-30 14:05 thing (Mark)": the time the reply was sent, Pacific, so
+# the brief shows anything newer than that moment (user, 2026-12-30). Entries
+# from before then have only the date.
+_DONE_ENTRY = re.compile(r"^- (\d{4}-\d{2}-\d{2})(?: \d{2}:\d{2})? ")
 
 
 def _done_section(lines: list[str]) -> tuple[int, int] | None:
@@ -407,9 +412,12 @@ def done_section(things: list[str], brief_text: str, items: dict | None = None,
     return f"{lead} {when}\n\n" + "\n".join(rows)
 
 
-def apply(which: str, who: str, note: str, commands: list[tuple[str, str]], history: list[dict]):
-    """Returns (new note, lines for the reply, added lines for history, show requested)."""
-    today = datetime.datetime.now(brief.TZ).date().isoformat()
+def apply(which: str, who: str, note: str, commands: list[tuple[str, str]], history: list[dict],
+          sent: datetime.datetime | None = None):
+    """Returns (new note, lines for the reply, added lines for history, show requested).
+    `sent`: when the reply was sent (default now); done entries carry it to the minute."""
+    sent = (sent or datetime.datetime.now(datetime.timezone.utc)).astimezone(brief.TZ)
+    today = sent.date().isoformat()
     said, added, show = [], [], False
     for cmd, thing in commands:
         if cmd == "show":
@@ -429,7 +437,7 @@ def apply(which: str, who: str, note: str, commands: list[tuple[str, str]], hist
             if thing.lower() in done_things(note):
                 said.append(f"Already marked done: {thing}")
                 continue
-            entry = f"- {today} {thing} ({who})"
+            entry = f"- {today} {sent:%H:%M} {thing} ({who})"
             note = insert_under(note, SECTIONS[which]["done"], entry)
             added.append({"rule": entry, "feedback": None, "done": thing, "said": f"Marked done: {thing}"})
             said.append(added[-1]["said"])
@@ -505,7 +513,8 @@ async def _main(dry_run: bool, quiet: bool) -> None:
                                 said_as[entry] = t
                                 commands[i] = (c, entry)
                         note_id, note, blob = await trilium_note(session, NOTES[which])
-                        new_note, said, added, show = apply(which, who, note, commands, state["history"])
+                        sent = datetime.datetime.fromisoformat(m["receivedDateTime"].replace("Z", "+00:00"))
+                        new_note, said, added, show = apply(which, who, note, commands, state["history"], sent)
                         if new_note != note:
                             await brief.call_mcp(session, "update_note", {
                                 "noteId": note_id, "content": new_note, "expectedHash": blob, "mode": "overwrite"})
