@@ -63,6 +63,8 @@ SERVICES = {
                           data=[], check=("http", "http://localhost:8085/")),
     "trilium":       dict(tier=1, dir="trilium", svc="trilium", script="setup-trilium.sh",
                           data=["trilium/data"], check=("http", "http://localhost:8090/api/health-check")),
+    "openwebrx":     dict(tier=1, dir="openwebrx", svc="openwebrx", script="setup-openwebrx.sh",
+                          data=["openwebrx/etc", "openwebrx/var"], check=("http", "http://localhost:8073/status.json")),
     "chromium":      dict(tier=1, dir="openmessage", svc="openmessage-chromium", script="setup-openmessage.sh",
                           data=["openmessage/chromium"], check=None),
     "caddy":         dict(tier=2, dir="caddy", svc="caddy", script="setup-caddy.sh",

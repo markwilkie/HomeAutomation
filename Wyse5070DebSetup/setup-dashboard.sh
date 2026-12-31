@@ -3,7 +3,7 @@
 # setup-dashboard.sh
 # Deploys a static "quick links" landing page for wilkie-home-server: one
 # page with links to every browsable service on this host (Home Assistant,
-# the three radio-dongle admin UIs, Trilium, TripTracker) plus links to
+# the four radio-dongle admin UIs, Trilium, TripTracker) plus links to
 # this repo's top-level README/CLAUDE.md docs on GitHub.
 #
 # LAN/Tailscale only, by design -- this is an internal ops page, not a

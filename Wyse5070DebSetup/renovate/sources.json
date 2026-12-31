@@ -58,6 +58,17 @@
    "url": "https://raw.githubusercontent.com/matter-js/matterjs-server/main/CHANGELOG.md",
    "exposure": "home network only."
   },
+  "slechev/openwebrxplus-softmbe": {
+   "notes": "changelog",
+   "url": "https://raw.githubusercontent.com/luarvique/openwebrx/master/CHANGELOG.md",
+   "usage": [
+    "script"
+   ],
+   "files": [
+    "~/github/HomeAutomation/Wyse5070DebSetup/setup-openwebrx.sh"
+   ],
+   "exposure": "home network only."
+  },
   "openthread/border-router": {
    "notes": "github",
    "repo": "openthread/ot-br-posix",

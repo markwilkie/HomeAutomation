@@ -4,7 +4,7 @@ Host: `wilkie-home-server` (`192.168.15.30`), Debian 12, Wyse 5070 thin client.
 Every service below runs in its own Docker container (`network_mode: host`
 unless noted), so ports map directly onto the host IP.
 
-There are **three separate radio dongles**, each with its own admin UI. It's
+There are **four separate radio dongles**, each with its own admin UI. It's
 easy to mix these up since they're all just "the web UI on some port" —
 this table exists specifically so that doesn't happen:
 
@@ -14,6 +14,7 @@ this table exists specifically so that doesn't happen:
 | **8080** | OTBR (Thread Border Router) | Yes — Thread network status/topology | SONOFF Dongle Plus MG24 (`usb-SONOFF_SONOFF_Dongle_Plus_MG24_...`) | `otbr` |
 | **8099** | Zigbee2MQTT | Yes — Zigbee pairing, device list, logs | SONOFF Zigbee 3.0 USB Dongle Plus V2 (`usb-Itead_Sonoff_Zigbee_3.0...`) | `zigbee2mqtt` |
 | **8091** | Z-Wave JS UI | Yes — Z-Wave pairing, device list, logs | Aeotec Z-Stick Gen5 (`usb-0658_0200-if00`) | `zwavejsui` |
+| **8073** | OpenWebRX+ (SDR receiver) | Yes — tune and listen, 100 kHz–1.75 GHz; Settings login is in `/mnt/data/appdata/openwebrx/.env` | Nooelec NESDR SMArt v5 (USB `0bda:2838`, not a serial device) | `openwebrx` |
 | 5580 | Matter Server | No — WebSocket only, for HA's Matter integration | (Thread, via OTBR's border routing — no dongle of its own) | `matter-server` |
 | 3000 | Z-Wave JS server | No — WebSocket only, for HA's Z-Wave JS integration | Aeotec Z-Stick Gen5 (same dongle as :8091, different port) | `zwavejsui` |
 | 80, 443 | Caddy | No — reverse proxy, the only internet-facing entry point (see "Internet-facing entry point: Caddy") | (none) | `caddy` |
@@ -63,7 +64,7 @@ else in this table except the Caddy-fronted MCP gateways below and
 RaceTimes (`mayhem-racing.duckdns.org`) — not in
 the Caddyfile, not reachable via `wilkiefamily.duckdns.org`.
 
-## The three dongle admin UIs, side by side
+## The four dongle admin UIs, side by side
 
 These are the ones actually worth telling apart at a glance — each manages a
 completely different wireless network, with completely separate paired
@@ -90,6 +91,17 @@ devices:
   device list, network health/logs. Home Assistant talks to this one
   directly over the websocket on :3000 (its own separate "Z-Wave JS"
   integration), not MQTT.
+- **http://192.168.15.30:8073/** — **OpenWebRX+** — general radio receiver
+  (NESDR SMArt v5, added 2026-12-30), receive only and not connected to Home
+  Assistant. Pick a profile (FM, NOAA weather, aircraft, marine, ham, 315/433
+  MHz sensors, ADS-B, AM/shortwave). One tuner: everyone connected shares the
+  same slice of spectrum, and other SDR programs can't use the dongle while
+  it's in use. The container shows `unhealthy` when the dongle is off the USB
+  bus. Setup and driver notes: `setup-openwebrx.sh`.
+  - 2026-12-30: on its first port (`1-6.2`) the dongle gave USB protocol
+    errors (`-71`) and dropped off the bus on first use, twice (again after a
+    replug into the same port) [measured, kernel log]. Cause not known yet (port, seating or the dongle
+    itself): moving it to another port is the next test.
 
 ### Zigbee temp/humidity sensors (SONOFF SNZB-02P) — reporting is factory-coarse by default
 
@@ -397,7 +409,7 @@ README before touching those chains.
 
 Each service above is deployed by the correspondingly-named script in this
 directory (`setup-homeassistant.sh`, `setup-mg24.sh` for OTBR,
-`setup-zigbee2mqtt.sh`, `setup-zwave-js-ui.sh`, `setup-matter-server.sh`,
+`setup-zigbee2mqtt.sh`, `setup-zwave-js-ui.sh`, `setup-openwebrx.sh`, `setup-matter-server.sh`,
 `setup-mosquitto.sh`, `setup-trilium.sh`, `setup-mcp-gateway-todo.sh`,
 `setup-mcp-gateway-trilium.sh`, `setup-mcp-gateway-monarch.sh`,
 `setup-caddy.sh`, `setup-dashboard.sh`, `setup-daily-brief-oai.sh`,
