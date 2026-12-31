@@ -69,6 +69,17 @@
    ],
    "exposure": "home network only."
   },
+  "hertzg/rtl_433": {
+   "notes": "github",
+   "repo": "merbanan/rtl_433",
+   "usage": [
+    "script"
+   ],
+   "files": [
+    "~/github/HomeAutomation/Wyse5070DebSetup/setup-rtl433.sh"
+   ],
+   "exposure": "no listening port; publishes to the local MQTT broker."
+  },
   "openthread/border-router": {
    "notes": "github",
    "repo": "openthread/ot-br-posix",

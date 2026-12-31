@@ -280,9 +280,13 @@
         <div class="row"><span class="name">Z-Wave JS UI</span><span class="port">8091</span></div>
         <div class="desc">Z-Wave pairing, devices, logs — Aeotec Z-Stick Gen5</div>
       </a>
+      <div class="card disabled">
+        <div class="row"><span class="name">rtl_433 (wireless sensors)</span><span class="port">MQTT</span></div>
+        <div class="desc">No web UI — hears 433/315/915 MHz sensors, publishes to <code>rtl_433/</code>; see <code>docker logs rtl433</code> — Nooelec NESDR SMArt v5</div>
+      </div>
       <a class="card" href="http://192.168.15.30:8073/" target="_blank" rel="noopener">
         <div class="row"><span class="name">OpenWebRX+ (SDR)</span><span class="port">8073</span></div>
-        <div class="desc">Radio receiver: FM, weather, aircraft, marine, ham, 433 MHz sensors — Nooelec NESDR SMArt v5</div>
+        <div class="desc">Off by default, shares the dongle with rtl_433. To listen: <code>docker stop rtl433 &amp;&amp; docker start openwebrx</code></div>
       </a>
       <div class="card disabled">
         <div class="row"><span class="name">Matter Server</span><span class="port">5580</span></div>

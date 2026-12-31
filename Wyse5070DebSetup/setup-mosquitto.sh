@@ -38,7 +38,8 @@ MQTT_PORT="1883"
 MQTT_WS_PORT="9001"
 MOSQUITTO_UID="1883"
 MOSQUITTO_GID="1883"
-DEVICE_USERS="weatherstation"   # WeatherStationThread (Thread weather station)
+# weatherstation: WeatherStationThread (Thread weather station); rtl433: setup-rtl433.sh
+DEVICE_USERS="weatherstation rtl433"
 # -----------------------------------------------------------------------------
 
 # Add any missing DEVICE_USERS inside the running container (as uid 1883, so

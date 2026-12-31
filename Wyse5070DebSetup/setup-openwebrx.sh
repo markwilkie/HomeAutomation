@@ -8,6 +8,10 @@
 # LAN/Tailscale only: not in the Caddyfile. Listening needs no login;
 # Settings needs the admin login in APPDATA_ROOT/.env (generated here once).
 #
+# OFF by default since 2026-12-30: rtl_433 (setup-rtl433.sh) normally has the
+# dongle, and only one of them can run. Running this script switches to
+# OpenWebRX+; that script's header has the one-line switch commands.
+#
 # One dongle = one tuner: everyone connected shares the same ~2.4 MHz slice
 # of spectrum, and nothing else (rtl_433, ADS-B, ...) can use it while
 # OpenWebRX+ has it open. It lets go when nobody is listening.
@@ -135,6 +139,10 @@ services:
 EOF
 
 # ---- Bring it up ---------------------------------------------------------
+if [ "$(docker inspect -f '{{.State.Running}}' rtl433 2>/dev/null)" = "true" ]; then
+  echo "==> Stopping rtl_433 (it shares the dongle)"
+  docker stop rtl433 > /dev/null
+fi
 echo "==> Starting OpenWebRX+ via docker compose"
 cd "${APPDATA_ROOT}"
 docker compose up -d --force-recreate
@@ -162,6 +170,8 @@ echo "    Settings:  ${APPDATA_ROOT}/var"
 echo ""
 echo "    Web UI: http://$(hostname -I | awk '{print $1}'):${WEB_UI_PORT}"
 echo "    Settings login: admin, password in ${ENV_FILE}"
+echo ""
+echo "    Back to sensors: docker stop ${CONTAINER_NAME} && docker start rtl433"
 echo ""
 echo "    Check status any time with:"
 echo "      docker ps --filter name=${CONTAINER_NAME}"
