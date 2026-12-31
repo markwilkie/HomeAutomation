@@ -17,7 +17,8 @@
 #   rtl_433/availability                      online / offline
 # Nothing is retained, and there's no Home Assistant auto-discovery on
 # purpose: neighbors' sensors and passing cars would all become entities.
-# Sensors worth having are added by hand in homeassistant-config/.
+# Sensors worth having are added by hand in homeassistant-config/packages/
+# (the van's three Acurites: van_sensors.yaml).
 #
 # What's been heard:  docker logs rtl433
 #

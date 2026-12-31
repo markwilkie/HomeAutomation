@@ -72,6 +72,10 @@ areas:
     name: Under Deck
     floor: outside
     icon: mdi:hot-tub
+  van:
+    name: Van
+    floor: outside
+    icon: mdi:van-utility
 devices:
 - name: Downstairs door
   area: basement
@@ -169,6 +173,8 @@ devices:
   area: under_deck
 - name: String lights
   area: under_deck
+- name: Van   # Acurite sensors via rtl_433 (MQTT, packages/van_sensors.yaml)
+  area: van
 - name: Baseboards
   area: upstairs
 - name: Deck Lights Button

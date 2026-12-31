@@ -662,8 +662,11 @@ def section_devices(states):
         if a.get("device_class") == "battery" and a.get("unit_of_measurement") == "%" and num(s["state"]) is not None:
             if num(s["state"]) < BATTERY_YELLOW_PCT and not eid.startswith("sensor.pixel_"):
                 low.append((num(s["state"]), names.get(eid, a.get("friendly_name", eid))))
-    if low:
-        flag("Low batteries: " + ", ".join(f"{n} {v:.0f}%" for v, n in sorted(low)))
+    # Van sensors only say OK or low, no percentage.
+    low_flag = sorted(s["attributes"].get("friendly_name", eid) for eid, s in states.items()
+                      if eid.startswith("binary_sensor.van_") and eid.endswith("_battery_low") and s["state"] == "on")
+    if low or low_flag:
+        flag("Low batteries: " + ", ".join([f"{n} {v:.0f}%" for v, n in sorted(low)] + low_flag))
     else:
         info(f"Batteries: all at {BATTERY_YELLOW_PCT}% or more.")
     unav = unavailable_hours()
@@ -677,7 +680,8 @@ def section_devices(states):
     st_off = sorted({names[e] for e in st_ents if e in names and states.get(e, {}).get("state") == "unavailable"})
     by_dev = {}
     for eid, h in unav.items():
-        if eid in names and eid not in st_ents:
+        # The van driving away is not a fault (packages/van_sensors.yaml).
+        if eid in names and eid not in st_ents and names[eid] != "Van":
             by_dev[names[eid]] = max(by_dev.get(names[eid], 0), h)
     all_week = sorted(n for n, h in by_dev.items() if h >= DAYS * 24 - 1)
     this_week = sorted(((n, h) for n, h in by_dev.items() if UNAVAILABLE_YELLOW_H <= h < DAYS * 24 - 1),

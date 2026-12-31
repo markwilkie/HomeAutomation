@@ -1,0 +1,111 @@
+# Acurite Tower temperature/humidity sensors in the van, heard on 433 MHz by
+# rtl_433 on wyse (../../setup-rtl433.sh), one MQTT topic per value.
+#
+# Which is which: A = bed, C = fridge (Mark, 2026-12-30); B = outside (Mark
+# said one is; B read 43 F when the weather station read 45 F).
+# Matched by sensor ID so a neighbor's Acurite can't get in. If one goes
+# quiet for good after a battery change, its ID may have changed (guess):
+# look for the new one in `docker logs rtl433` and fix the topics here.
+#
+# expire_after: each is heard every few minutes at most (the dongle listens to
+# 433 MHz a third of the time), so 30 min of silence = van away or sensor off,
+# shown as unavailable. That's normal, so the van is left out of the "went
+# offline" list in home_health_check.py. B is heard rarely [measured
+# 2026-12-30: once in 2 h, not a weak signal], so it gets 3 h.
+#
+# Battery: the sensors only say OK or low, no percentage.
+
+mqtt:
+  sensor:
+  - name: Bed temperature
+    unique_id: van_bed_temperature
+    default_entity_id: sensor.van_bed_temperature
+    state_topic: rtl_433/devices/Acurite-Tower/A/15582/temperature_C
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    suggested_display_precision: 1
+    expire_after: 1800
+    device: &van
+      identifiers: [van_acurite]
+      name: Van
+      manufacturer: Acurite
+      model: Tower sensors via rtl_433 (433 MHz)
+  - name: Bed humidity
+    unique_id: van_bed_humidity
+    default_entity_id: sensor.van_bed_humidity
+    state_topic: rtl_433/devices/Acurite-Tower/A/15582/humidity
+    device_class: humidity
+    state_class: measurement
+    unit_of_measurement: "%"
+    suggested_display_precision: 0
+    expire_after: 1800
+    device: *van
+  - name: Fridge temperature
+    unique_id: van_fridge_temperature
+    default_entity_id: sensor.van_fridge_temperature
+    state_topic: rtl_433/devices/Acurite-Tower/C/15787/temperature_C
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    suggested_display_precision: 1
+    expire_after: 1800
+    device: *van
+  - name: Fridge humidity
+    unique_id: van_fridge_humidity
+    default_entity_id: sensor.van_fridge_humidity
+    state_topic: rtl_433/devices/Acurite-Tower/C/15787/humidity
+    device_class: humidity
+    state_class: measurement
+    unit_of_measurement: "%"
+    suggested_display_precision: 0
+    expire_after: 1800
+    device: *van
+  - name: Outside temperature
+    unique_id: van_outside_temperature
+    default_entity_id: sensor.van_outside_temperature
+    state_topic: rtl_433/devices/Acurite-Tower/B/13386/temperature_C
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    suggested_display_precision: 1
+    expire_after: 10800
+    device: *van
+  - name: Outside humidity
+    unique_id: van_outside_humidity
+    default_entity_id: sensor.van_outside_humidity
+    state_topic: rtl_433/devices/Acurite-Tower/B/13386/humidity
+    device_class: humidity
+    state_class: measurement
+    unit_of_measurement: "%"
+    suggested_display_precision: 0
+    expire_after: 10800
+    device: *van
+  binary_sensor:
+  - name: Bed battery low
+    unique_id: van_bed_battery_low
+    default_entity_id: binary_sensor.van_bed_battery_low
+    state_topic: rtl_433/devices/Acurite-Tower/A/15582/battery_ok
+    payload_on: "0"
+    payload_off: "1"
+    device_class: battery
+    expire_after: 1800
+    device: *van
+  - name: Fridge battery low
+    unique_id: van_fridge_battery_low
+    default_entity_id: binary_sensor.van_fridge_battery_low
+    state_topic: rtl_433/devices/Acurite-Tower/C/15787/battery_ok
+    payload_on: "0"
+    payload_off: "1"
+    device_class: battery
+    expire_after: 1800
+    device: *van
+  - name: Outside battery low
+    unique_id: van_outside_battery_low
+    default_entity_id: binary_sensor.van_outside_battery_low
+    state_topic: rtl_433/devices/Acurite-Tower/B/13386/battery_ok
+    payload_on: "0"
+    payload_off: "1"
+    device_class: battery
+    expire_after: 10800
+    device: *van

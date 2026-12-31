@@ -211,6 +211,29 @@ views:
   - type: grid
     cards:
     - type: heading
+      heading: Van
+      icon: mdi:van-utility
+    - type: tile
+      entity: sensor.van_bed_temperature
+      name: Bed
+    - type: tile
+      entity: sensor.van_bed_humidity
+      name: Bed humidity
+    - type: tile
+      entity: sensor.van_fridge_temperature
+      name: Fridge
+    - type: tile
+      entity: sensor.van_fridge_humidity
+      name: Fridge humidity
+    - type: tile
+      entity: sensor.van_outside_temperature
+      name: Outside
+    - type: tile
+      entity: sensor.van_outside_humidity
+      name: Outside humidity
+  - type: grid
+    cards:
+    - type: heading
       heading: Weather
       icon: mdi:weather-partly-cloudy
     - type: weather-forecast
