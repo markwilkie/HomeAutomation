@@ -352,3 +352,36 @@ views:
         name: Station signal
       - entity: automation.smartthings_stream_watchdog
         name: SmartThings stream watchdog
+- title: Van
+  path: van
+  type: sections
+  max_columns: 3
+  sections:
+  - type: grid
+    cards:
+    - type: heading
+      heading: Bed humidity alert
+      icon: mdi:water-percent-alert
+    - type: entities
+      entities:
+      - entity: sensor.van_bed_humidity
+        name: Humidity now
+      - entity: input_number.van_bed_humidity_alert
+        name: Red above (alert after 1 h)
+      - entity: input_boolean.alert_sent_van_bed_humidity
+        name: Alert sent (this episode)
+      - entity: automation.van_alert_bed_humidity_high
+        name: Alert on/off
+  - type: grid
+    cards:
+    - type: heading
+      heading: Sensor batteries
+      icon: mdi:battery
+    - type: entities
+      entities:
+      - entity: binary_sensor.van_bed_battery_low
+        name: Bed
+      - entity: binary_sensor.van_fridge_battery_low
+        name: Fridge
+      - entity: binary_sensor.van_outside_battery_low
+        name: Outside

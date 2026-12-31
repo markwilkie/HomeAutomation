@@ -91,6 +91,7 @@ RED_ALERTS = [
      "sensor.mini_split_ac_bridge_temperature_1", "F"),
     ("MiniSplit room sensor problem", "input_boolean.alert_sent_minisplit_room_sensor",
      "sensor.0x18690afffe5602f1_temperature", "F"),
+    ("Van bed humidity", "input_boolean.alert_sent_van_bed_humidity", "sensor.van_bed_humidity", "%"),
 ]
 # Alerts without a latch: every logbook "triggered" entry is one alert.
 LOGBOOK_ALERTS = [

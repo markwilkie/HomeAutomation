@@ -109,3 +109,73 @@ mqtt:
     device_class: battery
     expire_after: 10800
     device: *van
+
+# High humidity at the bed (Mark, 2026-12-30): one phone alert per episode,
+# after 1 h above the threshold (slider: dashboard Config > Van). Re-arms
+# after 6 h back below it. 65 % is a starting guess (mold/condensation risk);
+# the bed read 50-51 % that evening [measured]. Only works while wyse can hear
+# the van: silence is "unavailable", which neither alerts nor re-arms.
+input_number:
+  van_bed_humidity_alert:
+    name: Van bed humidity red above (urgent phone alert after 1 h)
+    min: 40
+    max: 95
+    step: 1
+    unit_of_measurement: "%"
+    mode: box
+    icon: mdi:water-percent-alert
+
+input_boolean:
+  alert_sent_van_bed_humidity:
+    name: "Alert sent: van bed humidity"
+    icon: mdi:bell-check
+
+template:
+  - binary_sensor:
+      - name: Van bed too humid
+        unique_id: van_bed_too_humid
+        device_class: problem
+        icon: mdi:water-percent-alert
+        availability: >-
+          {{ states('sensor.van_bed_humidity') | is_number
+             and states('input_number.van_bed_humidity_alert') | is_number }}
+        state: >-
+          {{ states('sensor.van_bed_humidity') | float
+             > states('input_number.van_bed_humidity_alert') | float }}
+
+automation:
+  - id: van_alert_bed_humidity
+    alias: "Van alert: bed humidity high"
+    mode: queued
+    variables:
+      latch: input_boolean.alert_sent_van_bed_humidity
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.van_bed_too_humid
+        to: "on"
+        for: "01:00:00"
+        id: red
+      - trigger: state
+        entity_id: binary_sensor.van_bed_too_humid
+        to: "off"
+        for: "06:00:00"
+        id: clear
+    actions:
+      - choose:
+          - conditions: "{{ trigger.id == 'red' and is_state(latch, 'off') }}"
+            sequence:
+              - action: input_boolean.turn_on
+                target: { entity_id: "{{ latch }}" }
+              - action: notify.mobile_app_pixel_10_pro_xl
+                data:
+                  title: "Van: bed is humid"
+                  message: >-
+                    {{ states('sensor.van_bed_humidity') | round(0) }}% at the bed,
+                    above {{ states('input_number.van_bed_humidity_alert') | round(0) }}%
+                    for an hour ({{ states('sensor.van_bed_temperature', rounded=True, with_unit=True) }}).
+                    Air out the van or run the heat or fan.
+                  data: { tag: van_bed_humidity }
+          - conditions: "{{ trigger.id == 'clear' and is_state(latch, 'on') }}"
+            sequence:
+              - action: input_boolean.turn_off
+                target: { entity_id: "{{ latch }}" }
