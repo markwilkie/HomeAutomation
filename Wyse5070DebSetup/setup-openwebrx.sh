@@ -81,7 +81,7 @@ def p(name, center, start, mod, step, rate=2400000, **kw):
 HF = dict(direct_sampling=2)  # below ~25 MHz this dongle bypasses its tuner (Q branch)
 profiles = {
     "fm":       p("FM broadcast", 98000000, 98100000, "wfm", 100000),
-    "noaa":     p("NOAA weather radio", 162000000, 162550000, "nfm", 25000, 1024000),
+    "noaa":     p("NOAA weather radio", 162400000, 162550000, "nfm", 25000, 1024000),
     "airband":  p("Aircraft voice", 119500000, 119900000, "am", 25000),
     "marine":   p("Marine VHF", 156800000, 156800000, "nfm", 25000),
     "2m":       p("2m ham", 146000000, 146520000, "nfm", 5000),
