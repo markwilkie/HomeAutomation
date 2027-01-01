@@ -97,6 +97,11 @@ void BatteryGauge::newSample(int i)
         if(ah > 0) total.ahIn += ah;
         else total.ahOut -= ah;
         total.countedHours += hours;
+
+        // The BMS stops at 100% while the battery keeps charging: what goes in
+        // then refills the hidden Ah, so take it off (README, "Battery gauge firmware")
+        if(ah > 0 && sok[i]->getSoc() >= 100)
+            total.hiddenAh = max(0.0, total.hiddenAh - ah);
     }
 
     now.sampleTime = time;

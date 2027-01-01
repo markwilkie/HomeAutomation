@@ -90,9 +90,8 @@ The screen is pretty self explanatory, but a few notes:
 - The two big rings are the current charge (outer) and draw (inner) in amps.  Charge could be solar or alternater.
 - Big number in the middle is the current net flow.  e.g. if 4A draw, and 3A charge, then the number would show 1A.
 - Below the big graph is current battery volts
-- Two battery bar graphs on the left show state of charge for each SOK battery (Bat1 and Bat2)
-- Below each battery bar: voltage (V)
-- Centered under the two battery bars, for the pair together: Ah left, hours left at the average load, and days since both were full. Grey = last known value (needs both batteries), red = low voltage
+- The battery area on the left shows **one battery**, the pair together (from the stage 1 build, 2027-01-01; see [PLAN.md](PLAN.md)): percent, volts, Ah left ("est" = the battery gauge's estimate, not measured), hours left at the average load, and days since both were full. Grey = last known value (needs both batteries), red = low voltage
+- Pressing it shows **Bat1 and Bat2** from their BMSs (titled "BMS"): percent, volts, amps, temperature, and two dots, C (accepts charge) and D (can discharge): green = on, grey = off, none = not received yet. "HEAT" in red while a heater is on. It goes back on a second press or after 2 minutes. The BMS percentages read high (see "Checking the BMS charge counters")
 
 ### Touch Interactions
 - **Short tap anywhere** - Increases screen brightness (resets dim timer)
@@ -104,10 +103,7 @@ The screen is pretty self explanatory, but a few notes:
   - Battery: SOC, voltage, max charge current, controller temperature
   - Today's stats: amp hours, watt hours, peak current, peak power
   - Tap again to return to main screen
-- **Tap battery icon** - Cycle through display modes:
-  - **Combined mode** (no label): Shows averaged temperature and amps from both batteries. CMOS/DMOS indicators use AND logic (both must be on). Heater uses OR logic (on if either is heating).
-  - **SOK 1 mode** (shows '1'): Displays only SOK battery 1 data
-  - **SOK 2 mode** (shows '2'): Displays only SOK battery 2 data
+- **Tap the battery area or the battery icon** - Switch between one battery and Bat1/Bat2 (this replaced the icon's combined/1/2 cycling)
 
 ### Tank Monitoring
 - Two bar graphs show water and gas tank levels with days remaining (D) below each
@@ -149,9 +145,9 @@ Two sparkline graphs display power flow history:
 ### Other Display Elements
 - Bottom icons are battery and charger controller (van icon).
 - Charge controller shows solar and alternater amps - plus temperature of the controller itself
-- Battery icon shows amps draw/charge, plus temperature. Displays mode-specific data based on selection.
-- There are two small circles in the battery icon.  These are the DMOS and CMOS indicators, or Discharge and Charge "switch".  If they are green, it means the battery is charging and discharging normally.
-- Below the battery icon a heater icon will appear if the BMS turns the heater on (in combined mode, shows if either battery is heating)
+- Battery icon shows the pair: amps draw/charge (both batteries added), plus average temperature. White = both batteries current, red = not.
+- There are two small circles in the battery icon: CMOS and DMOS, the Charge and Discharge "switch". Green = on in both batteries, orange = on in only one (press the battery to see which), grey = off in both.
+- Below the battery icon a heater icon will appear if either battery's heater is on
 
 ## Hardware
 
@@ -267,7 +263,7 @@ Next: SmartShunt as a 4th connection and a one-battery screen, planned in [PLAN.
 
 - The hidden current is real. Bat1 went on taking about 27 Ah after its BMS read 100%, at under 13.75 V until the last 20 minutes or so.
 - The pair total matched within 1 Ah. The split was off by about 2 Ah each way, so the match is partly luck: it is one charge, and the starting values were fitted by hand from the logs.
-- **Bug, still open:** Ah left is too low late in a charge. The BMS stops at 100% while the battery keeps charging, and `hidden` only resets at full, so the screen showed 166 Ah at 17:29 when about 193 was in (estimate). Fix: while battery i reads 100% and is charging, take the Ah it gains off `hidden[i]`, not below 0.
+- **Bug, fixed in the stage 1 build (2027-01-01, not flashed yet):** Ah left was too low late in a charge. The BMS stops at 100% while the battery keeps charging, and `hidden` only reset at full, so the screen showed 166 Ah at 17:29 when about 193 was in (estimate). Fix: while battery i reads 100% and is charging, the Ah it gains come off `hidden[i]`, not below 0. A replay of that charge from the 10-minute logs gives 187 Ah at 17:29 (rough; PLAN.md "Stage 1: as built").
 
 **Why hidden Ah.** Neither BMS reports small currents, and which battery's current is hidden changes with charge level. From 12-23 to 12-27 Bat1 mostly read 0 A while Bat2 discharged; since about 16:59 on 12-27 Bat1 reads a steady -0.89 A while Bat2 reads 0 A (measured). An earlier version of this spec used Ah left = 200 - 1.9 x (100 - Bat2%) and multiplied Bat2's amps by 1.67; both assumed Bat1 is always the hidden one, so they were dropped. The charge on 12-28 confirmed the hidden current is real, so `HIDDEN_FILL` is 1.0.
 
@@ -283,6 +279,7 @@ Next: SmartShunt as a 4th connection and a one-battery screen, planned in [PLAN.
 3. **Extra log lines** every 10 minutes, each under 180 characters. The `Status:` line is unchanged.
    - `Gauge SOK1:` / `Gauge SOK2:` with `in`, `out`, `z` (hours at 0 A), `h` (hours covered), `mv`, `c`/`d` (CMOS/DMOS, -1 = not received yet), `p` (combined protection flag), `t`, `cyc`, `r8`/`r11` (raw 0xF0 bytes 8-10 and 11-13) and `f9` (each 0xF9 flag byte in hex, starting at byte 2; aiobmsble lists byte 3 as "fully charged", not confirmed here).
    - `Gauge pair:` with Ah left, hours, load, hidden Ah of both, r, low-voltage flag and days since full (-1 = unknown).
+   - From the stage 1 build: `BT2:` with the charger's raw battery volts and solar / alternator volts, amps and watts, to check whether solar amps are panel-side (PLAN.md "Solar amps").
 4. **Full-charge detection, per battery.** The percentage isn't used: Bat1 reads 100% early.
    - `cmos`: the BMS turns charging off (CMOS 1 to 0) and the battery was at 14.4 V or more within the last 60 s. The look-back is there because the voltage sags once charging stops. SOK's manual defines full this way; the voltage check excludes faults (cold, overcurrent, overtemperature).
    - `taper`: 14.4 V or more, under 4 A and CMOS on for 3 minutes. If CMOS turns off later in the same charge, that is logged as `cmos-after-taper`.

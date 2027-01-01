@@ -32,11 +32,9 @@ void Layout::init()
  * - WiFi indicator (right)
  * - BLE indicator (right of WiFi)
  * 
- * LEFT SIDE (y=80):
- * - Battery 1 bar meter (30x160)
- * - Battery 2 bar meter (30x160, adjacent)
- * - SOC % displays above each
- * - Volts below each, then Ah and hours left for the pair and days since full
+ * LEFT SIDE (x 0-94, y 45-319), see drawBatteryArea():
+ * - One battery (the pair): 63x160 bar, percent, volts, Ah ("est"), hours, days since full
+ * - Or, after a press, Bat1 and Bat2 (30x160 each) with volts, amps, temp, C/D dots
  * 
  * CENTER:
  * - Circular charge meter (outer ring, green-to-red)
@@ -82,34 +80,17 @@ void Layout::drawInitialScreen()
 
     //Bitmap based meters
     //(char* label,int vmin, int vmax, int scale, BitmapConfig *bitmapConfig);
-    int lx=5; int ly=80; int imgWidth=30; int imgHeight=160;
+    int lx=5; int ly=80;
 
-	// Battery 1 bar meter (30x160 vertical bar)
-	int battery1X = lx;
-	int battery1Y = ly;
-	battery1Config.x = battery1X;
-	battery1Config.y = battery1Y;
+	// Battery bars: positions only; drawBatteryArea() draws the view that is showing
+	battery1Config.x = lx;
+	battery1Config.y = ly;
 	battery1Config.width = 30;
 	battery1Config.height = 160;
 	battery1Config.color = TFT_ORANGE;  // Outline color
-	battery1Meter.drawMeter(&lcd, battery1X, battery1Y, 30, 160, TFT_WHITE, 3);
-	battery1Title.drawText(battery1X + 15 - (lcd.textWidth("Bat1") / 2), battery1Y - 30, "Bat1", 1, TFT_WHITE);
-	soc.drawCenterText(battery1X + 15, battery1Y - 15, 0, 0, "%", 1, TFT_WHITE);
-
-	// Battery 2 bar meter (30x160 vertical bar, 3 pixels right of battery 1)
-	int battery2X = battery1X + 30 + 3;
-	int battery2Y = ly;
-	battery2Config.x = battery2X;
-	battery2Config.y = battery2Y;
-	battery2Config.width = 30;
-	battery2Config.height = 160;
-	battery2Config.color = TFT_ORANGE;  // Outline color
-	battery2Meter.drawMeter(&lcd, battery2X, battery2Y, 30, 160, TFT_WHITE, 3);
-	battery2Title.drawText(battery2X + 15 - (lcd.textWidth("Bat2") / 2), battery2Y - 30, "Bat2", 1, TFT_WHITE);
-	soc2.drawCenterText(battery2X + 15, battery2Y - 15, 0, 0, "%", 1, TFT_WHITE);
-
-	// Days since both were full, centered under the two bars
-	pairFullDays.drawCenterText(battery1X + 31, battery1Y + 214, 0, 0, "d", 1, TFT_LIGHTGREY);
+	battery2Config = battery1Config;
+	battery2Config.x = lx + 30 + 3;     // 3 pixels right of battery 1
+	drawBatteryArea();
 
 	// Water bar meter (30x160 vertical bar)
 	int waterX = lcd.width() - 30 - lx;
@@ -180,6 +161,82 @@ void Layout::drawInitialScreen()
 	lcd.drawBitmap(lcd.width()-(lx+totalBatteryWidth+batVanOffset+50), lcd.height()-70, vanBitmap,  40,  40,  TFT_LIGHTGREY);
 	alternaterAmps.drawCenterText(lcd.width()-(lx+totalBatteryWidth+batVanOffset), lcd.height()-45,0,0,"A",2,TFT_LIGHTGREY);
 	chargerTemp.drawCenterText(lcd.width()-(lx+totalBatteryWidth+batVanOffset+20),lcd.height()-25,0,0,"F",2,TFT_WHITE);
+}
+
+/*
+ * drawBatteryArea() - Clear the battery area (x 0-94, y 45-319) and draw the
+ * titles and bar outlines of the view that is showing. The values follow in
+ * updateLCD() and updateBitmaps().
+ *
+ * VIEW_PAIR:  one 63 px bar, "Battery", percent above; volts, Ah (+ "est"),
+ *             hours left and days since full below.
+ * VIEW_SPLIT: "BMS", then Bat1 and Bat2 as before, each with a column of
+ *             volts, amps, temperature, C/D dots and "HEAT" below.
+ */
+void Layout::drawBatteryArea()
+{
+	lcd.fillRect(0, BATTERY_AREA_TOP, BATTERY_AREA_RIGHT + 1, lcd.height() - BATTERY_AREA_TOP, TFT_BLACK);
+	lcd.setTextSize(1);
+
+	int x = battery1Config.x;
+	int y = battery1Config.y;
+	int pairWidth = battery2Config.x + battery2Config.width - x;  // 63
+	int pairX = x + pairWidth / 2;
+
+	if(displayData.batteryView == VIEW_PAIR)
+	{
+		pairMeter.drawMeter(&lcd, x, y, pairWidth, battery1Config.height, TFT_WHITE, 3);
+		pairTitle.drawCenterString(pairX, y - 30, "Battery", 1, TFT_WHITE);
+		pairPercentText.drawCenterText(pairX, y - 15, 0, 0, "%", 1, TFT_WHITE);
+		pairFullDays.drawCenterString(pairX, y + 214, "full --", 1, TFT_LIGHTGREY);
+	}
+	else
+	{
+		splitTitle.drawCenterString(pairX, BATTERY_AREA_TOP + 1, "BMS", 1, TFT_LIGHTGREY);
+		BitmapConfig* cfg[2] = {&battery1Config, &battery2Config};
+		BarMeter* meter[2] = {&battery1Meter, &battery2Meter};
+		const char* names[2] = {"Bat1", "Bat2"};
+		for(int i = 0; i < 2; i++)
+		{
+			int cx = cfg[i]->x + cfg[i]->width / 2;
+			meter[i]->drawMeter(&lcd, cfg[i]->x, y, cfg[i]->width, cfg[i]->height, TFT_WHITE, 3);
+			batTitle[i].drawCenterString(cx, y - 24, names[i], 1, TFT_WHITE);
+			batSoc[i].drawCenterText(cx, y - 13, 0, 0, "%", 1, TFT_WHITE);
+			// Static letters for the charge / discharge dots
+			lcd.setTextColor(TFT_LIGHTGREY);
+			lcd.drawString("C", cx - 14, y + 194, 1);
+			lcd.drawString("D", cx + 2, y + 194, 1);
+		}
+	}
+}
+
+// Bat1/Bat2 column: one line of font 1, centered
+static void formatAmps(char* buf, size_t len, float amps)
+{
+	// 5 characters fit in the 30 px column: drop the decimal from 10 A up
+	if(fabsf(amps) >= 10) snprintf(buf, len, "%.0fA", amps);
+	else snprintf(buf, len, "%.1fA", amps);
+}
+
+static uint16_t mosColor(int state)
+{
+	if(state < 0) return TFT_BLACK;  // Not received yet: no dot
+	return state ? TFT_GREEN : TFT_DARKGREY;
+}
+
+// Battery icon dots: green = both on, orange = only one, grey = neither
+static uint16_t mosCountColor(int count)
+{
+	if(count >= 2) return TFT_GREEN;
+	if(count == 1) return TFT_ORANGE;
+	return TFT_LIGHTGREY;
+}
+
+bool Layout::isBatteryRegion(int x, int y)
+{
+	if(x <= BATTERY_AREA_RIGHT && y >= BATTERY_AREA_TOP)
+		return true;
+	return isBatteryIconRegion(x, y);
 }
 
 void Layout::setWifiIndicator(bool online)
@@ -269,8 +326,17 @@ void Layout::updateBitmaps()
 	//update bar meters - use grey fill for stale or offline devices
     uint16_t sok1Fill = (displayData.sok1Status != DEVICE_ONLINE) ? TFT_DARKGREY : 0;
     uint16_t sok2Fill = (displayData.sok2Status != DEVICE_ONLINE) ? TFT_DARKGREY : 0;
-    battery1Meter.updateLevel(&lcd, displayData.stateOfCharge, sok1Fill);
-    battery2Meter.updateLevel(&lcd, displayData.stateOfCharge2, sok2Fill);
+    if(displayData.batteryView == VIEW_PAIR)
+    {
+        // Grey unless both batteries are current (the estimate needs both)
+        uint16_t pairFill = (sok1Fill || sok2Fill || !displayData.pairKnown) ? TFT_DARKGREY : 0;
+        pairMeter.updateLevel(&lcd, displayData.pairKnown ? displayData.pairPercent : 0, pairFill);
+    }
+    else
+    {
+        battery1Meter.updateLevel(&lcd, displayData.bat[0].soc, sok1Fill);
+        battery2Meter.updateLevel(&lcd, displayData.bat[1].soc, sok2Fill);
+    }
     waterMeter.updateLevel(&lcd, displayData.stateOfWater);
     gasMeter.updateLevel(&lcd, displayData.stateOfGas);
 }
@@ -285,12 +351,11 @@ void Layout::updateBitmaps()
  * 1. DateTime string (from RTC)
  * 2. Center circular meters (charge/draw amps)
  * 3. Voltage display
- * 4. Battery 1 & 2 values (SOC, volts), Ah and hours left for the pair
+ * 4. Battery area: the pair, or Bat1 and Bat2 (whichever view is showing)
  * 5. Water/gas percentage and days remaining
  * 6. Hertz counter (BLE data rate indicator)
  * 7. BT2 values (temps, solar/alternator amps)
  * 8. Sparklines (night/day power consumption)
- * 9. Battery mode label (1, 2, or blank for combined)
  * 10. Heater bitmap (shown/hidden)
  * 11. CMOS/DMOS indicator circles
  * 
@@ -317,31 +382,13 @@ void Layout::updateLCD(ESP32Time *rtc)
 
 	//(int x,int y,float value,int dec,const char *label,int font);
 	//(BitmapConfig *bmCfg,int offset,float value,int dec,const char *label,int font)
-	// Battery 1 SoC and volts - color based on device status
 	uint16_t sok1Color = getStatusColor(displayData.sok1Status);
-	soc.updateText(displayData.stateOfCharge, sok1Color);
-    battVolts.drawCenterText(battery1Config.x + 15, battery1Config.y + battery1Config.height + 5, displayData.batteryVolts, 1, "V", 1, sok1Color);
-    // Battery 2 SoC and volts - color based on device status
 	uint16_t sok2Color = getStatusColor(displayData.sok2Status);
-	soc2.updateText(displayData.stateOfCharge2, sok2Color);
-    battVolts2.drawCenterText(battery2Config.x + 15, battery2Config.y + battery2Config.height + 5, displayData.batteryVolts2, 1, "V", 1, sok2Color);
-    // Ah and hours left for the pair, centered under the two bars
-    // Grey = last known value (needs both batteries), red = low voltage
-    bool pairOnline = displayData.sok1Status == DEVICE_ONLINE && displayData.sok2Status == DEVICE_ONLINE;
-    uint16_t pairColor = !pairOnline ? TFT_DARKGREY : (displayData.pairLowVoltage ? TFT_RED : TFT_WHITE);
-    int pairX = battery1Config.x + 31;
-    int pairY = battery1Config.y + battery1Config.height + 18;
-    // 0 is drawn as "--", which should only mean unknown
-    float pairAh = displayData.pairKnown ? max(0.1f, displayData.pairAhLeft) : 0;
-    float pairHours = displayData.pairKnown ? max(0.1f, displayData.pairHoursLeft) : 0;
-    pairAhLeft.drawCenterText(pairX, pairY, pairAh, 0, "Ah", 2, pairColor);
-    pairHoursLeft.drawCenterText(pairX, pairY + 17, pairHours, 0, "H", 2, pairColor);
-    char fullText[16];
-    if(displayData.pairDaysSinceFull >= 0)
-        snprintf(fullText, sizeof(fullText), "full %dd", displayData.pairDaysSinceFull);
-    else
-        strcpy(fullText, "full --");
-    pairFullDays.updateText(fullText);
+	bool pairOnline = displayData.sok1Status == DEVICE_ONLINE && displayData.sok2Status == DEVICE_ONLINE;
+	if(displayData.batteryView == VIEW_PAIR)
+		updatePairView(pairOnline);
+	else
+		updateSplitView(sok1Color, sok2Color);
     // Water days left - centered below water meter, number only
     waterDaysLeft.drawCenterText(waterConfig.x + 15, waterConfig.y + waterConfig.height + 5, displayData.waterDaysRem, 1, "D", 1, TFT_WHITE);
     // Gas days left - centered below gas meter, number only
@@ -350,10 +397,12 @@ void Layout::updateLCD(ESP32Time *rtc)
     gasPercent.updateText(displayData.stateOfGas);
     hertz.drawRightText(lcd.width()-10,lcd.height()-15,displayData.currentHertz,0,"Hz",2,TFT_WHITE);
 
+	// Battery icon values come from the SOKs: white only when both are current
+	uint16_t iconColor = pairOnline ? TFT_WHITE : TFT_RED;
+	batteryTemp.updateText(cTof(displayData.batteryTemperature), iconColor);
+	batteryAmps.updateText(displayData.batteryAmpValue, iconColor);
 	// BT2 values - color based on device status
 	uint16_t bt2Color = getStatusColor(displayData.bt2Status);
-	batteryTemp.updateText(cTof(displayData.batteryTemperature), bt2Color);
-	batteryAmps.updateText(displayData.batteryAmpValue, bt2Color);
 	chargerTemp.updateText(cTof(displayData.chargerTemperature), bt2Color);
 	solarAmps.updateText(displayData.solarAmpValue, bt2Color);
 	alternaterAmps.updateText(displayData.alternaterAmpValue, bt2Color);
@@ -371,40 +420,74 @@ void Layout::updateLCD(ESP32Time *rtc)
 	lcd.fillRect(slX, slY, slLen+2, slHeight,TFT_BLACK);
     daySparkAh.draw(slX, slY, slLen, slHeight);
 
-	// Draw battery mode label if not combined
-	int lx=5;
-	int batVanOffset=30;
-	int totalBatteryWidth = 63;
-	int iconX = lx+totalBatteryWidth+batVanOffset;
-	int iconY = lcd.height()-67;
-	
-	// Clear label area first
-	lcd.fillRect(iconX+52, iconY+8, 15, 16, TFT_BLACK);
-	
-	if(displayData.batteryMode == BATTERY_SOK1)
-	{
-		lcd.setTextColor(TFT_WHITE);
-		lcd.setTextFont(2);
-		lcd.drawString("1", iconX+54, iconY+8);
-	}
-	else if(displayData.batteryMode == BATTERY_SOK2)
-	{
-		lcd.setTextColor(TFT_WHITE);
-		lcd.setTextFont(2);
-		lcd.drawString("2", iconX+54, iconY+8);
-	}	
 	dayAh.updateText((int)(daySparkAh.findAvg()*(double)(daySparkAh.getElements()/(3600.0/DAY_AH_INT))));  
 
 	//Battery heater
 	if(displayData.heater)  { lcd.drawBitmap(heaterConfig.x,heaterConfig.y,heaterConfig.bmArray,heaterConfig.width,heaterConfig.height,heaterConfig.color);}
 	else		{ lcd.drawBitmap(heaterConfig.x,heaterConfig.y,heaterConfig.bmArray,heaterConfig.width,heaterConfig.height,TFT_BLACK);}
 
-	//Update C and D MOS
-	if(displayData.cmos) {	cmosIndicator.updateCircle(TFT_GREEN);}
-	else 	 {	cmosIndicator.updateCircle(TFT_LIGHTGREY);}
+	//Update C and D MOS: green = both batteries, orange = only one, grey = neither
+	cmosIndicator.updateCircle(mosCountColor(displayData.cmosCount));
+	dmosIndicator.updateCircle(mosCountColor(displayData.dmosCount));
+}
 
-	if(displayData.dmos) {	dmosIndicator.updateCircle(TFT_GREEN);}
-	else	 {	dmosIndicator.updateCircle(TFT_LIGHTGREY); }
+/*
+ * updatePairView() - Values of the one-battery view
+ * Grey = last known value (the estimate needs both batteries), red = low voltage.
+ */
+void Layout::updatePairView(bool pairOnline)
+{
+	uint16_t pairColor = !pairOnline ? TFT_DARKGREY : (displayData.pairLowVoltage ? TFT_RED : TFT_WHITE);
+	int pairX = battery1Config.x + 31;
+	int pairY = battery1Config.y + battery1Config.height + 18;
+
+	// 0 is drawn as "--", which should only mean unknown
+	float percent = displayData.pairKnown ? max(0.1f, displayData.pairPercent) : 0;
+	float pairAh = displayData.pairKnown ? max(0.1f, displayData.pairAhLeft) : 0;
+	float pairHours = displayData.pairKnown ? max(0.1f, displayData.pairHoursLeft) : 0;
+	pairPercentText.updateText(percent, pairColor);
+	pairVoltsText.drawCenterText(pairX, battery1Config.y + battery1Config.height + 5, displayData.pairVolts, 1, "V", 1, pairColor);
+	pairAhLeft.drawCenterText(pairX, pairY, pairAh, 0, "Ah", 2, pairColor);
+	pairEst.drawText(pairX + 24, pairY + 4, (char*)(displayData.pairEstimated ? "est" : ""), 1, TFT_LIGHTGREY);
+	pairHoursLeft.drawCenterText(pairX, pairY + 17, pairHours, 0, "H", 2, pairColor);
+
+	char fullText[16];
+	if(displayData.pairDaysSinceFull >= 0)
+		snprintf(fullText, sizeof(fullText), "full %dd", displayData.pairDaysSinceFull);
+	else
+		strcpy(fullText, "full --");
+	pairFullDays.updateText(fullText);
+}
+
+/*
+ * updateSplitView() - Values of the Bat1/Bat2 view, from each BMS
+ * Under each bar: volts, amps, temperature (F), C and D dots, HEAT.
+ */
+void Layout::updateSplitView(uint16_t sok1Color, uint16_t sok2Color)
+{
+	BitmapConfig* cfg[2] = {&battery1Config, &battery2Config};
+	uint16_t color[2] = {sok1Color, sok2Color};
+	int y = battery1Config.y + battery1Config.height;
+	char buf[12];
+
+	for(int i = 0; i < 2; i++)
+	{
+		BatteryColumn& bat = displayData.bat[i];
+		int cx = cfg[i]->x + cfg[i]->width / 2;
+
+		batSoc[i].updateText(bat.soc, color[i]);
+		snprintf(buf, sizeof(buf), "%.1fV", bat.volts);
+		batVolts[i].drawCenterString(cx, y + 5, buf, 1, color[i]);
+		formatAmps(buf, sizeof(buf), bat.amps);
+		batAmps[i].drawCenterString(cx, y + 16, buf, 1, color[i]);
+		snprintf(buf, sizeof(buf), "%.0fF", cTof(bat.temperature));
+		batTemp[i].drawCenterString(cx, y + 27, buf, 1, color[i]);
+
+		lcd.fillCircle(cx - 5, y + 38, 3, mosColor(bat.cmos));
+		lcd.fillCircle(cx + 11, y + 38, 3, mosColor(bat.dmos));
+
+		batHeat[i].drawCenterString(cx, y + 47, bat.heater ? "HEAT" : "", 1, TFT_RED);
+	}
 }
 
 float Layout::cTof(float c)

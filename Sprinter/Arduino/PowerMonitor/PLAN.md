@@ -1,6 +1,6 @@
 # PowerMonitor plan: SmartShunt and one-battery screen
 
-Status, 2026-12-28: stage 0 is done (running in the van, checked over one full charge). **The rest is plan only.** The owner has bought a Victron shunt (2027-01-01); exact model and whether it's installed aren't recorded yet. For a PC session to build; the wyse helper doesn't build or flash.
+Status, 2027-01-01: stage 0 is done (running in the van, checked over one full charge). **Stage 1 is built, not flashed** (see "Stage 1: as built" below). Stage 2 is plan only. The owner has bought a Victron shunt (2027-01-01); exact model and whether it's installed aren't recorded yet. For a PC session to build; the wyse helper doesn't build or flash.
 
 Labels: *checked* = read in our code, the library source or Victron's own post. *Guess* = a starting number to tune. *Unverified* = needs the real device.
 
@@ -15,7 +15,7 @@ Each stage is its own build and can be flashed alone.
 | Stage | What | Needs the shunt? |
 |---|---|---|
 | 0 | Done 2026-12-28: battery gauge build (4e3ab020) flashed and checked, result in README | No |
-| 1 | One-battery screen, using the gauge's estimate, marked "est"; fix the gauge reading low late in a charge (README, "Bug, still open") | No |
+| 1 | Built 2027-01-01, not flashed: one-battery screen, using the gauge's estimate, marked "est"; fix the gauge reading low late in a charge; `BT2:` log line for the solar check | No |
 | 2 | Fourth connection and shunt reader; the screen switches to measured values | Yes |
 | 3 | Compare the shunt with the gauge and the BMSs | Yes, and one full charge |
 
@@ -48,6 +48,19 @@ Each stage is its own build and can be flashed alone.
 - Check in good sun on the BT2 detail screen: solar volts well above the battery's, and volts x amps close to the watts shown.
 - If so: solar amps = solar watts (0x0109) / battery volts (0x0101), skipped when battery volts is 0. Check the alternator the same way (0x0104-0x0106) before changing it; on 12-28 its amps roughly matched what the batteries took.
 - This raises the charge, load and solar figures and the `Status:` line's solar amps, so note the date in the README.
+
+**Check from the logs, 2027-01-01: not settled, so the fix is not in the stage 1 build.** From the `Status:` lines of 12-24 to 12-28 (measured; daytime, engine off, solar 1 A or more, all three devices current; 50 samples): the load came out negative in 2 samples, by 0.09 A (12-27 11:59) and 0.21 A (12-28 12:09), and positive in the other 48. Both are within one BMS current step (0.19-0.22 A) plus the time between the SOK and BT-2 readings in one snapshot, so a register that is right would give them too. The line has no solar volts or watts, so volts x amps vs watts can't be checked from it. Winter sun only reached 1-4.5 A.
+- Stage 1 adds a `BT2:` line every 10 minutes: `bat=` (0x0101), `sol=` volts/amps/watts (0x0107-0x0109), `alt=` the same (0x0104-0x0106). One sunny day of it settles the question without standing at the screen: if `sol` volts are well above `bat` and volts x amps is close to watts, the amps are panel-side; then make the fix above (solar amps = watts / battery volts) in the next build.
+- Found while checking (*checked*, by running the table setup): `BT2Reader`'s register table is indexed by description number instead of register count, so the table isn't sorted and registers from 0x010F up (today's Ah and Wh, charging mode, error flags, capacity, battery type) are never found and read 0 on the detail screen. 0x0100-0x010D, everything the main screen uses, are found. Not fixed in stage 1.
+
+## Stage 1: as built (2027-01-01, not flashed)
+- Pair view as planned: one 63 px bar, "Battery", percent = gauge Ah left / 200, volts, Ah with a grey "est", hours, "full Nd". Bar and text grey unless both SOKs are current.
+- Two-battery view: "BMS" title above Bat1 / Bat2 (y 46), then the bars as before. Columns: volts, amps (no decimal from 10 A up, to fit 5 characters), temperature F, C and D dots (green on, grey off, none before the first 0xF2 packet), "HEAT". A battery that isn't current keeps its last values in red, grey bar.
+- Switching: a short press on x 0-94, y 45-319, or on the battery icon. Back on a second press, or after 2 minutes (`SPLIT_VIEW_TIME`, a guess). The view survives the BT2 detail screen and the long-press reset.
+- Battery icon: always the pair (amps summed, temperature averaged, heater if either). C/D dots green = both, orange = one, grey = neither. Its amps and temperature are white only when both SOKs are current (was: the BT-2's status).
+- Gauge fix from README "Bug, still open": while a battery reads 100% and charges, what it takes comes off its `hidden` Ah, not below 0. Replaying the 12-28 charge from the 10-minute `Status:` lines (rough: snapshots, and the replay only applies the new rule) gives 187 Ah at 17:29 where the firmware showed 166 and about 193 was in. What's left is mostly Bat2's 6 Ah hidden, which only goes once Bat2 reads 100%, and at full both reset to 0 anyway.
+- Size (measured): 1,169,729 of 1,310,720 bytes (89%), 1.6 KB more than the gauge build. Output in `%LOCALAPPDATA%\arduino-builds\PowerMonitor` (PowerMonitor.ino.bin 1,172,160 bytes, 2027-01-01 15:14). Not yet checked on the screen: pixel positions, and 100 presses back and forth.
+- The touch area x 0-94 includes the night sparkline's "Ah" number (it extends left of x 95), so a press there switches the view too. Harmless.
 
 ## Stage 2: fourth connection
 

@@ -76,6 +76,7 @@ class Text
         void drawText(int x,int y,char *text,int font,int color);
         void drawRightText(int x,int y,float value,int dec,const char *label,int font,int color);
         void drawCenterText(int x,int y,float value,int dec,const char *label,int font,int color);
+        void drawCenterString(int x,int y,const char *text,int font,int color);
 
         void updateText(const char *text);  //update using same parameters as last time
         void updateText(float value);  //update using same parameters as last time

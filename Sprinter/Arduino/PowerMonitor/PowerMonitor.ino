@@ -136,7 +136,7 @@ void setup()
 	// ========================================================================
 	logger.log(WARNING,"Booting...");
 	layout.init();
-	layout.displayData.batteryMode = BATTERY_COMBINED;  // Initialize to combined view
+	layout.displayData.batteryView = VIEW_PAIR;  // One battery (the pair) at start
 	layout.drawInitialScreen();
 
 	// ========================================================================
@@ -366,6 +366,14 @@ void loop()
 			bt2Reader.getBatteryVolts(), bt2Reader.getSolarAmps(), bt2Reader.getAlternaterAmps(), bt2Reader.isCurrent(), bt2Reader.isConnected(),
 			waterTank.getWaterLevel(), waterTank.getWaterVoltage(), gasTank.getGasLevel(), gasTank.getGasVoltage());
 		batteryGauge.logStatus();  // Separate lines: tools/battery_count_check.py parses the one above
+		// Raw charger registers, to check whether solar amps are panel-side (PLAN.md "Solar amps"):
+		// if sol volts x amps ~= watts and volts are well above bat, amps at the battery = watts / bat
+		logger.log(INFO, "BT2: bat=%fV sol=%fV/%fA/%dW alt=%fV/%fA/%dW",
+			bt2Reader.getRegisterValue(RENOGY_AUX_BATT_VOLTAGE) / 10.0,
+			bt2Reader.getRegisterValue(RENOGY_SOLAR_VOLTAGE) / 10.0, bt2Reader.getRegisterValue(RENOGY_SOLAR_CURRENT) / 100.0,
+			bt2Reader.getRegisterValue(RENOGY_SOLAR_POWER),
+			bt2Reader.getRegisterValue(RENOGY_ALTERNATOR_VOLTAGE) / 10.0, bt2Reader.getRegisterValue(RENOGY_ALTERNATOR_CURRENT) / 100.0,
+			bt2Reader.getRegisterValue(RENOGY_ALTERNATOR_POWER));
 		lastStatusLogTime = millis();
 	}
 

@@ -22,6 +22,7 @@
  * │ └────┘ └────┘      └───────────┘       └────┘ └─────┘   │
  * │  V1     V2                              D     D         │
  * │  Ah + hours left (pair), days since full                │
+ * │  (left area: one battery by default; press for Bat1/Bat2)│
  * │      [Battery Icon]      [Van/Solar Icons]              │
  * │      Temp  Amps          Solar  Alt  ChargerTemp        │
  * │      [C/D MOS indicators]                               │
@@ -30,7 +31,7 @@
  * TOUCH REGIONS (detected by is*Region methods):
  * - isBLERegion: Top-right corner for BLE toggle
  * - isVanRegion: Van/solar icons for BT2 detail screen
- * - isBatteryIconRegion: Battery icon for battery mode cycling
+ * - isBatteryRegion: Battery bars or icon, switches one battery <-> Bat1/Bat2
  * - isCenterRegion: Center area for screen reset (long touch)
  * 
  * COLOR CODING:
@@ -55,11 +56,16 @@
 //Screen
 extern Screen screen;
 
+// Battery area on the left: cleared and redrawn when the view switches
+#define BATTERY_AREA_TOP    45
+#define BATTERY_AREA_RIGHT  94
+
 class Layout 
 {
     public:
         void init();
         void drawInitialScreen();
+        void drawBatteryArea();     // Titles and outlines of the battery view that is showing
         void updateLCD(ESP32Time *);
         void updateBitmaps();
         void setWifiIndicator(boolean online);
@@ -68,6 +74,7 @@ class Layout
         bool isWaterRegion(int x,int y);
         bool isVanRegion(int x, int y);
         bool isBatteryIconRegion(int x,int y);
+        bool isBatteryRegion(int x,int y);   // Battery bars or battery icon
         bool isCenterRegion(int x, int y);
         void showBT2Detail(BT2Reader* bt2Reader);
         SparkLine<float> *getDaySparkPtr();
@@ -79,10 +86,13 @@ class Layout
 
         float cTof(float c);
         uint16_t getStatusColor(DeviceStatus status);  // Get text color based on device status
+        void updatePairView(bool pairOnline);
+        void updateSplitView(uint16_t sok1Color, uint16_t sok2Color);
 
         //Meters
         CircularMeter centerOutMeter;
         CircularMeter centerInMeter;
+        BarMeter pairMeter;
         BarMeter battery1Meter;
         BarMeter battery2Meter;
         BarMeter waterMeter;
@@ -103,19 +113,26 @@ class Layout
         Primitive dmosIndicator;
 
         //Dynamic text
-        Text soc;
-        Text soc2;
-        Text battVolts;
-        Text battVolts2;
+        // One-battery view
+        Text pairTitle;
+        Text pairPercentText;
+        Text pairVoltsText;
+        Text pairEst;
         Text pairAhLeft;
         Text pairHoursLeft;
         Text pairFullDays;
+        // Bat1/Bat2 view
+        Text splitTitle;
+        Text batTitle[2];
+        Text batSoc[2];
+        Text batVolts[2];
+        Text batAmps[2];
+        Text batTemp[2];
+        Text batHeat[2];
         Text waterDaysLeft;
         Text waterPercent;
         Text gasPercent;
         Text gasDaysLeft;
-        Text battery1Title;
-        Text battery2Title;
         Text waterTitle;
         Text gasTitle;
         Text volts;

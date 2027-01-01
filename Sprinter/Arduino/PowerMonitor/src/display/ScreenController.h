@@ -14,7 +14,7 @@
  * TOUCH INTERACTIONS:
  * - Short touch on van icon: Toggle to BT2 detail screen
  * - Short touch on BT2 detail screen: Return to main screen
- * - Short touch on battery icon: Cycle battery display mode (combined/SOK1/SOK2)
+ * - Short touch on the battery bars or icon: one battery <-> Bat1 and Bat2 (back by itself after SPLIT_VIEW_TIME)
  * - Long touch on center: Reset display (brownout recovery)
  * - Long touch on BLE icon region: Toggle BLE on/off
  * 
@@ -48,6 +48,7 @@ extern Logger logger;
 // ============================================================================
 #define SCR_UPDATE_TIME 500      // Update screen values every 500ms
 #define BITMAP_UPDATE_TIME 5000  // Update bar meter graphics every 5 seconds
+#define SPLIT_VIEW_TIME 120000   // Bat1/Bat2 view returns to the one-battery view after 2 minutes (a guess)
 
 // Screen state management
 enum ScreenState {
@@ -93,6 +94,7 @@ private:
     // Touch handlers
     void handleTouch(int x, int y);
     void handleLongTouch(int x, int y);
+    void switchBatteryView(BatteryView view);
     
     // References to other objects
     Layout* layout = nullptr;
@@ -112,6 +114,7 @@ private:
     unsigned long lastScrUpdateTime = 0;
     unsigned long lastBitmapUpdateTime = 0;
     unsigned long hertzTime = 0;
+    unsigned long splitViewTime = 0;
     int hertzCount = 0;
     
     // Static instance for callbacks

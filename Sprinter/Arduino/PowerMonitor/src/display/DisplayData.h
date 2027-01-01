@@ -20,11 +20,21 @@
  * - OFFLINE (red text): Device in backoff mode after multiple connection failures
  */
 
-// Battery display mode - which battery's data to show in center meters
-enum BatteryDisplayMode {
-    BATTERY_COMBINED = 0,   // Show combined/averaged data from both batteries
-    BATTERY_SOK1 = 1,       // Show only SOK battery 1 data
-    BATTERY_SOK2 = 2        // Show only SOK battery 2 data
+// What the battery area on the left shows (pressing it switches)
+enum BatteryView {
+    VIEW_PAIR = 0,          // One battery: the pair together
+    VIEW_SPLIT = 1          // Bat1 and Bat2 from their BMSs
+};
+
+// Per-battery values for the split view
+struct BatteryColumn {
+    int soc = 0;
+    float volts = 0;
+    float amps = 0;
+    float temperature = 0;  // C
+    int cmos = -1;          // 1 on, 0 off, -1 not received yet
+    int dmos = -1;
+    bool heater = false;
 };
 
 // Device connection/data status for color coding
@@ -37,19 +47,19 @@ enum DeviceStatus {
 
 struct DisplayData
 {
-    int stateOfCharge;
-    int stateOfCharge2;
+    BatteryColumn bat[2];       // Bat1, Bat2 (BMS values)
     int stateOfWater;
     int stateOfGas;
     int rangeForWater;
     float currentVolts;
-    float batteryVolts;
-    float batteryVolts2;
     float chargeAmps;
     float drawAmps;
-    float pairAhLeft = 0;       // Both batteries together, from BatteryGauge
+    float pairPercent = 0;      // Both batteries together
+    float pairVolts = 0;
+    float pairAhLeft = 0;
     float pairHoursLeft = 0;
     bool pairKnown = false;     // False until both batteries have reported
+    bool pairEstimated = true;  // From BatteryGauge, not measured (shown as "est")
     bool pairLowVoltage = false;
     int pairDaysSinceFull = -1; // -1 = unknown
     float waterDaysRem = 0;
@@ -59,11 +69,11 @@ struct DisplayData
     float batteryAmpValue;
     float solarAmpValue;
     float alternaterAmpValue;
-    bool cmos;
-    bool dmos;
-    bool heater;
+    int cmosCount;              // Battery icon: how many batteries accept charge (0-2)
+    int dmosCount;              // ... and can discharge
+    bool heater;                // Either battery heating
     int currentHertz;
-    BatteryDisplayMode batteryMode;
+    BatteryView batteryView = VIEW_PAIR;
     
     // Device status for color coding
     DeviceStatus sok1Status = DEVICE_OFFLINE;

@@ -185,6 +185,13 @@ void Text::drawCenterText(int x,int y,float value,int dec,const char*label,int f
     drawText(x,y,value,dec,label,font,color,TFT_BLACK,false,true);
 }
 
+void Text::drawCenterString(int x,int y,const char*text,int font,int color)
+{
+    lcd.setTextFont(font);
+    lcd.setTextSize(1);
+    drawText(x,y,text,font,color,TFT_BLACK,false,true);
+}
+
 void Text::drawBitmapTextBottom(BitmapConfig *bmCfg,int offset,float value,int dec,const char*label,int font,int color)
 {
     int x=bmCfg->x+(bmCfg->width/2);

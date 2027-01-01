@@ -62,6 +62,12 @@ void ScreenController::setBatteryGauge(BatteryGauge* gauge) {
  * power spikes that could affect analog readings.
  */
 void ScreenController::update(ESP32Time* rtc, bool wifiConnected) {
+    // The split view goes back to the pair by itself
+    if(currentScreen == MAIN_SCREEN && layout->displayData.batteryView == VIEW_SPLIT
+        && millis() - splitViewTime >= SPLIT_VIEW_TIME) {
+        switchBatteryView(VIEW_PAIR);
+    }
+
     // Screen update
     if(millis() > lastScrUpdateTime + SCR_UPDATE_TIME) {
         lastScrUpdateTime = millis();
@@ -132,9 +138,8 @@ void ScreenController::longTouchCallback(int x, int y) {
  * - From MAIN_SCREEN: Switch to BT2_DETAIL_SCREEN
  * - From BT2_DETAIL_SCREEN: Return to MAIN_SCREEN
  * 
- * BATTERY ICON REGION (bottom left, battery icon):
- * - Cycles battery display mode: COMBINED -> SOK1 -> SOK2 -> COMBINED
- * - Affects which battery's amps/temp/CMOS/DMOS are shown
+ * BATTERY REGION (battery bars on the left, and the battery icon):
+ * - Switches between one battery (the pair) and Bat1/Bat2 side by side
  * 
  * Note: Long touches are handled separately in handleLongTouch().
  */
@@ -157,17 +162,9 @@ void ScreenController::handleTouch(int x, int y) {
         }
         logger.log(INFO, "Returned to main screen");
     }
-    // Check if battery icon touched - cycle through modes
-    else if(currentScreen == MAIN_SCREEN && layout->isBatteryIconRegion(x, y)) {
-        // Cycle: COMBINED -> SOK1 -> SOK2 -> COMBINED
-        if(layout->displayData.batteryMode == BATTERY_COMBINED)
-            layout->displayData.batteryMode = BATTERY_SOK1;
-        else if(layout->displayData.batteryMode == BATTERY_SOK1)
-            layout->displayData.batteryMode = BATTERY_SOK2;
-        else
-            layout->displayData.batteryMode = BATTERY_COMBINED;
-        
-        logger.log(INFO, "Battery mode: %d", layout->displayData.batteryMode);
+    // Battery bars or battery icon: one battery <-> Bat1 and Bat2
+    else if(currentScreen == MAIN_SCREEN && layout->isBatteryRegion(x, y)) {
+        switchBatteryView(layout->displayData.batteryView == VIEW_PAIR ? VIEW_SPLIT : VIEW_PAIR);
     }
 }
 
@@ -228,15 +225,16 @@ void ScreenController::handleLongTouch(int x, int y) {
  * - DEVICE_OFFLINE: Disconnected AND in backoff (gave up trying)
  *   -> Zero out values
  * 
- * BATTERY MODE HANDLING:
- * The batteryMode setting (COMBINED/SOK1/SOK2) determines which battery's
- * detailed data (amps, temp, CMOS, DMOS, heater) is shown in the battery icon area.
+ * BATTERY VALUES:
+ * - bat[0], bat[1]: each battery's BMS values, for the Bat1/Bat2 view
+ * - pair*: the pair from BatteryGauge (stage 1) for the one-battery view
+ * - Battery icon: always the pair (amps summed, temperature averaged)
  * 
  * DERIVED VALUES:
  * - chargeAmps: Solar + Alternator from BT2
  * - drawAmps: chargeAmps minus net battery current (shows house load)
  * - currentVolts: Average of both battery voltages
- * - pairAhLeft / pairHoursLeft: from BatteryGauge, which holds the last value
+ * - pairAhLeft / pairHoursLeft / pairPercent: from BatteryGauge, which holds the last value
  */
 void ScreenController::loadValues() {
     if(!sokReader1 || !sokReader2 || !bt2Reader) return;
@@ -286,24 +284,29 @@ void ScreenController::loadValues() {
         layout->displayData.bt2Status = DEVICE_ONLINE;
     }
     
-    // SOK1 values - keep last values if offline (backoff) or stale, only update if online
-    if(layout->displayData.sok1Status == DEVICE_ONLINE) {
-        layout->displayData.stateOfCharge = sokReader1->getSoc();
-        layout->displayData.batteryVolts = sokReader1->getVolts();
+    // Per-battery values for the split view - only updated while online, so a
+    // stale or offline battery keeps its last values (drawn red / grey)
+    SOKReader* soks[2] = {sokReader1, sokReader2};
+    DeviceStatus sokStatus[2] = {layout->displayData.sok1Status, layout->displayData.sok2Status};
+    for(int i = 0; i < 2; i++) {
+        if(sokStatus[i] != DEVICE_ONLINE) continue;
+        BatteryColumn& col = layout->displayData.bat[i];
+        col.soc = soks[i]->getSoc();
+        col.volts = soks[i]->getVolts();
+        col.amps = soks[i]->getAmps();
+        col.temperature = soks[i]->getTemperature();
+        bool known = soks[i]->isCMOSKnown();  // 0xF2 carries both CMOS and DMOS
+        col.cmos = known ? (soks[i]->isCMOS() ? 1 : 0) : -1;
+        col.dmos = known ? (soks[i]->isDMOS() ? 1 : 0) : -1;
+        col.heater = soks[i]->isHeating();
     }
-    // Stale or offline (backoff): don't update, keep last values
-    
-    // SOK2 values - keep last values if offline (backoff) or stale, only update if online
-    if(layout->displayData.sok2Status == DEVICE_ONLINE) {
-        layout->displayData.stateOfCharge2 = sokReader2->getSoc();
-        layout->displayData.batteryVolts2 = sokReader2->getVolts();
-    }
-    // Stale or offline (backoff): don't update, keep last values
-    
-    // Ah and hours left for the pair
+
+    // The pair (stage 1: the gauge's estimate; the shunt replaces it in stage 2)
     if(batteryGauge) {
         layout->displayData.pairKnown = batteryGauge->hasEstimate();
+        layout->displayData.pairEstimated = true;
         layout->displayData.pairAhLeft = batteryGauge->getAhLeft();
+        layout->displayData.pairPercent = batteryGauge->getAhLeft() * 100.0f / (2 * BATTERY_AH);
         layout->displayData.pairHoursLeft = batteryGauge->getHoursLeft();
         layout->displayData.pairLowVoltage = batteryGauge->isLowVoltage();
         layout->displayData.pairDaysSinceFull = batteryGauge->getDaysSinceFull();
@@ -350,6 +353,7 @@ void ScreenController::loadValues() {
     
     if(hasData) {
         layout->displayData.currentVolts = avgVolts;
+        layout->displayData.pairVolts = avgVolts;
         // Calculate actual house load based on battery state
         if(totalAmps < 0)
             layout->displayData.drawAmps = layout->displayData.chargeAmps + (-totalAmps);
@@ -372,53 +376,33 @@ void ScreenController::loadValues() {
         layout->displayData.gasDaysRem = (gasDays > 9) ? 0 : gasDays;
     }
     
-    // Set battery-specific values based on display mode
-    if(layout->displayData.batteryMode == BATTERY_COMBINED) {
-        // Only update if both online
-        if(layout->displayData.sok1Status == DEVICE_ONLINE && layout->displayData.sok2Status == DEVICE_ONLINE) {
-            layout->displayData.batteryTemperature = (sokReader1->getTemperature() + sokReader2->getTemperature()) / 2.0;
-            layout->displayData.batteryAmpValue = sokReader1->getAmps() + sokReader2->getAmps();
-            layout->displayData.cmos = sokReader1->isCMOS() && sokReader2->isCMOS();
-            layout->displayData.dmos = sokReader1->isDMOS() && sokReader2->isDMOS();
-            layout->displayData.heater = sokReader1->isHeating() || sokReader2->isHeating();
-        } else if(layout->displayData.sok1Status == DEVICE_OFFLINE && layout->displayData.sok2Status == DEVICE_OFFLINE) {
-            layout->displayData.batteryTemperature = 0;
-            layout->displayData.batteryAmpValue = 0;
-            layout->displayData.cmos = false;
-            layout->displayData.dmos = false;
-            layout->displayData.heater = false;
-        }
+    // Battery icon: always the pair. Dots count the batteries with the switch on.
+    if(layout->displayData.sok1Status == DEVICE_ONLINE && layout->displayData.sok2Status == DEVICE_ONLINE) {
+        layout->displayData.batteryTemperature = (sokReader1->getTemperature() + sokReader2->getTemperature()) / 2.0;
+        layout->displayData.batteryAmpValue = sokReader1->getAmps() + sokReader2->getAmps();
+        layout->displayData.cmosCount = (int)sokReader1->isCMOS() + (int)sokReader2->isCMOS();
+        layout->displayData.dmosCount = (int)sokReader1->isDMOS() + (int)sokReader2->isDMOS();
+        layout->displayData.heater = sokReader1->isHeating() || sokReader2->isHeating();
+    } else if(layout->displayData.sok1Status == DEVICE_OFFLINE && layout->displayData.sok2Status == DEVICE_OFFLINE) {
+        layout->displayData.batteryTemperature = 0;
+        layout->displayData.batteryAmpValue = 0;
+        layout->displayData.cmosCount = 0;
+        layout->displayData.dmosCount = 0;
+        layout->displayData.heater = false;
     }
-    else if(layout->displayData.batteryMode == BATTERY_SOK1) {
-        if(layout->displayData.sok1Status == DEVICE_ONLINE) {
-            layout->displayData.batteryTemperature = sokReader1->getTemperature();
-            layout->displayData.batteryAmpValue = sokReader1->getAmps();
-            layout->displayData.cmos = sokReader1->isCMOS();
-            layout->displayData.dmos = sokReader1->isDMOS();
-            layout->displayData.heater = sokReader1->isHeating();
-        } else if(layout->displayData.sok1Status == DEVICE_OFFLINE) {
-            layout->displayData.batteryTemperature = 0;
-            layout->displayData.batteryAmpValue = 0;
-            layout->displayData.cmos = false;
-            layout->displayData.dmos = false;
-            layout->displayData.heater = false;
-        }
-    }
-    else { // BATTERY_SOK2
-        if(layout->displayData.sok2Status == DEVICE_ONLINE) {
-            layout->displayData.batteryTemperature = sokReader2->getTemperature();
-            layout->displayData.batteryAmpValue = sokReader2->getAmps();
-            layout->displayData.cmos = sokReader2->isCMOS();
-            layout->displayData.dmos = sokReader2->isDMOS();
-            layout->displayData.heater = sokReader2->isHeating();
-        } else if(layout->displayData.sok2Status == DEVICE_OFFLINE) {
-            layout->displayData.batteryTemperature = 0;
-            layout->displayData.batteryAmpValue = 0;
-            layout->displayData.cmos = false;
-            layout->displayData.dmos = false;
-            layout->displayData.heater = false;
-        }
-    }
+    // One online, or both still trying: keep the last pair values
+}
+
+/*
+ * switchBatteryView() - Pressing the battery area: one battery <-> Bat1 and Bat2
+ */
+void ScreenController::switchBatteryView(BatteryView view) {
+    layout->displayData.batteryView = view;
+    splitViewTime = millis();
+    layout->drawBatteryArea();
+    layout->updateBitmaps();
+    lastScrUpdateTime = 0;  // Fill in the values on the next update()
+    logger.log(INFO, "Battery view: %s", view == VIEW_SPLIT ? "split" : "pair");
 }
 
 void ScreenController::loadSimulatedValues() {
@@ -435,8 +419,8 @@ void ScreenController::loadSimulatedValues() {
         if(waterPercent <= 0) waterIncreasing = true;
     }
     
-    layout->displayData.stateOfCharge = random(90) + 10;
-    layout->displayData.stateOfCharge2 = random(90) + 10;
+    layout->displayData.bat[0].soc = random(90) + 10;
+    layout->displayData.bat[1].soc = random(90) + 10;
     layout->displayData.stateOfWater = waterPercent;
     layout->displayData.stateOfGas = random(100);
     
@@ -444,10 +428,12 @@ void ScreenController::loadSimulatedValues() {
     layout->displayData.drawAmps = ((double)random(100)) / 9.2;
 
     layout->displayData.currentVolts = ((double)random(40) + 100.0) / 10.0;
-    layout->displayData.batteryVolts = ((double)random(40) + 100.0) / 10.0;
-    layout->displayData.batteryVolts2 = ((double)random(40) + 100.0) / 10.0;
+    layout->displayData.bat[0].volts = ((double)random(40) + 100.0) / 10.0;
+    layout->displayData.bat[1].volts = ((double)random(40) + 100.0) / 10.0;
+    layout->displayData.pairVolts = layout->displayData.bat[0].volts;
     layout->displayData.pairKnown = true;
     layout->displayData.pairAhLeft = random(200);
+    layout->displayData.pairPercent = layout->displayData.pairAhLeft / 2;
     layout->displayData.pairHoursLeft = random(150);
     layout->displayData.waterDaysRem = ((double)random(10)) / 10.0;
     layout->displayData.gasDaysRem = ((double)random(10)) / 10.0;
@@ -459,6 +445,6 @@ void ScreenController::loadSimulatedValues() {
     layout->displayData.alternaterAmpValue = ((double)random(200)) / 10.0;
 
     layout->displayData.heater = random(2);
-    layout->displayData.cmos = random(2);
-    layout->displayData.dmos = random(2);
+    layout->displayData.cmosCount = random(3);
+    layout->displayData.dmosCount = random(3);
 }
