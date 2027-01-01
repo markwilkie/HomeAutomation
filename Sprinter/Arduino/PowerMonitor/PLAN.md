@@ -1,6 +1,6 @@
 # PowerMonitor plan: SmartShunt and one-battery screen
 
-Status, 2026-12-28: stage 0 is done (running in the van, checked over one full charge). **The rest is plan only.** The shunt (Victron SmartShunt 300A, IP21) isn't installed yet. For a PC session to build; the wyse helper doesn't build or flash.
+Status, 2026-12-28: stage 0 is done (running in the van, checked over one full charge). **The rest is plan only.** The owner has bought a Victron shunt (2027-01-01); exact model and whether it's installed aren't recorded yet. For a PC session to build; the wyse helper doesn't build or flash.
 
 Labels: *checked* = read in our code, the library source or Victron's own post. *Guess* = a starting number to tune. *Unverified* = needs the real device.
 
@@ -42,6 +42,12 @@ Each stage is its own build and can be flashed alone.
 - On a switch: clear x 0-94, y 45-319 and draw that view's titles and bar outlines again. Check whether `BarMeter` and `Text` remember their last value and skip redrawing; reset them if so.
 - Returning from the BT2 detail screen or a long-press reset (`drawInitialScreen()`) must draw the view that was showing.
 - Fix on the way: `batteryTemp` and `batteryAmps` are colored by the BT-2's status (Layout.cpp `updateLCD`). Use the shunt's or the SOKs' status.
+
+**Solar amps** (do in stage 1, after the check)
+- Charge = Renogy solar amps + alternator amps, and load = charge minus battery amps (`ScreenController::loadValues()`). Solar amps probably read low: on 2026-12-28 at 12:09, engine off, solar showed 4.13 A while the batteries took 4.34 A, so the load came out at -0.2 A. Likely cause (guess): register 0x0108 is the current at the panel's voltage, not the battery's.
+- Check in good sun on the BT2 detail screen: solar volts well above the battery's, and volts x amps close to the watts shown.
+- If so: solar amps = solar watts (0x0109) / battery volts (0x0101), skipped when battery volts is 0. Check the alternator the same way (0x0104-0x0106) before changing it; on 12-28 its amps roughly matched what the batteries took.
+- This raises the charge, load and solar figures and the `Status:` line's solar amps, so note the date in the README.
 
 ## Stage 2: fourth connection
 
