@@ -1,6 +1,6 @@
 # PowerMonitor plan: SmartShunt and one-battery screen
 
-Status, 2027-01-01: stage 0 is done (running in the van, checked over one full charge). **Stage 1 is built, not flashed** (see "Stage 1: as built" below). Stage 2 is plan only. The owner has bought a Victron shunt (2027-01-01); exact model and whether it's installed aren't recorded yet. For a PC session to build; the wyse helper doesn't build or flash.
+Status, 2027-01-01: stage 0 is done (running in the van, checked over one full charge). **Stage 1 is flashed (2027-01-01 15:51) but not yet confirmed in the van** (see "Stage 1: as built" below). Stage 2 is plan only. The owner has bought a Victron shunt (2027-01-01); exact model and whether it's installed aren't recorded yet. For a PC session to build; the wyse helper doesn't build or flash.
 
 Labels: *checked* = read in our code, the library source or Victron's own post. *Guess* = a starting number to tune. *Unverified* = needs the real device.
 
@@ -15,7 +15,7 @@ Each stage is its own build and can be flashed alone.
 | Stage | What | Needs the shunt? |
 |---|---|---|
 | 0 | Done 2026-12-28: battery gauge build (4e3ab020) flashed and checked, result in README | No |
-| 1 | Built 2027-01-01, not flashed: one-battery screen, using the gauge's estimate, marked "est"; fix the gauge reading low late in a charge; `BT2:` log line for the solar check | No |
+| 1 | Flashed 2027-01-01 15:51 (build of d76633b4), reconnect in the van not yet confirmed: one-battery screen, using the gauge's estimate, marked "est"; fix the gauge reading low late in a charge; `BT2:` log line for the solar check | No |
 | 2 | Fourth connection and shunt reader; the screen switches to measured values | Yes |
 | 3 | Compare the shunt with the gauge and the BMSs | Yes, and one full charge |
 
@@ -53,7 +53,8 @@ Each stage is its own build and can be flashed alone.
 - Stage 1 adds a `BT2:` line every 10 minutes: `bat=` (0x0101), `sol=` volts/amps/watts (0x0107-0x0109), `alt=` the same (0x0104-0x0106). One sunny day of it settles the question without standing at the screen: if `sol` volts are well above `bat` and volts x amps is close to watts, the amps are panel-side; then make the fix above (solar amps = watts / battery volts) in the next build.
 - Found while checking (*checked*, by running the table setup): `BT2Reader`'s register table is indexed by description number instead of register count, so the table isn't sorted and registers from 0x010F up (today's Ah and Wh, charging mode, error flags, capacity, battery type) are never found and read 0 on the detail screen. 0x0100-0x010D, everything the main screen uses, are found. Not fixed in stage 1.
 
-## Stage 1: as built (2027-01-01, not flashed)
+## Stage 1: as built (flashed 2027-01-01 15:51)
+- Flashed over COM7 at the PC, MAC 90:70:69:90:5C:B8 checked, all four hashes verified. It booted, joined WiFi and restored the gauge from NVS (`hidden=11.43/0.12Ah`). At the PC none of the three devices connected in 3 minutes and all went into the 30-minute backoff (measured, serial). Probably out of range: the last `Status:` line before the board was unplugged (15:07, old build) had SOK2 and the BT-2 connected, and **SOK1 already disconnected**. Not confirmed until it reports from the van.
 - Pair view as planned: one 63 px bar, "Battery", percent = gauge Ah left / 200, volts, Ah with a grey "est", hours, "full Nd". Bar and text grey unless both SOKs are current.
 - Two-battery view: "BMS" title above Bat1 / Bat2 (y 46), then the bars as before. Columns: volts, amps (no decimal from 10 A up, to fit 5 characters), temperature F, C and D dots (green on, grey off, none before the first 0xF2 packet), "HEAT". A battery that isn't current keeps its last values in red, grey bar.
 - Switching: a short press on x 0-94, y 45-319, or on the battery icon. Back on a second press, or after 2 minutes (`SPLIT_VIEW_TIME`, a guess). The view survives the BT2 detail screen and the long-press reset.
@@ -133,7 +134,7 @@ Each stage is its own build and can be flashed alone.
 - 100 presses back and forth leave no leftover pixels and don't restart the board.
 
 ## Rollback
-Read back the full 16 MB flash before each stage and keep it in `%LOCALAPPDATA%\fw-archive\907069905CB8\`. There is no OTA: flashing needs USB. Check the MAC is 90:70:69:90:5C:B8. If any device doesn't come back, restore first and investigate after.
+The owner decided on 2027-01-01 not to read back the flash before flashing this board (it takes over 10 minutes over its USB serial). The way back is to rebuild the commit that was running and flash it at the README offsets: before stage 1 that was the gauge build, `4e3ab020`. The archive in `%LOCALAPPDATA%\fw-archive\907069905CB8\` only holds the 12-16 build. There is no OTA: flashing needs USB. Check the MAC is 90:70:69:90:5C:B8. If any device doesn't come back, roll back first and investigate after.
 
 ## If four connections turn out unreliable
 Read the shunt's encrypted broadcasts instead: a 2 s scan every 30 s, no 4th connection, and the Victron app keeps working. It needs the shunt's key from the app (keep it out of git like the PIN). Format: [victron-ble](https://github.com/keshavdv/victron-ble/blob/main/victron_ble/devices/battery_monitor.py). Only `ShuntReader` and the scan code change; the screen doesn't.
