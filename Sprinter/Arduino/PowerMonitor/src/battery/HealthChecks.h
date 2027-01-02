@@ -114,6 +114,10 @@ public:
     void getActiveText(char* buf, size_t len);  // Worst active fault's name for the screen ("" if none)
     // Active faults, red first, for the fault screen: false once n is past the last
     bool getActive(int n, CheckLevel& level, const char*& fault, const char*& evidence);
+    // For the direct report to wyse (src/wifi/CheckReporter): goes up on every summary
+    // (each change and every 10 min), and the same state as JSON, like the relay's
+    uint32_t getReportSeq() { return reportSeq; }
+    String buildReport();
 
 private:
     struct Check {
@@ -128,6 +132,7 @@ private:
     CheckLevel worst = CHECK_GREEN;
     uint32_t lastStep = 0;
     uint32_t lastSummary = 0;
+    uint32_t reportSeq = 0;
     uint32_t lastBt2Current = 0;
     SOKReader* sok[2] = {nullptr, nullptr};
     BT2Reader* bt2 = nullptr;

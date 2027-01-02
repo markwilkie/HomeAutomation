@@ -134,32 +134,40 @@ Compare the SOKs, the shunt and the charger to catch something wrong (owner: "se
 - `solar` **Solar panel disconnected** (panel under 5 V) or **Solar not charging** (over 16 V, under 0.2 A, not full, no alternator), for 20 min between 10:00 and 15:00 local, only when the clock is set (yellow). Register 0x0107 unconfirmed, logged as `solarV=`. Parked in a garage during a trip would show "disconnected".
 
 **Flashed 2027-01-02** (build of 7c2897ce, 1,203,617 bytes, 91 %) at the PC bench: boots, WiFi, `Check: worst=` a minute after boot (measured). Seen on the screen: a yellow fault mark for "gone quiet" (owner photo, previous build's "!!"). Not yet checked: the triangle on screen, a tap opening the fault screen, the "nothing heard" case (due ~40 min after boot), and everything at the van.
-## Plan: van to wyse over DuckDNS, not Papertrail (2027-01-02, not started)
+## Plan: van to wyse over DuckDNS, not Papertrail (2027-01-02, set up; parallel run)
 Why: the faults now reach HA through Papertrail (the wyse relay searches it every 10 min). Its cost isn't known (the API won't show usage for accounts moved to SolarWinds Observability), and the TripDisplay's planned Tailscale route never worked: the van's GL-X750 isn't on the tailnet (checked 2027-01-02) and GL.iNet lists the X750 as not supporting Tailscale. One route for both van boards replaces both. Owner: no encryption needed, but no spam or bots on wyse.
 
 **Shape** (the pattern wyse already uses for the MCP servers: DuckDNS -> pfSense -> Caddy, secret path, 404 for everything else)
-- Host `wilkiefamily.duckdns.org` (already in Caddy). **Owner to confirm the hostname** before anything is set up (repo rule).
+- Host `wilkiefamily.duckdns.org` (already in Caddy).
 - One new van token (128 bits or more), separate from the MCP token: in Caddy's `.env` on wyse and each board's gitignored secrets file, never in git. Any other path: 404.
-- `/van/<token>/checks` -> an HA webhook; an HA automation republishes the body to MQTT `van/powermonitor/checks`, so the sensor, phone alert, Sunday email and dashboard card don't change. The PowerMonitor posts the JSON the relay builds today (`worst`, `active`, `detail`, `evidence`, `logged`) on every change and every 10 min; the last one is kept and resent when WiFi comes back.
-- `/van/<token>/positions...` -> TripTracker's own ingestion API (it also checks its per-device `X-Device-Key`). TripDisplay's `TRIPTRACKER_HOST` changes from the Tailscale IP to this URL.
+- `/van/<token>/checks` -> an HA webhook; an HA automation republishes the body to MQTT `van/powermonitor/checks`, so the sensor, phone alert, Sunday email and dashboard card don't change (during the parallel run: its own topic, see below). The PowerMonitor posts the JSON the relay builds today (`worst`, `active`, `detail`, `evidence`, `logged`) on every change and every 10 min; the last one is kept and resent when WiFi comes back.
+- `/van/<token>/positions...` -> TripTracker's own ingestion API (it also checks its per-device `X-Device-Key`). TripDisplay's `TRIPTRACKER_HOST` changes from the Tailscale IP to this URL (`TRIPTRACKER_URL_BASE`).
 - Then retire the Papertrail relay (`setup-van-checks.sh`, its cron line, dashboard card, README row). Papertrail stays for logs.
 
 **Security** (it's not security by obscurity: the token is a password-strength secret, the same protection the MCP servers have)
 - Bots: can't guess a 128-bit token; every other path gets 404.
-- Plain HTTP: the token travels unencrypted, so it's only as secret as the van's cellular link. Leaked, it allows only fake faults or fake positions on those two endpoints, nothing else on wyse or HA.
-- HTTPS makes the token secret end to end. Leaning HTTPS if it fits (see below).
+- Leaked, the token allows only fake faults (and positions, which also need the device key) on those two endpoints, nothing else on wyse or HA.
+- HTTPS (chosen) keeps it off the wire; the boards don't check the certificate, so a man in the middle could still read it (not a worry against bots).
 
-**Open decisions and checks**
-- HTTP or HTTPS. HTTPS on 443: no router change; needs TLS on the boards (`WiFiClientSecure`, no certificate check is enough against bots). **Unchecked:** whether it fits: the PowerMonitor is at 91 % of flash (about 107 KB free); TripDisplay's flash and RAM not looked at. Plain HTTP: a second Caddy site on a new port (e.g. `http://wilkiefamily.duckdns.org:8081`) plus a pfSense port forward the owner adds (exact steps to be given).
-- TripDisplay: code and flash not reviewed yet; it's also not working for other reasons to check.
+**Set up (2027-01-02)** -- decided: HTTPS on 443 (no router change), host `wilkiefamily.duckdns.org` (the existing one, no new cert).
+- wyse: `VAN_TOKEN` (64 hex) in `/mnt/data/appdata/caddy/.env`, made by `setup-caddy.sh`; route `/van/{$VAN_TOKEN}/*` in the Caddyfile. Caddy drops `X-Forwarded-For` for HA (no `trusted_proxies`, it would answer 400). Rollback copies: `/mnt/data/appdata/caddy/rollback-202701012141/`.
+- HA (`homeassistant-config/packages/van_power_checks.yaml`): webhook `van_powermonitor_checks` (POST, local only) republishes to `van/powermonitor/checks_direct` = `sensor.van_battery_checks_direct`. **Parallel run:** alerts, email and dashboard still use the relay's `sensor.van_battery_checks`; move them to the direct one after a trip where both agree.
+- PowerMonitor: `src/wifi/CheckReporter` POSTs `HealthChecks::buildReport()` (the relay's JSON; `logged` = board UTC) on every summary (each change and every 10 min), retrying every minute with the latest until it gets 2xx. URL in gitignored `src/wifi/VanConfig.h` (template `VanConfig.example.h`). Flash 92 % (1,207,269 bytes).
+- TripDisplay: `TRIPTRACKER_URL_BASE` in its gitignored `secrets.h` (`https://wilkiefamily.duckdns.org/van/<token>`), HTTPS without a certificate check, task stack 8 KB -> 12 KB for TLS. Builds (93 %, +780 bytes). **Not flashed:** needs the board on USB.
 
-**Work, in order**
-1. Decide HTTP/HTTPS (trial build with TLS to measure flash); owner confirms the hostname.
-2. wyse: token, Caddy route, HA webhook automation (config as code: `deploy.sh`), dashboard card + README row.
-3. PowerMonitor: post the checks JSON; keep the relay running alongside until one trip shows both agree.
-4. TripDisplay: new URL; confirm positions arrive in TripTracker.
-5. pfSense forward (owner), only for plain HTTP.
-6. Retire the relay.
+**Checked** (measured, 2027-01-02, from the PC on the LAN through the public name)
+- Good token `/checks`: 200 and the HA sensor took the body. Wrong token, or any other path under the token: 404.
+- `/api/v1/positions` under the token reaches TripTracker: 401 with a wrong device key, 422 (body check) with the real one.
+- PowerMonitor flashed (MAC-checked): its first summary after boot arrived in HA (`logged` 2027-01-02T05:50:09Z).
+
+**Not checked yet**
+- From outside: all tests ran from the home LAN (hairpin through pfSense). The first trip is the real test.
+- TripDisplay on the board (flash, then see positions arrive in TripTracker); whether it has other problems is still unknown.
+- Whether the 8 s HTTPS request ever stalls the PowerMonitor's loop on a slow cellular link (the BLE stack runs in its own task; the screen would pause).
+
+**Still to do**
+1. After a trip where both agree: point the alert, Sunday email and dashboard at `sensor.van_battery_checks_direct` (or publish the webhook to `van/powermonitor/checks`).
+2. Retire the Papertrail relay (`setup-van-checks.sh`, cron line, dashboard card, README row). Papertrail stays for logs.
 
 ## Shunt drop-outs at the bench (2027-01-02, open)
 Measured from Papertrail, board on the PC bench, the other three devices out of range:

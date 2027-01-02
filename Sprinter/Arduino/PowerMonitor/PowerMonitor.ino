@@ -38,6 +38,7 @@
 
 #include "src/battery/BatteryGauge.h"
 #include "src/battery/HealthChecks.h"
+#include "src/wifi/CheckReporter.h"
 #include "src/tanks/WaterTank.h"
 #include "src/tanks/GasTank.h"
 
@@ -48,6 +49,12 @@
 #define BLE_DEVICE_COUNT 4
 #else
 #define BLE_DEVICE_COUNT 3
+#endif
+
+// Direct report to wyse: the URL carries a token, so it lives in a gitignored file too.
+// Without it: Papertrail only (PLAN.md "Plan: van to wyse over DuckDNS").
+#if __has_include("src/wifi/VanConfig.h")
+#include "src/wifi/VanConfig.h"
 #endif
 
 #define TIMEAPI_URL "https://world-time-api3.p.rapidapi.com/timezone/America/Los_Angeles"
@@ -94,6 +101,7 @@ PowerLogger powerLogger; // Tracks power consumption for sparklines
 
 // Battery gauge
 BatteryGauge batteryGauge; // Ah and hours left for the battery pair, full-charge detection
+CheckReporter checkReporter; // Health checks straight to wyse over HTTPS (src/wifi/CheckReporter.h)
 HealthChecks healthChecks; // SOKs vs shunt vs charger: yellow/red checks (PLAN.md "Health checks")
 
 // Tank sensors
@@ -197,6 +205,9 @@ void setup()
 	healthChecks.begin(&sokReader1, &sokReader2, &bt2Reader, nullptr);
 #endif
 	healthChecks.setGauge(&batteryGauge, &rtc);
+#ifdef VAN_REPORT_URL
+	checkReporter.begin(&healthChecks, VAN_REPORT_URL);
+#endif
 	screenController.setHealthChecks(&healthChecks);
 
 	// ========================================================================
@@ -376,6 +387,7 @@ void loop()
 #endif
 	batteryGauge.poll(wifi.isConnected());
 	healthChecks.poll(wifi.isConnected());
+	checkReporter.poll(wifi.isConnected());
 #ifdef HAVE_SHUNT
 	// The shunt can't see the BMSs turn charging off; the gauge can (PLAN.md "Shunt sync")
 	if(batteryGauge.takePairFull())

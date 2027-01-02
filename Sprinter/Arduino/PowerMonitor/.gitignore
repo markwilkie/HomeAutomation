@@ -1,2 +1,4 @@
 # Shunt name and PIN: this repo is public (PLAN.md, "Pairing")
 src/ble/ShuntConfig.h
+# Van token for the direct report to wyse: same reason (PLAN.md, "Plan: van to wyse over DuckDNS")
+src/wifi/VanConfig.h

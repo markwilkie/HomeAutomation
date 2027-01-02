@@ -1,4 +1,6 @@
 #include "HealthChecks.h"
+#include <ArduinoJson.h>
+#include <time.h>
 
 // Short ids: they go in the "Check:" lines, which wyse and HA read
 static const char* CHECK_IDS[CK_COUNT] = {
@@ -546,6 +548,42 @@ void HealthChecks::logSummary(bool withFaults)
     CheckLevel w = CHECK_GREEN;
     for(int i = 0; i < CK_COUNT; i++) if(i != CK_WIFI && checks[i].level > w) w = checks[i].level;
     logger.log(INFO, "Check: worst=%s active=%s", levelName(w), active[0] ? active : "none");
+    reportSeq++;
+}
+
+// {"worst":"yellow","active":{"conn2":"yellow"},"detail":{"conn2":"Bat2 bad connection"},
+//  "evidence":{"conn2":"..."},"logged":"2027-01-02T18:04:05Z"}: what van_checks_relay.py
+// publishes from Papertrail, so HA reads both the same way. WiFi is left out (screen only).
+String HealthChecks::buildReport()
+{
+    DynamicJsonDocument doc(6144);
+    JsonObject active = doc.createNestedObject("active");
+    JsonObject detail = doc.createNestedObject("detail");
+    JsonObject evidence = doc.createNestedObject("evidence");
+    CheckLevel w = CHECK_GREEN;
+    for(int i = 0; i < CK_COUNT; i++)
+    {
+        if(checks[i].level == CHECK_GREEN || i == CK_WIFI) continue;
+        if(checks[i].level > w) w = checks[i].level;
+        active[checks[i].id] = levelName(checks[i].level);
+        detail[checks[i].id] = (const char*)checks[i].fault;
+        evidence[checks[i].id] = (const char*)checks[i].evidence;
+    }
+    doc["worst"] = levelName(w);
+    // UTC from the clock setTime() set; before that (no time yet) the board's uptime
+    char t[32];
+    time_t now = time(nullptr);
+    if(now > 1700000000)
+    {
+        struct tm tmv;
+        gmtime_r(&now, &tmv);
+        strftime(t, sizeof(t), "%Y-%m-%dT%H:%M:%SZ", &tmv);
+    }
+    else snprintf(t, sizeof(t), "uptime %lus", (unsigned long)(millis() / 1000));
+    doc["logged"] = t;
+    String out;
+    serializeJson(doc, out);
+    return out;
 }
 
 // The raw differences, every 10 minutes, to review the thresholds against real trips
