@@ -684,7 +684,7 @@ def section_van(states):
     if seen["red"]:
         flag("Red checks (phone alert sent, see above): " + listing(seen["red"]))
     if seen["yellow"]:
-        flag("Worth a look: " + listing(seen["yellow"]) + " -- battery screen on the PowerMonitor shows the latest")
+        flag("Worth a look: " + listing(seen["yellow"]) + " -- tap the warning triangle on the PowerMonitor for the latest")
     if not seen["red"] and not seen["yellow"]:
         info(f"All checks green while online ({dur(online)} this week).")
     else:
