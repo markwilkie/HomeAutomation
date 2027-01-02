@@ -95,7 +95,8 @@ check_ports() {
             case "$ip" in ""|0.0.0.0|::|127.0.0.1) continue ;; esac
             ok=0
             for _ in $(seq 1 120); do
-                ip -o addr | grep -qF " ${ip}/" && { ok=1; break; }
+                # Not grep -q: with pipefail, ip dies of SIGPIPE and the test always fails
+                ip -o addr | grep -F " ${ip}/" >/dev/null && { ok=1; break; }
                 sleep 5
             done
             [ "$ok" = 1 ] || echo "$(ts) $n: ${ip} still not on any interface after 10 min"
