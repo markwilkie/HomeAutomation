@@ -13,7 +13,7 @@ so this reads Papertrail and publishes the latest state (not retained: after an 
 HA (homeassistant-config/packages/van_power_checks.yaml) turns red into one phone alert per
 episode; home_health_check.py reports yellow in the Sunday email.
 
-Nothing in the last 30 min (van parked and offline): publishes nothing, and HA's
+Nothing in the last 30 min (van not online, normal between trips): publishes nothing, and HA's
 expire_after shows the sensor unavailable.
 
 Needs: ~/.config/powermonitor/.env with PAPERTRAIL_TOKEN, and the "vanchecks" MQTT user

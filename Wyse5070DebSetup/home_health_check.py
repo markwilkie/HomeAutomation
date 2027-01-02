@@ -652,7 +652,7 @@ def section_minisplit(states):
 
 def section_van(states):
     """Van PowerMonitor health checks (Sprinter/Arduino/PowerMonitor/PLAN.md "Health checks").
-    The van is online on trips and offline while parked (owner 2027-01-01): offline is normal."""
+    HA only hears the van on trips (owner 2027-01-01): no data is normal, never a problem."""
     out.append("")
     out.append("## Van batteries")
     eid = "sensor.van_battery_checks"
@@ -668,7 +668,7 @@ def section_van(states):
             segs.append((a, b, p["state"], p.get("attributes", {})))
     online = sum((b - a).total_seconds() for a, b, s, _ in segs if s in ("green", "yellow", "red")) / 3600
     if online == 0:
-        info("Van offline all week (parked): no battery checks to report.")
+        info("Van not heard this week (no trip): no battery checks to report.")
         return
     seen = {"yellow": {}, "red": {}}
     for a, b, s, attrs in segs:
