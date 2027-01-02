@@ -104,6 +104,11 @@ The screen is pretty self explanatory, but a few notes:
   - Today's stats: amp hours, watt hours, peak current, peak power
   - Tap again to return to main screen
 - **Tap the battery area or the battery icon** - Switch between one battery and Bat1/Bat2 (this replaced the icon's combined/1/2 cycling)
+- **Long press the battery area** - Set the shunt to 100% (it also does this itself when both batteries report full). How: PLAN.md "Shunt sync".
+
+### USB serial commands (115200)
+- `soc <percent>` - set the shunt's charge left, e.g. `soc 81`. Logs `Shunt sync: ... acked=1` when the shunt takes it.
+- Bench only: `vset <reg hex> <value> <bytes> [instance]` (0 bytes = read) and `vraw <2|3|4> <hex>` / `vraw o` send frames on VictronConnect's service; replies are logged as `Shunt VC rx:` for 15 s.
 
 ### Tank Monitoring
 - Two bar graphs show water and gas tank levels with days remaining (D) below each

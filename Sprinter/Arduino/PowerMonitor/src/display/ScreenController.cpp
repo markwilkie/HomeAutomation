@@ -197,6 +197,10 @@ void ScreenController::handleLongTouch(int x, int y) {
             layout->setBLEIndicator(bleManager->getCurrentIndicatorColor());
         }
     }
+    // Long press on the battery area: tell the shunt the batteries are full
+    else if(currentScreen == MAIN_SCREEN && shuntReader && layout->isBatteryRegion(x, y)) {
+        shuntReader->requestSync("long press");
+    }
     // Check if in the BLE region - toggle BLE on/off
     else if(layout->isBLERegion(x, y)) {
         static bool BLEOn = true;

@@ -75,6 +75,7 @@ public:
     float getHoursFor(float ah);    // Hours for a given Ah left at the average load
     bool isLowVoltage() { return lowVoltage; }
     int getDaysSinceFull();         // -1 if unknown
+    bool takePairFull() { bool f = pairFullEvent; pairFullEvent = false; return f; }  // Both just full
 
 private:
     enum FullSignal { FULL_CMOS = 0, FULL_TAPER = 1, FULL_CMOS_AFTER_TAPER = 2 };
@@ -153,6 +154,7 @@ private:
     bool lowVoltage = false;
 
     bool dirty = false;
+    bool pairFullEvent = false;
     uint32_t lastSaveTime = 0;
 
     void newSample(int i);

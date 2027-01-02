@@ -117,14 +117,33 @@ Each stage is its own build and can be flashed alone.
 
 **Size:** the gauge build uses 1,168,125 of 1,310,720 bytes (89%). Stage 2 should fit, but only a build will tell.
 
-## Stage 2: as built (2027-01-01, not flashed)
+## Stage 2: as built (2027-01-01; flashed to the desk board only, see bench results)
 - Size (measured): 1,174,993 of 1,310,720 bytes (89%), with the 4-connection flags and a `ShuntConfig.h` present. The flags reached both compilers (`build.options.json`).
 - `ShuntReader` as planned. Pairing: `secureConnection()` only for the shunt, async, waiting up to 15 s for encryption; if it fails it still tries the reads, and fails the connection only if none can be read. The passkey callback answers with the PIN only for the shunt's address. The security settings are only set when `ShuntConfig.h` exists.
 - `SHUNT_PIN` is a quoted string (a bare 012345 would be octal).
 - On screen: percent = the shunt's own state of charge; Ah left = 200 + Ah used, 0-200; hours = that / the gauge's 24 h load, fed from shunt amps once a second while discharging with the charger off (the estimate stops feeding it then). Center number, sparklines and the icon's amps use shunt amps; draw = charge minus shunt amps, not below 0. Icon temperature and dots stay from the SOKs.
 - Also done: a long press that turns Bluetooth off now keeps it off (health checks and scan restarts skip while off); an unknown device type no longer leaves `waitingForConnection` set.
 - `Shunt:` log line every 10 minutes: soc, amps, volts, ahused, which are known, conn, curr, sec (encrypted).
-- Not verified on the shunt yet: everything in "Shunt service" and "Pairing", plus whether "Ah used" is the raw count or corrected like the percent (the two can then disagree a little).
+- Not verified on the shunt yet: the signs, and the 4 connections together in the van. Pairing and the service are confirmed on the bench (see below). Ah used follows a set percent (see "Shunt sync").
+
+## Stage 2: bench results (2027-01-01, desk board and bench shunt, van devices out of range)
+*Measured* on the SmartShunt 300A, firmware 4.2, over serial:
+- Name `SmartShunt HQ…` (exact name in the gitignored `ShuntConfig.h`). Pairs with the PIN (`sec=1`), all 5 characteristics found, subscribed 4/4, read 4/4, and the keep-alive holds the connection (2.5 min seen, then the board was reflashed).
+- Bench values: 100.00%, 0.00 A, 11.83 V, 0.0 Ah used. Signs not checked yet (needs a load).
+- The readings service is read/notify only; only the keep-alive is writable. So a write to `65970fff` fails (`write=0`). Full list of the shunt's services logged once per boot (`Shunt GATT:` lines): 1800, 1801, `68c10001…`, `97580001…`, `306b0001…` (VictronConnect's), `65970000…`.
+- An earlier log line showed "soc=81 ahused=100" after the failed write: a logger bug (it can't print `%.2f`, so values shifted), not the shunt. The logger handles `%d %u %ld %lu %f %s` only.
+
+## Shunt sync (built 2027-01-01, bench-tested)
+The monitor sets the shunt's charge left through **VictronConnect's own service** (`306b0001-b081-4037-83dc-e59fcc3cdfd0`), the way the app does it. Not documented by Victron.
+- How it was found: the owner set 81% in VictronConnect on a Pixel with the Bluetooth HCI snoop log on; the log was decoded (*measured*). Frame format also matches [simple-open-camper](https://github.com/cyclemat/simple-open-camper/blob/main/src/victron_ctl.cpp) (Orion/Phoenix).
+- Characteristics: `306b0002` start/keep-alive, `306b0003` commands and replies, `306b0004` bulk. All write-without-response + notify.
+- Start: `fa80ff`, `f980` on 0002; `01`, `0300`, `060082189342102703010303` on 0003. `03 0x` opens instance x; **the battery monitor's registers are on instance 3**. Without `0303` every read got `09 … 01` (refused), except the product id.
+- Set: `06 03 82 19 <reg hi> <reg lo> 42 <u16 LE>` (41 = 1 byte, 44 = 4 bytes). Read: `05 03 81 19 <reg hi> <reg lo>`. Reply `08 03 19 <reg> 4x <value LE>`; `09 … <code>` = refused.
+- Keep-alive while the session is open: `0600821893421027` on 0003 and `f941` on 0002 every ~3 s, as the phone does. Without it the shunt drops the whole connection about 10 s after the start sequence.
+- Bench (*measured*): register 0x1000 capacity read 200 Ah. Set 0x0FFF to 75% → acknowledged, Ah used −50.0; 81% → −38.0; 100% → acknowledged. So Ah used follows the percent.
+- In the firmware: `ShuntReader::requestSync(reason, percent)`; used by the gauge's "both batteries full" event (100%), a long press on the battery area (100%), and the USB serial command `soc <percent>`. It logs `Shunt sync: <reason> target= acked= now soc= ahused=`.
+- Bench commands kept in the firmware for more of this: `vset <reg hex> <value> <bytes> [instance]` (0 bytes = read only) and `vraw <2|3|4> <hex>` / `vraw o`; replies are logged as `Shunt VC rx:` for 15 s after a command.
+- Not done: zero current (wired doc: register 0x1029, write-only) and other settings. The Victron doc lists the same register numbers for the wired port ([BMV-7xx HEX protocol](https://www.victronenergy.com/upload/documents/BMV-7xx-HEX-Protocol.pdf)), so other settings very likely work the same way, untested.
 
 ## Setup on the shunt (owner)
 1. Install it with **both battery negatives on the battery side** and everything else (loads, chargers, chassis ground) on the system side.

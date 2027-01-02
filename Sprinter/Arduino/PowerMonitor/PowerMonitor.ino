@@ -368,6 +368,42 @@ void loop()
 	}
 #endif
 	batteryGauge.poll(wifi.isConnected());
+#ifdef HAVE_SHUNT
+	// The shunt can't see the BMSs turn charging off; the gauge can (PLAN.md "Shunt sync")
+	if(batteryGauge.takePairFull())
+		shuntReader.requestSync("both batteries full");
+	// USB serial "soc <percent>": set the shunt's charge left by hand (e.g. its starting value)
+	static char serialLine[160];
+	static uint8_t serialLen = 0;
+	while(Serial.available())
+	{
+		char ch = Serial.read();
+		if(ch == '\n' || ch == '\r')
+		{
+			serialLine[serialLen] = 0;
+			if(serialLen > 4 && strncmp(serialLine, "soc ", 4) == 0)
+				shuntReader.requestSync("serial command", atof(serialLine + 4));
+			// "vraw <2|3|4> <hex>": send bytes to that 306b characteristic; "vraw o": redo VictronConnect's start
+			else if(serialLen >= 6 && strncmp(serialLine, "vraw ", 5) == 0)
+				shuntReader.requestRaw(serialLine[5], serialLen > 7 ? serialLine + 7 : "");
+			// "vset <reg hex> <value> <bytes>": bench test through VictronConnect's service
+			else if(serialLen > 5 && strncmp(serialLine, "vset ", 5) == 0)
+			{
+				char* end;
+				unsigned long reg = strtoul(serialLine + 5, &end, 16);
+				unsigned long value = strtoul(end, &end, 10);
+				int len = (int)strtol(end, &end, 10);
+				char* tagStart = end;
+				int tag = (int)strtol(tagStart, &end, 16);
+				if(end == tagStart) tag = 3;  // Default: the battery monitor's instance
+				if(len >= 0 && len <= 4) shuntReader.requestVregSet((uint16_t)reg, value, (uint8_t)len, (uint8_t)tag);
+			}
+			serialLen = 0;
+		}
+		else if(serialLen < sizeof(serialLine) - 1)
+			serialLine[serialLen++] = ch;
+	}
+#endif
 
 	// ========================================================================
 	// STEP 5: WIFI HEALTH CHECK (every 60 seconds)
@@ -492,7 +528,7 @@ void loop()
 		}
 #ifdef HAVE_SHUNT
 		// Device 3: shunt keep-alive / periodic read (no reply to wait for)
-		else if (deviceCycle == 3 && shuntReader.isConnected())
+		else if (deviceCycle == 3)  // poll() also expires a sync asked for while disconnected
 		{
 			shuntReader.poll();
 		}

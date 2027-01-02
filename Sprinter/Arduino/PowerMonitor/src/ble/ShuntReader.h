@@ -30,6 +30,7 @@ extern Logger logger;
 #define SHUNT_KEEPALIVE_MS   60000   // Keep-alive value written: the shunt waits this long
 #define SHUNT_READ_TIME      30000   // Read the charge left this often
 #define SHUNT_SECURE_TIMEOUT 15000   // Give pairing this long
+#define SHUNT_SYNC_EXPIRY    600000  // A sync asked for while disconnected is dropped after 10 min (a guess)
 
 #define SHUNT_NA_SOC     0xFFFF
 #define SHUNT_NA_CURRENT 0x7FFFFFFF
@@ -51,6 +52,11 @@ public:
 	bool setup(NimBLEClient* client, void (*notify)(NimBLERemoteCharacteristic*, uint8_t*, size_t, bool));
 	void poll();            // Keep-alive and the periodic read
 	void updateValues();    // Raw values -> getters, from the main loop
+	void requestSync(const char* reason, float percent = 100.0f);  // Set the shunt's charge left (default 100%): done in poll(), when connected
+	bool canWriteSoc() { return chSoc && chSoc->canWrite(); }
+	// Bench test: set a register through VictronConnect's own service (306b0001), not documented by Victron
+	void requestVregSet(uint16_t reg, uint32_t value, uint8_t len, uint8_t tag = 3);
+	void requestRaw(char ch, const char* hex);  // Bench: send bytes to 306b000<ch> ('2'..'4'), or ch 'o' to redo the start sequence
 
 	bool hasSoc() { return socKnown; }
 	float getSoc() { return soc; }          // %
@@ -85,9 +91,36 @@ private:
 
 	uint32_t lastKeepAlive = 0;
 	uint32_t lastRead = 0;
+	bool syncPending = false;
+	uint32_t syncRequestTime = 0;
+	const char* syncReason = "";
+	uint16_t syncTarget = 10000;  // 0.01 %
 
 	void store(NimBLERemoteCharacteristic* ch, const uint8_t* data, size_t length);
 	bool writeKeepAlive();
+	void syncToTarget();
+
+	// VictronConnect's service (306b0001-b081-4037-83dc-e59fcc3cdfd0): frames as in
+	// github.com/cyclemat/simple-open-camper src/victron_ctl.cpp (Orion/Phoenix, working there)
+	NimBLERemoteCharacteristic* vcInit = nullptr;
+	NimBLERemoteCharacteristic* vcCmd = nullptr;
+	NimBLERemoteCharacteristic* vcBulk = nullptr;
+	bool vcOpen = false;
+	bool vregPending = false;
+	uint16_t vregReg = 0;
+	uint32_t vregValue = 0;
+	uint8_t vregLen = 0;
+	uint8_t vregTag = 0;
+	char rawCh = 0;
+	uint8_t rawData[64];
+	uint8_t rawLen = 0;
+	uint32_t lastVcKeep = 0;  // Second byte of a frame: 0x00 Orion, 0x03 Phoenix (simple-open-camper); shunt unknown
+	bool openVictronConnect();
+	void vregSet();
+	void vcWrite(NimBLERemoteCharacteristic* ch, const uint8_t* data, size_t length);
+	void vcDrain();
+	bool vcTake(char* out, size_t size);
+	uint32_t vcVerboseTime = 0;  // Log 306b traffic for 15 s after a bench command  // Log what came back on 306b (stored by the notify callback)
 	bool readInto(NimBLERemoteCharacteristic* ch);
 	static int32_t littleEndian(const uint8_t* data, size_t length, bool isSigned);
 };

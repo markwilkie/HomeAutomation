@@ -193,7 +193,10 @@ void BatteryGauge::batteryFull(int i, FullSignal signal)
         total.full = 1;
         total.fullTime = stamp();
         if(saved.bat[1 - i].full)
+        {
             saved.pairFullTime = total.fullTime;
+            pairFullEvent = true;  // The shunt gets synced from this
+        }
     }
 }
 
