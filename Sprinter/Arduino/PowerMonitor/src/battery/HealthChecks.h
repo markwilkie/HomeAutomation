@@ -100,6 +100,7 @@ enum CheckId {
     CK_CELLSUM1, CK_CELLSUM2, CK_STALE,
     CK_FLATRUN, CK_COUNTERS, CK_HOT1, CK_HOT2, CK_HEATER1, CK_HEATER2, CK_CAP1, CK_CAP2,
     CK_DRAIN, CK_NOFULL, CK_CHARGER_HOT, CK_CHARGER_FAULT, CK_ALTERNATOR, CK_SOLAR,
+    CK_WIFI,                           // Screen only: while it's on, nothing can reach wyse anyway
     CK_COUNT
 };
 
@@ -107,7 +108,7 @@ class HealthChecks {
 public:
     void begin(SOKReader* sok1, SOKReader* sok2, BT2Reader* bt2, ShuntReader* shunt);
     void setGauge(BatteryGauge* g, ESP32Time* r) { gauge = g; rtc = r; }
-    void poll();                       // Call every loop
+    void poll(bool wifiConnected);     // Call every loop
     void logValues();                  // Call with the 10-minute status line
     CheckLevel getWorst() { return worst; }
     void getActiveText(char* buf, size_t len);  // Worst active fault's name for the screen ("" if none)
@@ -120,7 +121,7 @@ private:
         CheckLevel level;          // Raised level
         CheckLevel pending;        // What the last evaluation said
         uint32_t pendingSince;
-        char fault[28];            // What's wrong, short enough for the screen
+        char fault[40];            // What's wrong, short enough for the screen
         char evidence[96];         // Why we think so
     };
     Check checks[CK_COUNT];
@@ -143,6 +144,7 @@ private:
     float drainAs = 0, drainS = 0;     // Amp-seconds and seconds out since the last charge
     float nofullS = 0;                 // Seconds of charging over 10 A since the last full charge
     float altVolts = 0, solarVolts = 0;
+    uint32_t wifiLastUp = 0;           // millis() when WiFi was last connected
     int chargerFlags1 = 0, chargerFlags2 = 0;
     bool held(uint32_t& since, bool cond, uint32_t ms);
     void evaluateMore(bool cur[2], float a[2], int mv[2], int soc[2], float charger, bool shuntOk);

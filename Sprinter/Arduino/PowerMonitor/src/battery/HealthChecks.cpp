@@ -7,7 +7,8 @@ static const char* CHECK_IDS[CK_COUNT] = {
     "overcharge", "bt2_volts", "charger", "shunt_volts", "shunt_amps",
     "cellsum1", "cellsum2", "stale",
     "flat", "counters", "hot1", "hot2", "heater1", "heater2", "capacity1", "capacity2",
-    "drain", "nofull", "chargerhot", "chargerfault", "alternator", "solar"
+    "drain", "nofull", "chargerhot", "chargerfault", "alternator", "solar",
+    "wifi"
 };
 
 void HealthChecks::begin(SOKReader* sok1, SOKReader* sok2, BT2Reader* _bt2, ShuntReader* _shunt)
@@ -39,11 +40,19 @@ const char* HealthChecks::levelName(CheckLevel l)
     return l == CHECK_RED ? "red" : (l == CHECK_YELLOW ? "yellow" : "green");
 }
 
-void HealthChecks::poll()
+void HealthChecks::poll(bool wifiConnected)
 {
+    if(wifiConnected) wifiLastUp = millis();
     if(millis() - lastStep < CHECK_STEP_MS) return;
     lastStep = millis();
     evaluate();
+
+    // WiFi: on the "!!" only (owner, 2027-01-01). Not logged as a Check line: while it's
+    // raised nothing reaches HA anyway, and it would only arrive, stale, after it cleared.
+    char e[96];
+    snprintf(e, sizeof(e), "not connected for %d min; logs wait on the board (2 KB) until it's back",
+        (int)((millis() - wifiLastUp) / 60000UL));
+    set(CK_WIFI, wifiConnected ? CHECK_GREEN : CHECK_YELLOW, "WiFi disconnected", e);
 
     CheckLevel newWorst = CHECK_GREEN;
     for(int i = 0; i < CK_COUNT; i++)
@@ -92,13 +101,14 @@ void HealthChecks::set(CheckId id, CheckLevel level, const char* fault, const ch
 // "Check: conn2 yellow Bat2 bad connection | gave 18% of a 9.1 A load, ..."
 void HealthChecks::logCheck(Check& c)
 {
+    if(&c == &checks[CK_WIFI]) return;   // Screen only
     if(c.level == CHECK_GREEN) logger.log(INFO, "Check: %s green cleared", c.id);
     else logger.log(WARNING, "Check: %s %s %s | %s", c.id, levelName(c.level), c.fault, c.evidence);
 }
 
 void HealthChecks::evaluate()
 {
-    char f[28], e[96];
+    char f[40], e[96];
     bool cur[2] = {sok[0]->isCurrent(), sok[1]->isCurrent()};
     bool bothSok = cur[0] && cur[1];
     bool shuntOk = shunt && shunt->isCurrent() && shunt->hasAmps() && shunt->hasVolts();
@@ -321,21 +331,30 @@ void HealthChecks::evaluate()
         }
     }
 
-    // A device not heard for 30 min while another one is (so the van is in range)
+    // Devices not heard for 30 min while another one is (so the van is in range): all of them
     bool anyCurrent = cur[0] || cur[1] || bt2Ok || shuntOk;
-    const char* silent = nullptr;
-    uint32_t silentMs = 0;
-    if(sok[0]->getLastHeardMs() > CK_STALE_MS) { silent = "Bat1 BMS"; silentMs = sok[0]->getLastHeardMs(); }
-    else if(sok[1]->getLastHeardMs() > CK_STALE_MS) { silent = "Bat2 BMS"; silentMs = sok[1]->getLastHeardMs(); }
-    else if(shunt && shunt->getAgeMs() > CK_STALE_MS) { silent = "Shunt"; silentMs = shunt->getAgeMs(); }
     if(bt2Ok) lastBt2Current = millis();
-    else if(!silent && millis() - lastBt2Current > CK_STALE_MS) { silent = "Charger"; silentMs = millis() - lastBt2Current; }
-    if(silent)
+    const char* names[4] = {"Bat1", "Bat2", "Shunt", "Charger"};
+    uint32_t ages[4] = {sok[0]->getLastHeardMs(), sok[1]->getLastHeardMs(),
+        shunt ? shunt->getAgeMs() : 0, millis() - lastBt2Current};
+    char quiet[40] = "", why[96] = "", heard[40] = "";
+    for(int i = 0; i < 4; i++)
     {
-        snprintf(f, sizeof(f), "%s gone quiet", silent);
-        snprintf(e, sizeof(e), "not heard for %d min while the others are", (int)(silentMs / 60000UL));
+        if(i == 2 && !shunt) continue;
+        bool silent = ages[i] > CK_STALE_MS;
+        char* list = silent ? quiet : heard;
+        size_t n = strlen(list);
+        snprintf(list + n, 40 - n, "%s%s", n ? ", " : "", names[i]);
+        if(silent)
+        {
+            n = strlen(why);
+            snprintf(why + n, sizeof(why) - n, "%s%s %d min", n ? ", " : "not heard for: ", names[i], (int)(ages[i] / 60000UL));
+        }
     }
-    set(CK_STALE, anyCurrent && silent ? CHECK_YELLOW : CHECK_GREEN, silent ? f : "", silent ? e : "");
+    snprintf(f, sizeof(f), "%s gone quiet", quiet);
+    size_t n = strlen(why);
+    snprintf(why + n, sizeof(why) - n, "; heard: %s", heard);
+    set(CK_STALE, anyCurrent && quiet[0] ? CHECK_YELLOW : CHECK_GREEN, f, why);
 
     evaluateMore(cur, a, mv, soc, charger, shuntOk);
 }
@@ -346,7 +365,7 @@ void HealthChecks::evaluate()
  */
 void HealthChecks::evaluateMore(bool cur[2], float a[2], int mv[2], int soc[2], float charger, bool shuntOk)
 {
-    char f[28], e[96];
+    char f[40], e[96];
     const float dt = CHECK_STEP_MS / 1000.0f;
     bool bothSok = cur[0] && cur[1];
     bool bt2Ok = bt2->isCurrent();
@@ -519,13 +538,13 @@ void HealthChecks::logSummary(bool withFaults)
     active[0] = 0;
     for(int i = 0; i < CK_COUNT; i++)
     {
-        if(checks[i].level == CHECK_GREEN) continue;
+        if(checks[i].level == CHECK_GREEN || i == CK_WIFI) continue;
         if(withFaults) logCheck(checks[i]);
         size_t n = strlen(active);
         snprintf(active + n, sizeof(active) - n, "%s%s:%s", n ? "," : "", checks[i].id, levelName(checks[i].level));
     }
     CheckLevel w = CHECK_GREEN;
-    for(int i = 0; i < CK_COUNT; i++) if(checks[i].level > w) w = checks[i].level;
+    for(int i = 0; i < CK_COUNT; i++) if(i != CK_WIFI && checks[i].level > w) w = checks[i].level;
     logger.log(INFO, "Check: worst=%s active=%s", levelName(w), active[0] ? active : "none");
 }
 

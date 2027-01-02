@@ -375,7 +375,7 @@ void loop()
 	}
 #endif
 	batteryGauge.poll(wifi.isConnected());
-	healthChecks.poll();
+	healthChecks.poll(wifi.isConnected());
 #ifdef HAVE_SHUNT
 	// The shunt can't see the BMSs turn charging off; the gauge can (PLAN.md "Shunt sync")
 	if(batteryGauge.takePairFull())
