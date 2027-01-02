@@ -7,7 +7,7 @@ the SOK batteries, the SmartShunt and the Renogy charger and logs to Papertrail:
   Check: worst=<green|yellow|red> active=<id>:<level>,...   (on every change, and every 10 min)
   Check: <id> <level> <detail>                              (when one check changes)
 The van can't reach the home MQTT broker, but it is online on trips (owner, 2027-01-01),
-so this reads Papertrail and publishes the latest state, retained, to
+so this reads Papertrail and publishes the latest state (not retained: after an HA restart an old red must not come back as new) to
   van/powermonitor/checks  {"worst": "...", "active": {"id": "level"}, "detail": {"id": "text"},
                             "logged": "<UTC time of the line>"}
 HA (homeassistant-config/packages/van_power_checks.yaml) turns red into one phone alert per
@@ -89,7 +89,7 @@ def main():
     if not pw:
         raise SystemExit("no vanchecks MQTT user: run ./setup-mosquitto.sh --users-only")
     subprocess.run(["docker", "exec", "mosquitto", "mosquitto_pub", "-h", "localhost", "-u", "vanchecks", "-P", pw,
-                    "-r", "-t", TOPIC, "-m", payload], check=True)
+                    "-t", TOPIC, "-m", payload], check=True)
     print("%s published %s" % (dt.datetime.now().isoformat(timespec="seconds"), payload))
 
 

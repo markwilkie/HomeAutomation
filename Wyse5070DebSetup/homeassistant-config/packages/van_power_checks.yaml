@@ -9,6 +9,8 @@
 # holds red for 2 min before raising it, so the alert fires as soon as HA sees red.
 # Yellow = Sunday email only (home_health_check.py), never an alert.
 #
+# Not retained (an old red must not return after an HA restart): after a restart the sensor
+# is unknown until the next relay run, at most 10 min.
 # expire_after 40 min: the board logs every 10 min and the relay runs every 10 min, so
 # longer = van parked and offline (normal: it's online on trips, owner 2027-01-01), shown
 # as unavailable; that neither alerts nor re-arms.
