@@ -134,6 +134,33 @@ Compare the SOKs, the shunt and the charger to catch something wrong (owner: "se
 - `solar` **Solar panel disconnected** (panel under 5 V) or **Solar not charging** (over 16 V, under 0.2 A, not full, no alternator), for 20 min between 10:00 and 15:00 local, only when the clock is set (yellow). Register 0x0107 unconfirmed, logged as `solarV=`. Parked in a garage during a trip would show "disconnected".
 
 **Flashed 2027-01-02** (build of 7c2897ce, 1,203,617 bytes, 91 %) at the PC bench: boots, WiFi, `Check: worst=` a minute after boot (measured). Seen on the screen: a yellow fault mark for "gone quiet" (owner photo, previous build's "!!"). Not yet checked: the triangle on screen, a tap opening the fault screen, the "nothing heard" case (due ~40 min after boot), and everything at the van.
+## Plan: van to wyse over DuckDNS, not Papertrail (2027-01-02, not started)
+Why: the faults now reach HA through Papertrail (the wyse relay searches it every 10 min). Its cost isn't known (the API won't show usage for accounts moved to SolarWinds Observability), and the TripDisplay's planned Tailscale route never worked: the van's GL-X750 isn't on the tailnet (checked 2027-01-02) and GL.iNet lists the X750 as not supporting Tailscale. One route for both van boards replaces both. Owner: no encryption needed, but no spam or bots on wyse.
+
+**Shape** (the pattern wyse already uses for the MCP servers: DuckDNS -> pfSense -> Caddy, secret path, 404 for everything else)
+- Host `wilkiefamily.duckdns.org` (already in Caddy). **Owner to confirm the hostname** before anything is set up (repo rule).
+- One new van token (128 bits or more), separate from the MCP token: in Caddy's `.env` on wyse and each board's gitignored secrets file, never in git. Any other path: 404.
+- `/van/<token>/checks` -> an HA webhook; an HA automation republishes the body to MQTT `van/powermonitor/checks`, so the sensor, phone alert, Sunday email and dashboard card don't change. The PowerMonitor posts the JSON the relay builds today (`worst`, `active`, `detail`, `evidence`, `logged`) on every change and every 10 min; the last one is kept and resent when WiFi comes back.
+- `/van/<token>/positions...` -> TripTracker's own ingestion API (it also checks its per-device `X-Device-Key`). TripDisplay's `TRIPTRACKER_HOST` changes from the Tailscale IP to this URL.
+- Then retire the Papertrail relay (`setup-van-checks.sh`, its cron line, dashboard card, README row). Papertrail stays for logs.
+
+**Security** (it's not security by obscurity: the token is a password-strength secret, the same protection the MCP servers have)
+- Bots: can't guess a 128-bit token; every other path gets 404.
+- Plain HTTP: the token travels unencrypted, so it's only as secret as the van's cellular link. Leaked, it allows only fake faults or fake positions on those two endpoints, nothing else on wyse or HA.
+- HTTPS makes the token secret end to end. Leaning HTTPS if it fits (see below).
+
+**Open decisions and checks**
+- HTTP or HTTPS. HTTPS on 443: no router change; needs TLS on the boards (`WiFiClientSecure`, no certificate check is enough against bots). **Unchecked:** whether it fits: the PowerMonitor is at 91 % of flash (about 107 KB free); TripDisplay's flash and RAM not looked at. Plain HTTP: a second Caddy site on a new port (e.g. `http://wilkiefamily.duckdns.org:8081`) plus a pfSense port forward the owner adds (exact steps to be given).
+- TripDisplay: code and flash not reviewed yet; it's also not working for other reasons to check.
+
+**Work, in order**
+1. Decide HTTP/HTTPS (trial build with TLS to measure flash); owner confirms the hostname.
+2. wyse: token, Caddy route, HA webhook automation (config as code: `deploy.sh`), dashboard card + README row.
+3. PowerMonitor: post the checks JSON; keep the relay running alongside until one trip shows both agree.
+4. TripDisplay: new URL; confirm positions arrive in TripTracker.
+5. pfSense forward (owner), only for plain HTTP.
+6. Retire the relay.
+
 ## Shunt drop-outs at the bench (2027-01-02, open)
 Measured from Papertrail, board on the PC bench, the other three devices out of range:
 - 03:00-03:58 UTC: no connect attempt for an hour. The board only tries after a scan sees the device, so the shunt wasn't seen: not advertising, or missed by the scan. Which one isn't known.
