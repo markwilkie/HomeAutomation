@@ -9,7 +9,9 @@ mail from senders waiting for Mark's decision (user, 2027-01-02). The rest:
   rule     archive on arrival with the Outlook rule, from right now (no unsubscribe)
   rescue   move to the Inbox; also mail that isn't bulk, such as a person's
 Groups are in config/mail_rules.json, plus rules Mark adds by replying to the
-report. "protect" senders are always rescued; replies can't change that. New
+report. "protect" senders are always rescued; replies can't change that.
+"only" splits a company that mixes wanted and unwanted mail, by subject: mail with a
+"keep" phrase goes to the Inbox, the rest to Archive, with an Outlook rule each. New
 bulk senders get a suggestion from Azure OpenAI, which only picks a group
 name: Mark decides, code does the rest.
 
@@ -66,6 +68,9 @@ def load_rules(path: Path) -> dict:
     """The rules; refuses a sender listed twice or not in lower case (it would never match)."""
     rules = json.loads(path.read_text(encoding="utf-8"))
     addrs = [a for g in (*GROUPS, "protect", "ask") for a in rules.setdefault(g, {})]
+    addrs += [a for o in rules.setdefault("only", {}).values() for a in o["from"]]
+    if any(not o["keep"] for o in rules["only"].values()):
+        raise ValueError("mail_rules.json: an \"only\" entry needs keep phrases")
     bad = sorted({a for a in addrs if addrs.count(a) > 1 or a != a.lower()})
     if bad:
         raise ValueError(f"mail_rules.json: listed twice or not lower case: {bad}")
@@ -154,9 +159,15 @@ def protected(addr: str) -> bool:
     return addr in RULES["protect"] or "@" + addr.rpartition("@")[2] in RULES["protect"]
 
 
+def only_for(addr: str) -> dict | None:
+    return next((o for o in RULES["only"].values() if addr in o["from"]), None)
+
+
 def group_of(addr: str, user_rules: dict) -> str | None:
     if not addr or protected(addr):
         return "rescue"
+    if only_for(addr):
+        return "only"  # plan() decides by subject
     if addr in user_rules:
         return user_rules[addr]
     return next((g for g in GROUPS if addr in RULES[g]), None)
@@ -170,6 +181,9 @@ def plan(messages: list[dict], state: dict) -> list[dict]:
         group = group_of(m["from"], state["rules"])
         if group is None and m["from"] not in state["not_bulk"]:
             continue
+        if group == "only":
+            wanted = any(k in m["subject"].lower() for k in only_for(m["from"])["keep"])
+            group = "rescue" if wanted else "rule"
         group = group or "rescue"
         moves.append({**m, "group": group, "to": "inbox" if group == "rescue" else ARCHIVE})
     return moves
@@ -265,6 +279,32 @@ def sync_net(state: dict) -> None:
     state["net"] = {a: state["net"].get(a) or utcnow().isoformat() for a in want}  # since when
     save(state)
     log(f"Outlook rule: {len(want)} senders")
+
+
+def sync_only(state: dict) -> None:
+    """One Outlook rule per "only" entry: archive on arrival unless the subject has a keep phrase."""
+    base, scope = "/me/mailFolders/inbox/messageRules", "MailboxSettings.ReadWrite"
+    for name in sorted({*RULES["only"], *state["only_rules"]}):
+        want, have = RULES["only"].get(name), state["only_rules"].get(name)
+        if have and have["spec"] == want:
+            continue
+        if have:
+            try:
+                graph("DELETE", f"{base}/{have['id']}", scope=scope)
+            except RuntimeError as exc:
+                if "Graph 404" not in str(exc):
+                    raise
+            del state["only_rules"][name]
+        if want:
+            made = graph("POST", base, {
+                "displayName": f"Mail cleaner: {name}, only what I want", "sequence": 1, "isEnabled": True,
+                "conditions": {"fromAddresses": [{"emailAddress": {"address": a}} for a in want["from"]]},
+                "exceptions": {"subjectContains": want["keep"]},
+                "actions": {"moveToFolder": graph("GET", "/me/mailFolders/archive?$select=id")["id"], "stopProcessingRules": True}},
+                scope=scope)
+            state["only_rules"][name] = {"id": made["id"], "spec": want}
+        save(state)
+        log(f"Outlook rule for {name}: {'set' if want else 'removed'}")
 
 
 def unsubscribe_all(moves: list[dict], state: dict, now: datetime.datetime) -> None:
@@ -373,7 +413,7 @@ def suggest(messages: list[dict], state: dict, scope: str) -> None:
 
 def load() -> dict:
     state = json.loads(STATE.read_text()) if STATE.exists() else {}
-    for key, empty in (("rules", {}), ("asked", {}), ("unsubscribed", {}), ("senders", {}), ("undone", []), ("net_rule", {}), ("net", {}),
+    for key, empty in (("rules", {}), ("asked", {}), ("unsubscribed", {}), ("senders", {}), ("undone", []), ("net_rule", {}), ("net", {}), ("only_rules", {}),
                        ("not_bulk", []), ("events", []), ("replies_done", []), ("reported_to", 0),
                        ("last_report", ""), ("failing", False)):
         state.setdefault(key, empty)
@@ -536,6 +576,8 @@ def apply(commands: list[tuple[str, str]], state: dict) -> list[str]:
                 said.append(f"“{clean(arg)}” matches {found}. Nothing changed; use the full address.")
             elif protected(hits[0]):
                 said.append(f"`{hits[0]}` is protected (it always goes to the Inbox), so nothing changed.")
+            elif only_for(hits[0]):
+                said.append(f"`{hits[0]}` is sorted by subject, so nothing changed. “rescue” and a # still gets one email.")
             else:
                 state["rules"][hits[0]] = verb
                 state["asked"].pop(hits[0], None)
@@ -680,7 +722,7 @@ def report(moved: list[dict], state: dict, errors: list[str], left: int = 0,
         head(f"Archived ({len(archived)})")
         for a, ms in by_sender(archived):
             row(f"{esc(ms[0]['name'] or a)} ({len(ms)})", subjects(ms, True),
-                button("Inbox", f"rescue {a}") + ("" if a in state["net"] else button("Rule", f"rule {a}")))
+                "" if only_for(a) else button("Inbox", f"rescue {a}") + ("" if a in state["net"] else button("Rule", f"rule {a}")))
     out.append(f'<div style="{grey};margin-top:24px">Or reply with stop, skim, rule or rescue and a sender\'s name; rescue and a # for one email; '
                "pause, resume or show. Nothing is deleted.</div>")
     page = ('<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head>'
@@ -744,6 +786,7 @@ def run(state: dict, dry: bool) -> None:
         for m in messages + list_folder("inbox", scope, now - datetime.timedelta(days=3)):
             check_net(m, state, now)
         sync_net(state)
+        sync_only(state)
     except (RuntimeError, OSError) as exc:
         errors.append(f"Outlook rule not updated: {exc}")
     save(state)

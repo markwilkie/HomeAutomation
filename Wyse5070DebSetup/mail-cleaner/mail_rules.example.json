@@ -1,5 +1,5 @@
 {
-  "_about": "EXAMPLE. The real rules are private (this repo is public): /mnt/data/appdata/mail-cleaner/config/mail_rules.json on wyse. Addresses match exactly; \"@domain\" in protect matches a whole domain. Mark's replies to the report add rules in state/state.json, which win over these, except that protect always wins.",
+  "_about": "EXAMPLE. The real rules are private (this repo is public): /mnt/data/appdata/mail-cleaner/config/mail_rules.json on wyse. Addresses match exactly; \"@domain\" in protect matches a whole domain. Mark's replies to the report add rules in state/state.json, which win over these, except that protect always wins. \"only\" shape: {\"Town News\": {\"from\": [\"news@example.com\"], \"keep\": [\"weekend events\"]}}, keep phrases in lower case.",
   "daily_report_until": "2027-02-02",
   "protect": {
     "@wilkiefamily.net": "family and our own automated emails",
@@ -35,5 +35,6 @@
       "stop",
       "weekly; keep it if you read it"
     ]
-  }
+  },
+  "only": {}
 }

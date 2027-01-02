@@ -266,3 +266,23 @@ def test_report_has_no_wide_text():
     body = cleaner.report([], state, [])[1]
     import re
     assert "a.very.long" not in re.sub(r"<[^>]+>", "", body)
+
+
+def test_only_splits_a_sender_by_subject(monkeypatch):
+    spec = {"from": ["news@town.com"], "keep": ["weekend events you"]}
+    monkeypatch.setitem(cleaner.RULES, "only", {"Town": spec})
+    state = cleaner.load()
+    mail = [{**msg("news@town.com", id="a"), "subject": "Weekend events you'll love"},
+            {**msg("news@town.com", id="b"), "subject": "Top story: Seattle weekend events: Get your game on"}]
+    assert [(m["id"], m["to"]) for m in cleaner.plan(mail, state)] == [("a", "inbox"), ("b", "archive")]
+    assert "sorted by subject" in cleaner.apply([("rescue", "news@town.com")], state)[0] and state["rules"] == {}
+    calls = []
+    monkeypatch.setattr(cleaner, "graph", lambda method, path, body=None, scope="": calls.append((method, body)) or {"id": "R9"})
+    cleaner.sync_only(state)
+    assert calls[-1][1]["exceptions"] == {"subjectContains": ["weekend events you"]}
+    n = len(calls)
+    cleaner.sync_only(state)
+    assert len(calls) == n
+    monkeypatch.setitem(cleaner.RULES, "only", {})
+    cleaner.sync_only(state)
+    assert calls[-1][0] == "DELETE" and state["only_rules"] == {}
