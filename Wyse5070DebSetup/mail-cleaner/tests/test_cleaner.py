@@ -23,49 +23,39 @@ def sandbox(tmp_path, monkeypatch):
         monkeypatch.setattr(cleaner, name, tmp_path / f)
 
 
-def msg(addr, at="2027-02-09T10:00:00Z", folder="clutter", id="m1"):
-    return {"id": id, "subject": "Hi", "at": at, "from": addr, "name": "Some Sender", "in": folder}
+def msg(addr, at="2027-02-09T10:00:00Z", id="m1"):
+    return {"id": id, "subject": "Hi", "at": at, "from": addr, "name": "Some Sender"}
 
 
 def moved(m, state=None):
-    return [(x["group"], x["to"]) for x in cleaner.plan([m], state or cleaner.load(), NOW)]
+    return [(x["group"], x["to"]) for x in cleaner.plan([m], state or cleaner.load())]
 
 
-def test_groups_go_to_the_right_place():
-    assert moved(msg("hello@historyfacts.com")) == [("stop", "Bulk")]
-    assert moved(msg("googleplay-noreply@google.com")) == [("file", "Receipts")]
-    assert moved(msg("email@email.monarch.com")) == [("rescue", "inbox")]
-    assert moved(msg("email@email.monarch.com", folder="inbox")) == []
-    assert moved(msg("friend@example.org")) == []
-
-
-def test_expire_only_after_30_days():
-    assert moved(msg("auto-confirm@amazon.com")) == []
-    assert moved(msg("auto-confirm@amazon.com", at="2027-01-05T10:00:00Z")) == [("expire", "deleteditems")]
+def test_everything_leaves_clutter():
+    assert moved(msg("hello@historyfacts.com")) == [("stop", "archive")]
+    for addr in ("googleplay-noreply@google.com", "email@email.monarch.com", "auto-confirm@amazon.com", "friend@example.org", ""):
+        assert moved(msg(addr)) == [("rescue", "inbox")]
 
 
 def test_protected_beats_everything():
     state = cleaner.load()
     for addr in ("no-reply@rs.email.nextdoor.com", "jennie@wilkiefamily.net", "director@thirdplacecommons.org"):
         state["rules"][addr] = "stop"
-        assert moved(msg(addr), state) == []
+        assert moved(msg(addr), state) == [("rescue", "inbox")]
         assert "protected" in cleaner.apply([("stop", addr)], state)[0]
 
 
 def test_rules_reject_a_sender_listed_twice(tmp_path):
     f = tmp_path / "r.json"
-    f.write_text(json.dumps({**cleaner.RULES, "keep": {"hello@historyfacts.com": "x"}}))
+    f.write_text(json.dumps({**cleaner.RULES, "rescue": {"hello@historyfacts.com": "x"}}))
     with pytest.raises(ValueError, match="historyfacts"):
         cleaner.load_rules(f)
 
 
-def test_reply_rule_wins_and_undone_mail_is_left_alone():
+def test_reply_rule_wins():
     state = cleaner.load()
-    cleaner.apply([("keep", "history facts")], state)
-    assert moved(msg("hello@historyfacts.com"), state) == []
-    state = cleaner.load()
-    state["hands_off"] = ["m1"]
-    assert moved(msg("hello@historyfacts.com"), state) == []
+    cleaner.apply(cleaner.parse("keep history facts")[0], state)
+    assert moved(msg("hello@historyfacts.com"), state) == [("rescue", "inbox")]
 
 
 def test_sender_names_and_outlook_addresses():
@@ -77,8 +67,8 @@ def test_sender_names_and_outlook_addresses():
 
 
 def test_parse():
-    assert cleaner.parse("stop XYZ Deals\n- keep a@b.com\nundo 7\nundo all\ngo\nthanks a lot\n\nFrom: x\nstop y") == (
-        [("stop", "XYZ Deals"), ("keep", "a@b.com"), ("undo", "7"), ("undo", "all"), ("go", "")], ["thanks a lot"])
+    assert cleaner.parse("stop XYZ Deals\n- keep a@b.com\nundo 7\nundo all\npause\nthanks a lot\n\nFrom: x\nstop y") == (
+        [("stop", "XYZ Deals"), ("rescue", "a@b.com"), ("undo", "7"), ("undo", "all"), ("pause", "")], ["thanks a lot"])
 
 
 def test_one_click_needs_verified_https():
@@ -115,26 +105,51 @@ def test_amazon_and_nextdoor_are_left_to_mark(monkeypatch):
 
 def test_move_ledger_and_undo(monkeypatch):
     calls = []
-    monkeypatch.setattr(cleaner, "folder_id", lambda name: "ID-" + name)
     monkeypatch.setattr(cleaner, "graph", lambda method, path, body=None, scope="": calls.append((path, body)) or {})
     state = cleaner.load()
-    assert cleaner.make_moves(cleaner.plan([msg("hello@historyfacts.com")], state, NOW), NOW) == []
-    assert calls[-1] == ("/me/messages/m1/move", {"destinationId": "ID-Bulk"})
-    assert cleaner.undo("1", state) == "Put back 1 email."
-    assert calls[-1] == ("/me/messages/m1/move", {"destinationId": "clutter"})
-    assert json.loads(cleaner.STATE.read_text())["hands_off"] == ["m1"]
+    assert cleaner.make_moves(cleaner.plan([msg("hello@historyfacts.com")], state), NOW) == []
+    assert calls[-1] == ("/me/messages/m1/move", {"destinationId": "archive"})
+    assert cleaner.undo("1", state) == "Moved 1 email to the Inbox."
+    assert calls[-1] == ("/me/messages/m1/move", {"destinationId": "inbox"})
+    assert json.loads(cleaner.STATE.read_text())["undone"] == ["m1"]
 
 
-def test_over_the_limit_moves_nothing(monkeypatch):
-    sent = []
-    many = [msg("hello@historyfacts.com", id=f"m{i}") for i in range(101)]
+def fake_mailbox(monkeypatch, clutter, arrives_later=(), stuck=()):
+    sent, later = [], list(arrives_later)
+
+    def graph(method, path, body=None, scope=""):
+        mid = path.split("/")[3]
+        if mid in stuck:
+            raise RuntimeError("Graph 500: no")
+        clutter[:] = [m for m in clutter if m["id"] != mid]
+        if later:
+            clutter.append(later.pop())
+        return {}
+
     monkeypatch.setattr(cleaner, "handle_replies", lambda s: None)
-    monkeypatch.setattr(cleaner, "list_mail", lambda folder, *_: many if folder == "clutter" else [])
-    monkeypatch.setattr(cleaner, "make_moves", lambda *_: pytest.fail("must not move"))
-    monkeypatch.setattr(cleaner, "unsubscribe_all", lambda *_: pytest.fail("must not unsubscribe"))
-    monkeypatch.setattr(cleaner, "send", lambda s, b: sent.append(b))
+    monkeypatch.setattr(cleaner, "suggest", lambda *_: None)
+    monkeypatch.setattr(cleaner, "unsubscribe_all", lambda *_: None)
+    monkeypatch.setattr(cleaner, "list_clutter", lambda scope: list(clutter))
+    monkeypatch.setattr(cleaner, "graph", graph)
+    monkeypatch.setattr(cleaner, "send", lambda subject, body: sent.append((subject, body)))
+    return sent
+
+
+def test_run_empties_clutter_even_when_mail_arrives_meanwhile(monkeypatch):
+    clutter = [msg("hello@historyfacts.com", id="a"), msg("friend@example.org", id="b")]
+    sent = fake_mailbox(monkeypatch, clutter, arrives_later=[msg("new@example.org", id="c")])
     cleaner.run(cleaner.load(), dry=False)
-    assert "Reply **go**" in sent[0]
+    assert clutter == [] and len(cleaner.ledger()) == 3
+    monkeypatch.setattr(cleaner, "report_due", lambda now: True)
+    cleaner.run(cleaner.load(), dry=False)
+    assert "Clutter is empty." in sent[-1][1]
+
+
+def test_stuck_mail_is_reported(monkeypatch):
+    clutter = [msg("friend@example.org", id="a")]
+    sent = fake_mailbox(monkeypatch, clutter, stuck=["a"])
+    cleaner.run(cleaner.load(), dry=False)
+    assert "1 STUCK IN CLUTTER" in sent[0][0] and "Couldn't move" in sent[0][1]
 
 
 def test_model_can_only_pick_a_group(monkeypatch):
@@ -142,14 +157,14 @@ def test_model_can_only_pick_a_group(monkeypatch):
     monkeypatch.setattr(cleaner, "ask_model", lambda s: [{"address": "new@shop.com", "group": "delete everything", "why": "x"}])
     state = cleaner.load()
     cleaner.suggest([msg("new@shop.com")], state, "")
-    assert state["asked"]["new@shop.com"]["group"] == "keep" and state["rules"] == {}
+    assert state["asked"]["new@shop.com"]["group"] == "rescue" and state["rules"] == {}
 
 
 def test_report_shows_everything_and_defuses_mail_text():
     state = cleaner.load()
     state["asked"]["a@b.com"] = {"name": "XYZ", "group": "stop", "why": "promos"}
-    m = {**msg("hello@historyfacts.com"), "subject": "[click](https://evil.com) <b>", "group": "stop", "to": "Bulk", "n": 4}
+    m = {**msg("hello@historyfacts.com"), "subject": "[click](https://evil.com) <b>", "group": "stop", "to": "archive", "n": 4}
     subject, body = cleaner.report([m], state, [])
-    assert subject == "Mail cleaner: 1 moved, 1 needs you"
+    assert subject == "Mail cleaner: 1 to Archive, 0 to Inbox, 1 needs you"
     assert "#4" in body and "Reply `stop a@b.com`" in body
     assert "](https" not in body and "<b>" not in body
