@@ -20,13 +20,23 @@
 #   --boot    (cron @reboot) waits for Docker, gives Docker's own restarts
 #             time to finish, then `docker start`s every container in $STATE
 #             that exists but is exited/created. Containers Docker is already
-#             restarting are left alone. Logs what it started.
+#             restarting are left alone. Logs what it started. Then runs
+#             --check-ports.
+#   --check-ports  restarts any running container that has port bindings in
+#             its config but none in effect, once the addresses they bind to
+#             exist (waits up to 10 min for each).
+#             Why (measured 2027-01-02): after the 2026-12-22 04:00 reboot,
+#             mcp-gateway-shopper started at 04:00:05 bound to the Tailscale
+#             address, which only appeared at 04:02:06. Docker ran it with no
+#             ports at all (its 127.0.0.1:8604 too), so the Personal Shopper
+#             connector was down (Caddy 502) for 10 days.
 #
 # Installed by setup-container-boot-check.sh.
 #
 # Usage:
 #   ./container_boot_check.sh --record
 #   ./container_boot_check.sh --boot [--dry-run]
+#   ./container_boot_check.sh --check-ports [--dry-run]
 
 set -uo pipefail
 
@@ -68,10 +78,42 @@ boot() {
         esac
     done < "$STATE"
     echo "$(ts) boot check done: started ${started}"
+    check_ports "$([ "$dry" = 1 ] && echo --dry-run)"
+}
+
+check_ports() {
+    local dry=0; [ "${1:-}" = "--dry-run" ] && dry=1
+    local n want have ips ip ok fixed=0
+    for n in $(docker ps --format '{{.Names}}'); do
+        want=$(docker inspect "$n" --format '{{range $p, $b := .HostConfig.PortBindings}}{{range $b}}x{{end}}{{end}}')
+        have=$(docker inspect "$n" --format '{{range $p, $b := .NetworkSettings.Ports}}{{range $b}}x{{end}}{{end}}')
+        [ -n "$want" ] && [ -z "$have" ] || continue
+        ips=$(docker inspect "$n" --format '{{range $p, $b := .HostConfig.PortBindings}}{{range $b}}{{.HostIp}} {{end}}{{end}}')
+        echo "$(ts) $n: configured ports not in effect (binds: ${ips:-all addresses})"
+        [ "$dry" = 1 ] && { echo "$(ts) $n: would restart"; continue; }
+        for ip in $ips; do
+            case "$ip" in ""|0.0.0.0|::|127.0.0.1) continue ;; esac
+            ok=0
+            for _ in $(seq 1 120); do
+                ip -o addr | grep -qF " ${ip}/" && { ok=1; break; }
+                sleep 5
+            done
+            [ "$ok" = 1 ] || echo "$(ts) $n: ${ip} still not on any interface after 10 min"
+        done
+        if docker restart "$n" >/dev/null; then
+            have=$(docker inspect "$n" --format '{{range $p, $b := .NetworkSettings.Ports}}{{range $b}}x{{end}}{{end}}')
+            echo "$(ts) $n: restarted, ports now $([ -n "$have" ] && echo "in effect" || echo "STILL MISSING")"
+            fixed=$((fixed+1))
+        else
+            echo "$(ts) $n: docker restart FAILED"
+        fi
+    done
+    echo "$(ts) port check done: restarted ${fixed}"
 }
 
 case "${1:-}" in
     --record) record ;;
     --boot)   boot "${2:-}" ;;
-    *) echo "usage: $0 --record | --boot [--dry-run]" >&2; exit 2 ;;
+    --check-ports) check_ports "${2:-}" ;;
+    *) echo "usage: $0 --record | --boot [--dry-run] | --check-ports [--dry-run]" >&2; exit 2 ;;
 esac
