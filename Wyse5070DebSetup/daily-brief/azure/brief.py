@@ -695,6 +695,10 @@ async def _prefetch(name: str, sessions: dict) -> str:
         import weather_alerts  # shared/; National Weather Service alerts for home
 
         return weather_alerts.brief_text()
+    if name == "spa_now":
+        import spa_now  # shared/; current pH / chlorine from Home Assistant on this host
+
+        return spa_now.brief_text()
     return ""
 
 

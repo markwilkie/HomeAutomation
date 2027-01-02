@@ -344,6 +344,14 @@ Applies to 🎯 Needs you and ⏳ Waiting on others, whatever the source:
 - ⚠️ Risk alert (a failed sign-in, a new payee): 3 days.
 - A reply I owe or a request made to me, with no date: 14 days.
 - Connection problems: until fixed.
+- Spa pH or chlorine from a health report: the report is only as current
+  as its date, so go by the "Spa now" line in the user message. That
+  reading green: drop the item. Yellow or red: list it with the current
+  value, not the report's. No current reading, or no such line: list it
+  for 1 day after the report, saying the value is from that date. Never
+  mention the "Spa now" readings otherwise (2027-01-02: "pH 8.05" from
+  Sunday's report was still listed on Saturday with the spa at 7.99,
+  green).
 - Waiting on others: 10 days from my latest ask (a follow-up restarts it).
 After that, drop it. Once an item is 7+ days old, end it with its age,
 e.g. "(9 days)".
