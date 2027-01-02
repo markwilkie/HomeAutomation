@@ -24,7 +24,7 @@ set -euo pipefail
 # ---- Config you may want to tweak -----------------------------------------
 APPDATA_ROOT="/mnt/data/appdata/zwavejsui"
 CONTAINER_NAME="zwavejsui"
-IMAGE="zwavejs/zwave-js-ui:11.21.1@sha256:1193b96b31488e5a6c7895f16a27b2ead38f8a0c3d1bec335bb10b6d9f9e2905"
+IMAGE="zwavejs/zwave-js-ui:11.29.0@sha256:d542105530f3a49e3ae293a85915fcd9f04852e2a15af73c5a2d95c84a25deda"
 ZWAVE_JS_SERVER_PORT="3000"   # HA's Z-Wave JS integration connects here
 WEB_UI_PORT="8091"
 SERIAL_BY_ID_GLOB="/dev/serial/by-id/usb-0658_0200-if00*"
