@@ -177,7 +177,7 @@ The PCF8523 real-time clock starts at its default epoch (Jan 1, 2000, 00:00:00) 
 ## GPS Tracking & TripTracker Integration
 
 ### Overview
-The system logs GPS position data to the ESP32's flash storage (LittleFS) as standard GPX files, and uploads positions directly to [TripTracker](https://github.com/markwilkie/TripTracker)'s own ingestion API when connectivity is available. This reaches the home server over a Tailscale tunnel - the van's GL-iNet GL-X750 travel router is a tailnet node, so the ESP32 just POSTs to the server's Tailscale IP like it would any LAN address, with no port-forwarding, DDNS, or public exposure involved. (This replaced an earlier design that relayed through a separate Traccar server; TripTracker does its own complete home-geofence trip detection from the raw position stream, so there's no trip-boundary state to track in firmware at all anymore - every point is just reported as it comes in.)
+The system logs GPS position data to the ESP32's flash storage (LittleFS) as standard GPX files, and uploads positions directly to [TripTracker](https://github.com/markwilkie/TripTracker)'s own ingestion API when connectivity is available. The plan was to reach the home server over a Tailscale tunnel, with the van's GL-iNet GL-X750 travel router as a tailnet node, so the ESP32 would POST to the server's Tailscale IP like any LAN address, with no port-forwarding, DDNS, or public exposure. **Not working (owner, 2027-01-02):** the Tailscale tunnel was only the plan. The van's GL-X750 isn't on the tailnet (checked 2027-01-02: wyse sees only itself, the Pixel and the PC), and GL.iNet lists the X750 as not supporting Tailscale on 4.x firmware. So uploads to TripTracker don't arrive. (This replaced an earlier design that relayed through a separate Traccar server; TripTracker does its own complete home-geofence trip detection from the raw position stream, so there's no trip-boundary state to track in firmware at all anymore - every point is just reported as it comes in.)
 
 ### I2C Bus
 All sensors share a single I2C bus:
@@ -225,7 +225,7 @@ PCF8523 RTC ──→ timestamp        ─┘                         │
 
 ### TripTracker Upload (TripTrackerUploader)
 - **Protocol**: plain JSON over HTTP, matching TripTracker's own ingestion API (`POST /api/v1/positions` and `/api/v1/positions/batch`), authenticated with an `X-Device-Key` header
-- **Transport**: reaches the home server over a Tailscale tunnel (the van's GL-iNet GL-X750 is a tailnet node) - not a public address, no port-forwarding
+- **Transport**: planned as a Tailscale tunnel through the van's GL-iNet GL-X750 - not a public address, no port-forwarding. Not working: the X750 isn't on the tailnet (see above)
 - **Live mode**: sends current position every 30 seconds when connected
 - **Batch mode**: when connectivity returns after being offline, uploads buffered GPX files as JSON array POSTs to `/positions/batch` (up to `BATCH_POINTS_PER_UPLOAD` = 20 points per call, to keep each main-loop iteration bounded), then deletes the file after upload
 - **Error handling**: on HTTP failure, pauses batch uploads for 60 seconds before retrying

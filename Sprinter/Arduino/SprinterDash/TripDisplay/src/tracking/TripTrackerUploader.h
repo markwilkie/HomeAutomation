@@ -13,7 +13,8 @@
   TripTrackerUploader - Sends GPS + sensor telemetry directly to TripTracker's
   own ingestion API (POST /api/v1/positions and /api/v1/positions/batch),
   authenticated with a per-device X-Device-Key header. Reached over a
-  Tailscale tunnel (the van's GL-iNet router is a tailnet node) rather than a
+  Tailscale tunnel (planned: the van's GL-X750 was to be a tailnet node; it isn't, and
+  GL.iNet says it can't run Tailscale, so this doesn't work yet - readme) rather than a
   public address - see secrets.h and TripTracker's own README.
 
   Replaces the old Traccar/OsmAnd uploader entirely: TripTracker does its own
