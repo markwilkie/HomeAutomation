@@ -194,6 +194,8 @@ private:
     volatile uint16_t advSeen[MAX_DEVICES] = {0};
     volatile int8_t advRssi[MAX_DEVICES] = {0};
     int lastConnectError = 0;                             // NimBLE error of the last failed connect
+    volatile int discReason[MAX_DEVICES] = {0};           // Set by the disconnect callback, logged from the loop (0 = none)
+    volatile unsigned long discTime[MAX_DEVICES] = {0};
                                                          // Used by: 1) throttle in onScanResult
                                                          //          2) checkForDisconnectedDevices to know
                                                          //             if scanner is finding device

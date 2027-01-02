@@ -139,7 +139,8 @@ Measured from Papertrail, board on the PC bench, the other three devices out of 
 - 03:00-03:58 UTC: no connect attempt for an hour. The board only tries after a scan sees the device, so the shunt wasn't seen: not advertising, or missed by the scan. Which one isn't known.
 - After reboots (03:58-04:10): the shunt was seen, but `connect()` failed within the same second (not the 5 s timeout) in 5 of 7 tries, then it connected (04:10:35) and stayed.
 - Owner's idea: the shunt goes to sleep and needs waking. Not supported or ruled out yet.
-- Logging added to tell them apart: `BLE: ... offline, check n/5 (adverts seen N, rssi R)` (N = adverts from it since the last check; 0 = not advertising or not heard) and `Failed to connect (NimBLE error E)`. Flashed 2027-01-02; the reboot after the flash connected first time, so no error code yet. Next drop-out: read those two lines.
+- Logging added to tell them apart: `BLE: ... offline, check n/5 (adverts seen N, rssi R)` (N = adverts from it since the last check; 0 = not advertising or not heard) and `Failed to connect (NimBLE error E)`. Also `BLE: <device> disconnected N s ago (reason R)` (520 signal lost, 531 device ended it, 534 we ended it).
+- **First result (measured, 2027-01-02 after a reflash):** the shunt was advertising (adverts seen 2, RSSI -64 dBm) and the connect failed instantly with **NimBLE error 574 = 0x23E, "connection failed to be established"**: the board sent the connect request and the shunt didn't answer in the first few packets. So it is awake, not asleep, at least in this case. Causes not known; guesses: the shunt still holds the link from before the board's reset, or WiFi and Bluetooth sharing the ESP32's one radio right after boot.
 
 ## Stage 2: fourth connection
 

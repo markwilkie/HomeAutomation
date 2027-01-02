@@ -265,6 +265,15 @@ void BLEManager::poll() {
 void BLEManager::checkForDisconnectedDevices() {
     bool allConnectedOrBackoff = true;  // Track if we need to keep scanning
     bool anyStale = false;               // Track if any devices have stale data
+
+    // Disconnects since the last check, with why: 520 (0x208) = signal lost (supervision
+    // timeout), 531 (0x213) = the device ended it, 534 (0x216) = we ended it, 574 (0x23e) = never established
+    for(int i = 0; i < deviceCount; i++)
+        if(discReason[i]) {
+            logger.log(WARNING, "BLE: %s disconnected %lu s ago (reason %d)", devices[i]->getPerifpheryName(),
+                (unsigned long)((millis() - discTime[i]) / 1000), discReason[i]);
+            discReason[i] = 0;
+        }
     
     for(int i = 0; i < deviceCount; i++) {
         // ====================================================================
@@ -448,6 +457,8 @@ void BLEManager::onClientDisconnect(NimBLEClient* pClient, int reason) {
     for(int i = 0; i < deviceCount; i++) {
         if(memcmp(addrBytes, devices[i]->getPeripheryAddress(), 6) == 0) {
             if(i == 0) renogyCmdSequence = 0;  // Reset Renogy command sequence for BT2
+            discReason[i] = reason ? reason : -1;   // Logged from the loop (this is the NimBLE task)
+            discTime[i] = millis();
             devices[i]->disconnectCallback(pClient);
             break;
         }
