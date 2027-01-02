@@ -221,19 +221,21 @@ void Layout::setWifiIndicator(bool online)
 }
 
 /*
- * drawCheckMark() - "!!" left of the BT icon: yellow = a fault worth a look, red = act now
- * (PLAN.md "Health checks"), nothing when all are green. A tap on it opens the fault screen.
+ * drawCheckMark() - A warning triangle with "!" left of the BT icon: yellow = a fault worth
+ * a look, red = act now (PLAN.md "Health checks"), nothing when all are green. A tap on it
+ * opens the fault screen.
  */
-#define CHECK_MARK_X 90      // From the right edge
+#define CHECK_MARK_X 90      // Left edge, from the right edge of the screen
 void Layout::drawCheckMark()
 {
-	lcd.fillRect(lcd.width() - CHECK_MARK_X, 2, 26, 22, TFT_BLACK);
+	int x = lcd.width() - CHECK_MARK_X;
+	lcd.fillRect(x, 2, 26, 24, TFT_BLACK);
 	if(displayData.checkLevel == 0) return;
-	lcd.setTextFont(1);
-	lcd.setTextSize(2);
-	lcd.setTextColor(displayData.checkLevel == 2 ? TFT_RED : TFT_YELLOW, TFT_BLACK);
-	lcd.setCursor(lcd.width() - CHECK_MARK_X + 1, 6);
-	lcd.print("!!");
+	uint16_t c = displayData.checkLevel == 2 ? TFT_RED : TFT_YELLOW;
+	int cx = x + 13;
+	lcd.fillTriangle(cx, 3, x + 1, 24, x + 25, 24, c);   // 24 wide, 21 tall
+	lcd.fillRect(cx - 1, 10, 3, 8, TFT_BLACK);           // The "!"
+	lcd.fillRect(cx - 1, 20, 3, 2, TFT_BLACK);
 }
 
 bool Layout::isCheckRegion(int x, int y)
