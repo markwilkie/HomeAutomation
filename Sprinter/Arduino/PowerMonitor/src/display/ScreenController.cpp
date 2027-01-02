@@ -406,6 +406,11 @@ void ScreenController::loadValues() {
     // Last, so it wins: the shunt, when heard in the last 5 minutes, replaces the
     // estimate and the SOK sums (the icon's temperature and dots stay from the SOKs)
     loadShuntValues();
+
+    if(healthChecks) {
+        layout->displayData.checkLevel = healthChecks->getWorst();
+        healthChecks->getActiveText(layout->displayData.checkText, sizeof(layout->displayData.checkText));
+    }
 }
 
 DeviceStatus ScreenController::deviceStatus(BTDevice* device, int index) {

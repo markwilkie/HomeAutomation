@@ -35,6 +35,7 @@
 #include "../ble/BT2Reader.h"
 #include "../ble/SOKReader.h"
 #include "../battery/BatteryGauge.h"
+#include "../battery/HealthChecks.h"
 #include "../logging/logger.h"
 
 // Forward declarations
@@ -75,6 +76,7 @@ public:
     
     // Set battery gauge (Ah and hours left for the pair)
     void setBatteryGauge(BatteryGauge* gauge);
+    void setHealthChecks(HealthChecks* checks) { healthChecks = checks; }
     void setShuntReader(ShuntReader* shunt) { shuntReader = shunt; }  // Optional, device index 3
     
     // Main update function - call from loop()
@@ -114,6 +116,7 @@ private:
     WaterTank* waterTank = nullptr;
     GasTank* gasTank = nullptr;
     BatteryGauge* batteryGauge = nullptr;
+    HealthChecks* healthChecks = nullptr;
     ShuntReader* shuntReader = nullptr;
     
     // Screen state

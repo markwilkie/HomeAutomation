@@ -85,6 +85,8 @@ struct DisplayData
     DeviceStatus bt2Status = DEVICE_OFFLINE;
     DeviceStatus shuntStatus = DEVICE_OFFLINE;
     DeviceStatus pairStatus = DEVICE_OFFLINE;  // Source of the one-battery values: shunt, or both SOKs
+    int checkLevel = 0;         // HealthChecks: 0 green, 1 yellow, 2 red (mark by the BT icon)
+    char checkText[40] = "";    // Worst active check, shown on the battery screen
 };
 
 #endif

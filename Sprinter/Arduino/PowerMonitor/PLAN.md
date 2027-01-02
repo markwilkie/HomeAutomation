@@ -85,6 +85,37 @@ Change:
 - All four devices: 3-minute backoff after the same 5 checks. Each has a phone app and refuses us while it is connected (measured for the shunt), so this brings a device back within ~3 min of closing its app. 3 rather than 2: a device that advertises but refuses costs ~5 s of blocked loop per try, so it now tries ~2.5 of every ~5.5 min.
 - Scan duty: 100% only for the first 5 min after BLE starts while nothing is connected (`FULL_SCAN_TIME`), otherwise 30% (`SCAN_WINDOW_LIGHT`, a guess). Check at the van: all four connect at 30%, and how long a device takes to come back after its app closes.
 
+## Health checks (2027-01-01)
+Compare the SOKs, the shunt and the charger to catch something wrong (owner: "set this up using history you already have"). `src/battery/HealthChecks.cpp`. Each check is green / yellow (worth a look) / red (act now); yellow must hold 10 min, red 2 min, and either clears after 5 min of green.
+
+**Where it shows**
+- Screen: a dot left of the BT icon, yellow or red; the battery screen's title row shows the worst one ("Bat1 cells 62 mV apart +1").
+- Papertrail: `Check: worst=<level> active=<id>:<level>,...` on every change and every 10 min (first one a minute after boot); `Check: <id> <level> <detail>` when one changes; `Check values: ...` every 10 min with the raw differences, to review the thresholds.
+- wyse: `Wyse5070DebSetup/setup-van-checks.sh` relays the latest summary to MQTT every 10 min; HA `sensor.van_battery_checks` (packages/van_power_checks.yaml) sends one phone alert per red episode; `home_health_check.py` "Van batteries" lists yellow in the Sunday email. The van is online on trips and offline while parked (owner), so this works when it matters and is quiet otherwise.
+
+**History used** (measured: Papertrail archives 2026-12-16 to 2027-01-01, 1,122 `Status:` snapshots, 377 with `Gauge` volts; script on wyse `/mnt/data/tmp/pm-history/analyze.py`):
+- Bat1 - Bat2 volts, both under 1 A: median 15 mV, p95 21 mV. Everything over 50 mV (max 136) was at full, 14.4-14.5 V, where the batteries part normally. So volts checks only run below 13.6 V.
+- BT-2 battery volts read 0.12 V **below** the SOKs at rest (median -120 mV, p95 of the scatter 88 mV; BT-2 seems to report in 0.1 V steps, a guess), and 0.13-0.30 V above them while charging at 28-36 A (cable drop).
+- Bat1's share of a discharge over 3 A: median 40 %, p1 26 %, p99 57 %.
+- Batteries taking more than the charger reports: 3 snapshots, up to 11.6 A, all while charging on the alternator, where the 10-minute snapshot's readings aren't taken at the same moment. Hence a generous limit and a 10 min hold.
+- "Protected" (p=1, 0xF9 byte 2 = 01): all 14 samples were at 14.4-14.5 V with charging off, i.e. the end of a charge. Normal, not red.
+- Temperatures 7-17 C; SOK1 not current in 87 of 1,122 snapshots (8 %).
+- No history for: the shunt (never in the van yet), the cells (logged since today), charging in the cold.
+
+**Checks** (id: rule -> level; source)
+- `pair_volts`: Bat1 vs Bat2 at rest, below 13.6 V: > 50 mV yellow (hist p95 21), > 150 mV red (guess).
+- `shunt_volts`: shunt vs SOK average at rest: > 100 mV yellow (guess).
+- `bt2_volts`: BT-2 vs SOKs at rest, after the -120 mV offset: > 300 mV yellow (hist).
+- `shunt_amps`: shunt vs Bat1 + Bat2 when either is over 3 A: off by more than 1.5 A or 10 % -> yellow (guess; the BMSs read 0 under ~0.8 A, measured). Assumes the shunt's sign matches the SOKs' (+ = charging), **not yet confirmed**: if the first trip shows it yellow with the two mirror-imaged, flip the shunt's sign.
+- `charger`: what the batteries take (shunt, else the SOKs) minus solar + alternator: > 2 A or 15 % -> yellow (hist + guess). Also answers "Solar amps" above.
+- `share`: median over 15 min of Bat1's share of a discharge over 3 A: outside 25-58 % -> yellow (hist).
+- `cells1/2`: spread, with all cells 3.20-3.35 V and under 2 A: > 30 mV yellow, > 100 mV red (guesses; 1 mV on both on 2027-01-01).
+- `cellsum1/2`: cells added up vs pack volts at rest: > 50 mV yellow (guess; 0-1 mV on 2027-01-01).
+- `bms1/2` (red): discharge switch off; charge switch off below 14.0 V; protection below 14.2 V.
+- `freeze1/2` (red): charging over 1 A at 0 C or below.
+- `stale` (yellow): a BMS, the shunt or the BT-2 not heard for 30 min while another device is. Until the shunt lives in the van this shows "Shunt not heard 30 min" whenever the board is in the van.
+
+**Not yet checked**: built (1,192,053 bytes, 90 %), not yet flashed: the board was unplugged from the PC. Then check at the van: the first `Check: worst=` line a minute after boot, the dot, the battery screen line, and the relay picking it up.
 ## Stage 2: fourth connection
 
 **Connection limit** (*checked*)

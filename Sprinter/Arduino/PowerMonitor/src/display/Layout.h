@@ -71,6 +71,7 @@ class Layout
         void updateBitmaps();
         void setWifiIndicator(boolean online);
         void setBLEIndicator(uint32_t color);  // 24-bit RGB from BLEManager
+        void drawCheckMark();                  // Health checks: dot by the BT icon
         bool isBLERegion(int x,int y);
         bool isWaterRegion(int x,int y);
         bool isVanRegion(int x, int y);

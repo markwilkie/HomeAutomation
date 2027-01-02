@@ -37,6 +37,7 @@
 #include "src/logging/logging.h"
 
 #include "src/battery/BatteryGauge.h"
+#include "src/battery/HealthChecks.h"
 #include "src/tanks/WaterTank.h"
 #include "src/tanks/GasTank.h"
 
@@ -93,6 +94,7 @@ PowerLogger powerLogger; // Tracks power consumption for sparklines
 
 // Battery gauge
 BatteryGauge batteryGauge; // Ah and hours left for the battery pair, full-charge detection
+HealthChecks healthChecks; // SOKs vs shunt vs charger: yellow/red checks (PLAN.md "Health checks")
 
 // Tank sensors
 WaterTank waterTank;     // Water tank level sensor (resistive sender)
@@ -190,7 +192,11 @@ void setup()
 #ifdef HAVE_SHUNT
 	screenController.setShuntReader(&shuntReader);
 	batteryGauge.setShunt(&shuntReader);
+	healthChecks.begin(&sokReader1, &sokReader2, &bt2Reader, &shuntReader);
+#else
+	healthChecks.begin(&sokReader1, &sokReader2, &bt2Reader, nullptr);
 #endif
+	screenController.setHealthChecks(&healthChecks);
 
 	// ========================================================================
 	// TIME SYNCHRONIZATION
@@ -368,6 +374,7 @@ void loop()
 	}
 #endif
 	batteryGauge.poll(wifi.isConnected());
+	healthChecks.poll();
 #ifdef HAVE_SHUNT
 	// The shunt can't see the BMSs turn charging off; the gauge can (PLAN.md "Shunt sync")
 	if(batteryGauge.takePairFull())
@@ -429,6 +436,7 @@ void loop()
 			bt2Reader.getBatteryVolts(), bt2Reader.getSolarAmps(), bt2Reader.getAlternaterAmps(), bt2Reader.isCurrent(), bt2Reader.isConnected(),
 			waterTank.getWaterLevel(), waterTank.getWaterVoltage(), gasTank.getGasLevel(), gasTank.getGasVoltage());
 		batteryGauge.logStatus();  // Separate lines: tools/battery_count_check.py parses the one above
+		healthChecks.logValues();
 		// Raw charger registers, to check whether solar amps are panel-side (PLAN.md "Solar amps"):
 		// if sol volts x amps ~= watts and volts are well above bat, amps at the battery = watts / bat
 		logger.log(INFO, "BT2: bat=%fV sol=%fV/%fA/%dW alt=%fV/%fA/%dW",

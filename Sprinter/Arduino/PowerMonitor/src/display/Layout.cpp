@@ -221,6 +221,16 @@ void Layout::setWifiIndicator(bool online)
 }
 
 /*
+ * drawCheckMark() - A dot left of the BT icon: yellow = a health check worth a look,
+ * red = act now (PLAN.md "Health checks"), nothing when all are green
+ */
+void Layout::drawCheckMark()
+{
+	uint16_t c = displayData.checkLevel == 2 ? TFT_RED : (displayData.checkLevel == 1 ? TFT_YELLOW : TFT_BLACK);
+	lcd.fillCircle(lcd.width() - 78, 14, 6, c);
+}
+
+/*
  * setBLEIndicator() - BLEManager sends 24-bit RGB (0x0000FF blue, 0xFFFF00 yellow,
  * 0x808080 grey, 0 black). LovyanGFX reads a plain int as RGB565 (colortype.hpp,
  * get_fp_convert_src), so map to the library's own 565 colors; anything else is
@@ -351,6 +361,8 @@ void Layout::updateLCD(ESP32Time *rtc)
 {
 	//datetime
 	dateTime.updateText((rtc->getTime("%m/%d %H:%M:%S")).c_str());
+
+	drawCheckMark();
 
 	//update center meter
     centerOutMeter.drawMeter(displayData.chargeAmps);
@@ -733,6 +745,14 @@ void Layout::updateBatteryDetail(SOKReader* sok1, SOKReader* sok2, float est1, f
 	lcd.setTextColor(pairColor, TFT_BLACK);
 	lcd.setCursor(10, 28);
 	lcd.print(padded);
+
+	// The worst health check, next to the title ("" = all green)
+	drawCheckMark();
+	char checkLine[29];
+	snprintf(checkLine, sizeof(checkLine), "%-28s", displayData.checkText);
+	lcd.setTextColor(displayData.checkLevel == 2 ? TFT_RED : TFT_YELLOW, TFT_BLACK);
+	lcd.setCursor(130, 5);
+	lcd.print(checkLine);
 
 	SOKReader* soks[2] = {sok1, sok2};
 	DeviceStatus status[2] = {displayData.sok1Status, displayData.sok2Status};
