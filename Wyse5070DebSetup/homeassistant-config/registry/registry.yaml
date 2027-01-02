@@ -175,6 +175,8 @@ devices:
   area: under_deck
 - name: Van   # Acurite sensors via rtl_433 (MQTT, packages/van_sensors.yaml)
   area: van
+- name: Van PowerMonitor   # health checks via Papertrail -> MQTT (packages/van_power_checks.yaml)
+  area: van
 - name: Baseboards
   area: upstairs
 - name: Deck Lights Button

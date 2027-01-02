@@ -38,8 +38,9 @@ MQTT_PORT="1883"
 MQTT_WS_PORT="9001"
 MOSQUITTO_UID="1883"
 MOSQUITTO_GID="1883"
-# weatherstation: WeatherStationThread (Thread weather station); rtl433: setup-rtl433.sh
-DEVICE_USERS="weatherstation rtl433"
+# weatherstation: WeatherStationThread (Thread weather station); rtl433: setup-rtl433.sh;
+# vanchecks: setup-van-checks.sh (van PowerMonitor checks relayed from Papertrail)
+DEVICE_USERS="weatherstation rtl433 vanchecks"
 # -----------------------------------------------------------------------------
 
 # Add any missing DEVICE_USERS inside the running container (as uid 1883, so

@@ -226,6 +226,9 @@ views:
       entity: sensor.van_fridge_humidity
       name: Fridge humidity
     - type: tile
+      entity: sensor.van_battery_checks
+      name: Battery checks
+    - type: tile
       entity: sensor.van_outside_temperature
       name: Outside
     - type: tile

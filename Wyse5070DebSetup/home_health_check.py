@@ -92,6 +92,7 @@ RED_ALERTS = [
     ("MiniSplit room sensor problem", "input_boolean.alert_sent_minisplit_room_sensor",
      "sensor.0x18690afffe5602f1_temperature", "F"),
     ("Van bed humidity", "input_boolean.alert_sent_van_bed_humidity", "sensor.van_bed_humidity", "%"),
+    ("Van battery check red", "input_boolean.alert_sent_van_battery", None, ""),
 ]
 # Alerts without a latch: every logbook "triggered" entry is one alert.
 LOGBOOK_ALERTS = [
@@ -649,6 +650,44 @@ def section_minisplit(states):
         flag("Manual overrides: couldn't read overrides.csv")
 
 
+def section_van(states):
+    """Van PowerMonitor health checks (Sprinter/Arduino/PowerMonitor/PLAN.md "Health checks").
+    The van is online on trips and offline while parked (owner 2027-01-01): offline is normal."""
+    out.append("")
+    out.append("## Van batteries")
+    eid = "sensor.van_battery_checks"
+    q = urllib.parse.urlencode({"filter_entity_id": eid, "end_time": NOW.isoformat(),
+                                "significant_changes_only": "0"})
+    res = api(f"/api/history/period/{urllib.parse.quote(START.isoformat())}?{q}")
+    pts = res[0] if res and res[0] else []
+    segs = []
+    for i, p in enumerate(pts):
+        a = max(ts(p.get("last_changed") or p["last_updated"]), START)
+        b = ts(pts[i + 1].get("last_changed") or pts[i + 1]["last_updated"]) if i + 1 < len(pts) else NOW
+        if b > a:
+            segs.append((a, b, p["state"], p.get("attributes", {})))
+    online = sum((b - a).total_seconds() for a, b, s, _ in segs if s in ("green", "yellow", "red")) / 3600
+    if online == 0:
+        info("Van offline all week (parked): no battery checks to report.")
+        return
+    seen = {"yellow": {}, "red": {}}
+    for a, b, s, attrs in segs:
+        for cid, lvl in (attrs.get("active") or {}).items():
+            if lvl in seen:
+                h = seen[lvl].get(cid, (0, ""))[0] + (b - a).total_seconds() / 3600
+                seen[lvl][cid] = (h, (attrs.get("detail") or {}).get(cid) or seen[lvl].get(cid, (0, ""))[1])
+    def listing(d):
+        return ", ".join(f"{text or cid} ({dur(h)})" for cid, (h, text) in sorted(d.items(), key=lambda x: -x[1][0]))
+    if seen["red"]:
+        flag("Red checks (phone alert sent, see above): " + listing(seen["red"]))
+    if seen["yellow"]:
+        flag("Worth a look: " + listing(seen["yellow"]) + " -- battery screen on the PowerMonitor shows the latest")
+    if not seen["red"] and not seen["yellow"]:
+        info(f"All checks green while online ({dur(online)} this week).")
+    else:
+        info(f"Online {dur(online)} this week.")
+
+
 def section_devices(states):
     out.append("")
     out.append("## Devices")
@@ -682,7 +721,7 @@ def section_devices(states):
     by_dev = {}
     for eid, h in unav.items():
         # The van driving away is not a fault (packages/van_sensors.yaml).
-        if eid in names and eid not in st_ents and names[eid] != "Van":
+        if eid in names and eid not in st_ents and not names[eid].startswith("Van"):   # Van, Van PowerMonitor
             by_dev[names[eid]] = max(by_dev.get(names[eid], 0), h)
     all_week = sorted(n for n, h in by_dev.items() if h >= DAYS * 24 - 1)
     this_week = sorted(((n, h) for n, h in by_dev.items() if UNAVAILABLE_YELLOW_H <= h < DAYS * 24 - 1),
@@ -714,7 +753,7 @@ def main():
         flag(f"Grid-outage check failed to run ({type(e).__name__}: {str(e)[:150]}); outage effects may be flagged")
     urgent_block = []
     for name, fn in (("urgent", None), ("power", section_power), ("spa", section_spa), ("weather", section_weather),
-                     ("minisplit", section_minisplit), ("devices", section_devices)):
+                     ("minisplit", section_minisplit), ("van", section_van), ("devices", section_devices)):
         try:
             if name == "urgent":
                 latch_hist = section_urgent(states)

@@ -371,6 +371,18 @@ views:
       - entity: input_boolean.alert_sent_van_bed_humidity
         name: Alert sent (this episode)
       - entity: automation.van_alert_bed_humidity_high
+        name: Alert on/off  - type: grid
+    cards:
+    - type: heading
+      heading: Battery checks alert
+      icon: mdi:car-battery
+    - type: entities
+      entities:
+      - entity: sensor.van_battery_checks
+        name: Worst check now
+      - entity: input_boolean.alert_sent_van_battery
+        name: Alert sent (this episode)
+      - entity: automation.van_alert_battery_check_red
         name: Alert on/off
   - type: grid
     cards:

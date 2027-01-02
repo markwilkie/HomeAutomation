@@ -516,6 +516,17 @@
           <a href="https://github.com/markwilkie/kindle-highlights/blob/main/deploy/setup-kindle-highlights.sh" target="_blank" rel="noopener">Setup &amp; notes</a>
         </div>
       </div>
+      <div class="card disabled">
+        <div class="row"><span class="name">Van battery checks</span><span class="badge ok">every 10 min</span></div>
+        <div class="desc">Relays the van PowerMonitor's health checks (SOKs vs shunt vs charger) from Papertrail
+          to MQTT <code>van/powermonitor/checks</code>: red = one HA phone alert, yellow = Sunday email.
+          Quiet while the van is parked (offline).</div>
+        <div class="meta">crontab · <code>/mnt/data/appdata/van-checks</code> · log <code>~/van-checks.log</code></div>
+        <div class="links">
+          <a href="https://github.com/markwilkie/HomeAutomation/blob/master/Wyse5070DebSetup/setup-van-checks.sh" target="_blank" rel="noopener">Setup &amp; notes</a>
+          <a href="https://github.com/markwilkie/HomeAutomation/blob/master/Sprinter/Arduino/PowerMonitor/PLAN.md" target="_blank" rel="noopener">Checks</a>
+        </div>
+      </div>
       <div class="card disabled" id="photo-sync-card">
         <div class="row"><span class="name">Photo backup + edit saver</span><span class="badge ok" id="photo-sync-badge">1am / 2am daily</span></div>
         <div class="desc">1am: saves a full-size JPEG of every edited or Pick Lightroom photo to

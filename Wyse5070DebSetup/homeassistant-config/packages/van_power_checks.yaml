@@ -1,0 +1,75 @@
+# Van PowerMonitor health checks: the board compares the SOK batteries, the SmartShunt and
+# the Renogy charger (Sprinter/Arduino/PowerMonitor/PLAN.md "Health checks") and logs to
+# Papertrail; wyse relays the latest state to MQTT every 10 min (../../setup-van-checks.sh).
+#
+# State: green / yellow / red. Attributes: active = {check id: level}, detail = {check id:
+# text}, logged = when the board logged it (UTC).
+#
+# Red = one phone alert per episode (latch, re-arms after 6 h out of red). The board already
+# holds red for 2 min before raising it, so the alert fires as soon as HA sees red.
+# Yellow = Sunday email only (home_health_check.py), never an alert.
+#
+# expire_after 40 min: the board logs every 10 min and the relay runs every 10 min, so
+# longer = van parked and offline (normal: it's online on trips, owner 2027-01-01), shown
+# as unavailable; that neither alerts nor re-arms.
+
+mqtt:
+  sensor:
+  - name: Van battery checks
+    unique_id: van_battery_checks
+    default_entity_id: sensor.van_battery_checks
+    state_topic: van/powermonitor/checks
+    value_template: "{{ value_json.worst }}"
+    json_attributes_topic: van/powermonitor/checks
+    json_attributes_template: >-
+      {{ {'active': value_json.active, 'detail': value_json.detail, 'logged': value_json.logged} | to_json }}
+    icon: mdi:car-battery
+    expire_after: 2400
+    device:
+      identifiers: [van_powermonitor]
+      name: Van PowerMonitor
+      manufacturer: Wireless-Tag
+      model: WT32-SC01 Plus (SOKs + SmartShunt + Renogy BT-2), via Papertrail
+
+input_boolean:
+  alert_sent_van_battery:
+    name: "Alert sent: van battery check red"
+    icon: mdi:bell-check
+
+automation:
+  - id: van_alert_battery_check_red
+    alias: "Van alert: battery check red"
+    mode: queued
+    variables:
+      latch: input_boolean.alert_sent_van_battery
+    triggers:
+      - trigger: state
+        entity_id: sensor.van_battery_checks
+        to: "red"
+        id: red
+      - trigger: state
+        entity_id: sensor.van_battery_checks
+        to: [green, yellow]
+        for: "06:00:00"
+        id: clear
+    actions:
+      - choose:
+          - conditions: "{{ trigger.id == 'red' and is_state(latch, 'off') }}"
+            sequence:
+              - action: input_boolean.turn_on
+                target: { entity_id: "{{ latch }}" }
+              - action: notify.mobile_app_pixel_10_pro_xl
+                data:
+                  title: "Van: battery problem"
+                  message: >-
+                    {% set a = state_attr('sensor.van_battery_checks', 'active') or {} %}
+                    {% set d = state_attr('sensor.van_battery_checks', 'detail') or {} %}
+                    {% set ns = namespace(r=[]) %}
+                    {% for k, v in a.items() if v == 'red' %}{% set ns.r = ns.r + [d.get(k) or k] %}{% endfor %}
+                    {{ ns.r | join('; ') }}.
+                    Check the PowerMonitor battery screen.
+                  data: { tag: van_battery_check }
+          - conditions: "{{ trigger.id == 'clear' and is_state(latch, 'on') }}"
+            sequence:
+              - action: input_boolean.turn_off
+                target: { entity_id: "{{ latch }}" }
