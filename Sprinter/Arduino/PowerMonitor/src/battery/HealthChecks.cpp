@@ -541,6 +541,22 @@ void HealthChecks::logValues()
         (int)sok[0]->isHeating(), (int)sok[1]->isHeating());
 }
 
+// The n-th active fault, red ones first
+bool HealthChecks::getActive(int n, CheckLevel& level, const char*& fault, const char*& evidence)
+{
+    for(int want = CHECK_RED; want >= CHECK_YELLOW; want--)
+        for(int i = 0; i < CK_COUNT; i++)
+        {
+            if(checks[i].level != want) continue;
+            if(n-- > 0) continue;
+            level = checks[i].level;
+            fault = checks[i].fault;
+            evidence = checks[i].evidence;
+            return true;
+        }
+    return false;
+}
+
 // The worst active fault's name, for the screen
 void HealthChecks::getActiveText(char* buf, size_t len)
 {

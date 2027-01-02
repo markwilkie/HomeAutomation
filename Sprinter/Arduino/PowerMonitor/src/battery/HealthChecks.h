@@ -111,6 +111,8 @@ public:
     void logValues();                  // Call with the 10-minute status line
     CheckLevel getWorst() { return worst; }
     void getActiveText(char* buf, size_t len);  // Worst active fault's name for the screen ("" if none)
+    // Active faults, red first, for the fault screen: false once n is past the last
+    bool getActive(int n, CheckLevel& level, const char*& fault, const char*& evidence);
 
 private:
     struct Check {

@@ -90,7 +90,7 @@ Compare the SOKs, the shunt and the charger to catch something wrong (owner: "se
 
 **Where it shows**
 - Each check is reported as **the fault, then the evidence** (owner, 2027-01-01): "Bat2 bad connection: gave 18% of a 9.1 A load (normal 42-75%); reads +45 mV vs Bat1 under load, +12 at rest".
-- Screen: a dot left of the BT icon, yellow or red; the battery screen's title row names the worst fault ("Bat2 bad connection +1"). The evidence doesn't fit there; it's in the phone alert and the email.
+- Screen: "!!" left of the BT icon, yellow or red (was a dot; owner 2027-01-01). Tap it (main or battery screen) for the **fault screen**: every active fault, red first, its name in its color and the evidence under it; a tap goes back, as does 2 minutes. The battery screen's title row also names the worst fault ("Bat2 bad connection +1").
 - Papertrail: `Check: worst=<level> active=<id>:<level>,...` on every change and every 10 min (first one a minute after boot); `Check: <id> <level> <fault> | <evidence>` when one changes, and again for each active one every 10 min so wyse always has fresh evidence; `Check values: ...` every 10 min with the raw differences, to review the thresholds.
 - wyse: `Wyse5070DebSetup/setup-van-checks.sh` relays the latest summary to MQTT every 10 min; HA `sensor.van_battery_checks` (packages/van_power_checks.yaml) sends one phone alert per red episode; `home_health_check.py` "Van batteries" lists yellow in the Sunday email. The van is online on trips and offline while parked (owner), so this works when it matters and is quiet otherwise.
 

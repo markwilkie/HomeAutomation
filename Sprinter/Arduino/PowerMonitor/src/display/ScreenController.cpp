@@ -155,7 +155,13 @@ void ScreenController::handleTouch(int x, int y) {
     screen->setBrightness(STND_BRIGHTNESS);
     
     // Check if van region touched - toggle between main and BT2 detail screens
-    if(currentScreen != MAIN_SCREEN) {
+    if(currentScreen != FAULT_SCREEN && layout->isCheckRegion(x, y)) {
+        currentScreen = FAULT_SCREEN;   // The "!!", from the main or the battery screen
+        detailScreenTime = millis();
+        layout->showFaults(healthChecks);
+        logger.log(INFO, "Fault screen shown");
+    }
+    else if(currentScreen != MAIN_SCREEN) {
         showMainScreen();
     }
     else if(layout->isVanRegion(x, y)) {

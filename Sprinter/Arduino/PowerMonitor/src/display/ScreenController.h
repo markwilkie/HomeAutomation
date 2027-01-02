@@ -58,7 +58,8 @@ extern Logger logger;
 enum ScreenState {
     MAIN_SCREEN,           // Primary dashboard view
     BT2_DETAIL_SCREEN,     // BT2 charge controller detail view
-    BATTERY_DETAIL_SCREEN  // Both SOKs in full and the pair from the shunt
+    BATTERY_DETAIL_SCREEN, // Both SOKs in full and the pair from the shunt
+    FAULT_SCREEN           // Every active health-check fault with its evidence (tap the "!!")
 };
 
 class ScreenController {

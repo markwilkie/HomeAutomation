@@ -53,6 +53,7 @@
 #include "../logging/logger.h"
 #include "../ble/BT2Reader.h"
 #include "../ble/SOKReader.h"
+#include "../battery/HealthChecks.h"
 
 //Screen
 extern Screen screen;
@@ -71,7 +72,8 @@ class Layout
         void updateBitmaps();
         void setWifiIndicator(boolean online);
         void setBLEIndicator(uint32_t color);  // 24-bit RGB from BLEManager
-        void drawCheckMark();                  // Health checks: dot by the BT icon
+        void drawCheckMark();                  // Health checks: "!!" by the BT icon
+        bool isCheckRegion(int x, int y);      // The "!!": a tap opens the fault screen
         bool isBLERegion(int x,int y);
         bool isWaterRegion(int x,int y);
         bool isVanRegion(int x, int y);
@@ -80,6 +82,7 @@ class Layout
         bool isCenterRegion(int x, int y);
         void showBT2Detail(BT2Reader* bt2Reader);
         void showBatteryDetail();                                       // Titles and labels, once
+        void showFaults(HealthChecks* checks);                          // Every active fault with its evidence
         void updateBatteryDetail(SOKReader* sok1, SOKReader* sok2, float est1, float est2);  // est: gauge percent, -1 = unknown     // Values, every DETAIL_REFRESH_TIME
         SparkLine<float> *getDaySparkPtr();
         SparkLine<float> *getNightSparkPtr();

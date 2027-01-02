@@ -221,13 +221,106 @@ void Layout::setWifiIndicator(bool online)
 }
 
 /*
- * drawCheckMark() - A dot left of the BT icon: yellow = a health check worth a look,
- * red = act now (PLAN.md "Health checks"), nothing when all are green
+ * drawCheckMark() - "!!" left of the BT icon: yellow = a fault worth a look, red = act now
+ * (PLAN.md "Health checks"), nothing when all are green. A tap on it opens the fault screen.
  */
+#define CHECK_MARK_X 90      // From the right edge
 void Layout::drawCheckMark()
 {
-	uint16_t c = displayData.checkLevel == 2 ? TFT_RED : (displayData.checkLevel == 1 ? TFT_YELLOW : TFT_BLACK);
-	lcd.fillCircle(lcd.width() - 78, 14, 6, c);
+	lcd.fillRect(lcd.width() - CHECK_MARK_X, 2, 26, 22, TFT_BLACK);
+	if(displayData.checkLevel == 0) return;
+	lcd.setTextFont(1);
+	lcd.setTextSize(2);
+	lcd.setTextColor(displayData.checkLevel == 2 ? TFT_RED : TFT_YELLOW, TFT_BLACK);
+	lcd.setCursor(lcd.width() - CHECK_MARK_X + 1, 6);
+	lcd.print("!!");
+}
+
+bool Layout::isCheckRegion(int x, int y)
+{
+	return displayData.checkLevel > 0 && x >= lcd.width() - CHECK_MARK_X - 15 && x <= lcd.width() - CHECK_MARK_X + 35 && y < 45;
+}
+
+// Word-wrap text at font 2 into lines no wider than w; returns the y after the last line
+static int printWrapped(LGFX& lcd, const char* text, int x, int y, int w)
+{
+	char line[100];
+	const char* p = text;
+	while(*p)
+	{
+		int n = 0, lastSpace = -1;
+		while(p[n] && n < (int)sizeof(line) - 1)
+		{
+			line[n] = p[n];
+			line[n + 1] = 0;
+			if(lcd.textWidth(line) > w) break;
+			if(p[n] == ' ') lastSpace = n;
+			n++;
+		}
+		if(p[n] && lastSpace > 0) n = lastSpace;   // Break at the last space that fits
+		memcpy(line, p, n);
+		line[n] = 0;
+		lcd.setCursor(x, y);
+		lcd.print(line);
+		y += 18;
+		p += n;
+		while(*p == ' ') p++;
+	}
+	return y;
+}
+
+/*
+ * showFaults() - Every active fault, red first: its name in its color, then the evidence.
+ * A tap anywhere goes back (and it goes back by itself like the other detail screens).
+ */
+void Layout::showFaults(HealthChecks* checks)
+{
+	lcd.fillScreen(TFT_BLACK);
+	lcd.setTextFont(1);
+	lcd.setTextSize(2);
+	lcd.setTextColor(TFT_YELLOW, TFT_BLACK);
+	lcd.setCursor(10, 5);
+	lcd.print("Faults");
+
+	int y = 34, n = 0;
+	CheckLevel level;
+	const char *fault, *evidence;
+	while(checks && checks->getActive(n, level, fault, evidence))
+	{
+		if(y > lcd.height() - 60)
+		{
+			int more = 0;
+			while(checks->getActive(n + more, level, fault, evidence)) more++;
+			lcd.setTextFont(2);
+			lcd.setTextSize(1);
+			lcd.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+			lcd.setCursor(10, y);
+			lcd.printf("+%d more (phone alert / Sunday email)", more);
+			break;
+		}
+		lcd.setTextFont(1);
+		lcd.setTextSize(2);
+		lcd.setTextColor(level == CHECK_RED ? TFT_RED : TFT_YELLOW, TFT_BLACK);
+		lcd.setCursor(10, y);
+		lcd.print(fault);
+		y += 20;
+		lcd.setTextFont(2);
+		lcd.setTextSize(1);
+		lcd.setTextColor(TFT_WHITE, TFT_BLACK);
+		y = printWrapped(lcd, evidence, 20, y, lcd.width() - 30) + 8;
+		n++;
+	}
+	if(n == 0)
+	{
+		lcd.setTextColor(TFT_GREEN, TFT_BLACK);
+		lcd.setCursor(10, 40);
+		lcd.print("No faults");
+	}
+	lcd.setTextFont(1);
+	lcd.setTextSize(1);
+	lcd.setTextColor(TFT_DARKGREY, TFT_BLACK);
+	lcd.setCursor(lcd.width() - 100, lcd.height() - 10);
+	lcd.print("tap to go back");
 }
 
 /*
@@ -746,13 +839,16 @@ void Layout::updateBatteryDetail(SOKReader* sok1, SOKReader* sok2, float est1, f
 	lcd.setCursor(10, 28);
 	lcd.print(padded);
 
-	// The worst health check, next to the title ("" = all green)
-	drawCheckMark();
-	char checkLine[29];
-	snprintf(checkLine, sizeof(checkLine), "%-28s", displayData.checkText);
+	// The worst fault, next to the title ("" = all green); font 2 so it ends before the "!!"
+	lcd.fillRect(130, 2, lcd.width() - CHECK_MARK_X - 132, 22, TFT_BLACK);
+	lcd.setTextFont(2);
+	lcd.setTextSize(1);
 	lcd.setTextColor(displayData.checkLevel == 2 ? TFT_RED : TFT_YELLOW, TFT_BLACK);
-	lcd.setCursor(130, 5);
-	lcd.print(checkLine);
+	lcd.setCursor(130, 6);
+	lcd.print(displayData.checkText);
+	drawCheckMark();
+	lcd.setTextFont(1);
+	lcd.setTextSize(2);
 
 	SOKReader* soks[2] = {sok1, sok2};
 	DeviceStatus status[2] = {displayData.sok1Status, displayData.sok2Status};
