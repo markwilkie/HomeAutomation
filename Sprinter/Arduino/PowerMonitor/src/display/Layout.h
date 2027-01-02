@@ -70,7 +70,7 @@ class Layout
         void updateLCD(ESP32Time *);
         void updateBitmaps();
         void setWifiIndicator(boolean online);
-        void setBLEIndicator(int color);
+        void setBLEIndicator(uint32_t color);  // 24-bit RGB from BLEManager
         bool isBLERegion(int x,int y);
         bool isWaterRegion(int x,int y);
         bool isVanRegion(int x, int y);

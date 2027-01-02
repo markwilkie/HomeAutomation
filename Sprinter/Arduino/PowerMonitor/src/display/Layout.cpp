@@ -75,7 +75,7 @@ void Layout::drawInitialScreen()
 
 	//Draw online indicator and datetime
 	setWifiIndicator(false);
-	setBLEIndicator(TFT_DARKGRAY);
+	setBLEIndicator(0x808080);
 	dateTime.drawText(3,3,"n/a",2,TFT_WHITE);
 
     //Bitmap based meters
@@ -220,9 +220,28 @@ void Layout::setWifiIndicator(bool online)
 		lcd.drawBitmap(lcd.width()-25, 3, wifiBitmap,  22,  22,  TFT_BLACK);
 }
 
-void Layout::setBLEIndicator(int color)
+/*
+ * setBLEIndicator() - BLEManager sends 24-bit RGB (0x0000FF blue, 0xFFFF00 yellow,
+ * 0x808080 grey, 0 black). LovyanGFX reads a plain int as RGB565 (colortype.hpp,
+ * get_fp_convert_src), so map to the library's own 565 colors; anything else is
+ * passed as RGB888. The first change is logged to check the screen against it.
+ */
+void Layout::setBLEIndicator(uint32_t color)
 {
-	lcd.drawBitmap(lcd.width()-60, 3,bleBitmap,  23,  23,  color);
+	uint16_t c565;
+	switch(color) {
+		case 0x0000FF: c565 = TFT_BLUE; break;
+		case 0xFFFF00: c565 = TFT_YELLOW; break;
+		case 0x808080: c565 = TFT_DARKGREY; break;
+		case 0x000000: c565 = TFT_BLACK; break;
+		default: c565 = lcd.color565((color >> 16) & 0xFF, (color >> 8) & 0xFF, color & 0xFF); break;
+	}
+	static uint32_t lastColor = 0xFFFFFFFF;
+	if(color != lastColor) {
+		logger.log(INFO, "BLE indicator: %lu", (unsigned long)color);
+		lastColor = color;
+	}
+	lcd.drawBitmap(lcd.width()-60, 3, bleBitmap, 23, 23, c565);
 }
 
 bool Layout::isBLERegion(int x,int y)
@@ -436,9 +455,25 @@ void Layout::updatePairView(bool pairOnline)
 		else formatDuration(value, sizeof(value), displayData.pairHoursLeft);
 		label = "left";
 	}
-	pairHoursLeft.drawCenterString(pairX, y, value, 4, pairColor);
-	char sub[16];
-	snprintf(sub, sizeof(sub), "%s%s", label, displayData.pairEstimated ? " est" : "");
+	// Discharging: the 24 h average and the current draw side by side, in font 2 to fit
+	// the ~95 px column ("12d | 3.4d", "avg | now"). Charging: time to full at the
+	// current rate only (there is no average charge rate), in font 4.
+	char sub[24];
+	if(displayData.pairKnown && strcmp(label, "left") == 0)
+	{
+		char now[12];
+		if(displayData.netAmps < -0.05f) formatDuration(now, sizeof(now), displayData.pairAhLeft / -displayData.netAmps);
+		else strcpy(now, "--");
+		char both[28];
+		snprintf(both, sizeof(both), "%s | %s", value, now);
+		pairHoursLeft.drawCenterString(pairX, y + 4, both, 2, pairColor);
+		strcpy(sub, "avg | now");
+	}
+	else
+	{
+		pairHoursLeft.drawCenterString(pairX, y, value, 4, pairColor);
+		strcpy(sub, label);
+	}
 	pairEst.drawCenterString(pairX, y + 28, sub, 1, TFT_LIGHTGREY);
 }
 float Layout::cTof(float c)
