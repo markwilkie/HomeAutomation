@@ -5,7 +5,9 @@ static const char* CHECK_IDS[CK_COUNT] = {
     "link", "conn1", "conn2", "open1", "open2", "bms1", "bms2",
     "nocharge1", "nocharge2", "nocharge", "cells1", "cells2", "freeze1", "freeze2",
     "overcharge", "bt2_volts", "charger", "shunt_volts", "shunt_amps",
-    "cellsum1", "cellsum2", "stale"
+    "cellsum1", "cellsum2", "stale",
+    "flat", "counters", "hot1", "hot2", "heater1", "heater2", "capacity1", "capacity2",
+    "drain", "nofull", "chargerhot", "chargerfault", "alternator", "solar"
 };
 
 void HealthChecks::begin(SOKReader* sok1, SOKReader* sok2, BT2Reader* _bt2, ShuntReader* _shunt)
@@ -21,6 +23,15 @@ void HealthChecks::begin(SOKReader* sok1, SOKReader* sok2, BT2Reader* _bt2, Shun
         checks[i].fault[0] = 0;
         checks[i].evidence[0] = 0;
     }
+    capEvidence[0][0] = capEvidence[1][0] = 0;
+}
+
+// True once cond has held for ms (since = when it started, 0 = not holding)
+bool HealthChecks::held(uint32_t& since, bool cond, uint32_t ms)
+{
+    if(!cond) { since = 0; return false; }
+    if(since == 0) since = millis() | 1;
+    return millis() - since >= ms;
 }
 
 const char* HealthChecks::levelName(CheckLevel l)
@@ -325,6 +336,178 @@ void HealthChecks::evaluate()
         snprintf(e, sizeof(e), "not heard for %d min while the others are", (int)(silentMs / 60000UL));
     }
     set(CK_STALE, anyCurrent && silent ? CHECK_YELLOW : CHECK_GREEN, silent ? f : "", silent ? e : "");
+
+    evaluateMore(cur, a, mv, soc, charger, shuntOk);
+}
+
+/*
+ * evaluateMore() - The faults that need the gauge, the clock, the charger's other registers
+ * or a memory of the last hours (PLAN.md "Health checks", added 2027-01-01).
+ */
+void HealthChecks::evaluateMore(bool cur[2], float a[2], int mv[2], int soc[2], float charger, bool shuntOk)
+{
+    char f[28], e[96];
+    const float dt = CHECK_STEP_MS / 1000.0f;
+    bool bothSok = cur[0] && cur[1];
+    bool bt2Ok = bt2->isCurrent();
+    float net = shuntOk ? shunt->getAmps() : a[0] + a[1];
+    bool netKnown = shuntOk || bothSok;
+    bool full[2];
+    for(int b = 0; b < 2; b++)
+        full[b] = cur[b] && (mv[b] >= CK_PROTECT_MV || (sok[b]->isCMOSKnown() && !sok[b]->isCMOS() && mv[b] >= CK_CMOS_OFF_MV));
+    bool anyFull = full[0] || full[1];
+    bool nearFull = mv[0] >= CK_FULL_MV || mv[1] >= CK_FULL_MV || soc[0] >= CK_FULL_SOC || soc[1] >= CK_FULL_SOC;
+    bool charging = bt2Ok && charger >= 1.0f;
+
+    // About to run flat: Ah left (shunt, else the gauge) or the packs' volts, while discharging
+    {
+        float ah = -1;
+        if(shuntOk && shunt->hasAhUsed()) ah = constrain(CK_PAIR_AH + shunt->getAhUsed(), 0.0f, CK_PAIR_AH);
+        else if(gauge && gauge->hasEstimate()) ah = gauge->getAhLeft();
+        int packMv = bothSok ? (mv[0] + mv[1]) / 2 : (cur[0] ? mv[0] : mv[1]);
+        bool out = netKnown && net < -0.5f && !charging;
+        CheckLevel l = CHECK_GREEN;
+        if(out && ((ah >= 0 && ah < CK_FLAT_AH_RED) || ((cur[0] || cur[1]) && packMv < CK_FLAT_MV_RED))) l = CHECK_RED;
+        else if(out && ((ah >= 0 && ah < CK_FLAT_AH_YELLOW) || (gauge && gauge->isLowVoltage()))) l = CHECK_YELLOW;
+        snprintf(e, sizeof(e), "%.0f Ah left (%d%%), about %.1f h at the usual load; packs %.2f V, %.1f A out",
+            ah, (int)(ah * 100 / CK_PAIR_AH), gauge ? gauge->getHoursFor(max(0.0f, ah)) : 0.0f, packMv / 1000.0, -net);
+        set(CK_FLATRUN, l, "Batteries nearly flat", e);
+    }
+
+    // Charge counters: the gauge's corrected percents should be close for two batteries in parallel
+    if(bothSok && gauge && gauge->hasEstimate())
+    {
+        int p1 = (int)gauge->getBatteryPercent(0), p2 = (int)gauge->getBatteryPercent(1);
+        snprintf(e, sizeof(e), "Bat1 %d%%, Bat2 %d%% after correction (BMSs say %d/%d); in parallel they stay close",
+            p1, p2, soc[0], soc[1]);
+        set(CK_COUNTERS, abs(p1 - p2) > CK_COUNTER_DIFF ? CHECK_YELLOW : CHECK_GREEN, "Charge counters disagree", e);
+    }
+    else if(!bothSok) set(CK_COUNTERS, CHECK_GREEN);
+
+    for(int b = 0; b < 2; b++)
+    {
+        int o = 1 - b;
+        int t = (int)sok[b]->getTemperature(), to = (int)sok[o]->getTemperature();
+
+        // Running hot, or well warmer than the other one
+        if(cur[b])
+        {
+            bool warmer = cur[o] && t - to > CK_HOT_DIFF_C;
+            CheckLevel l = t > CK_HOT_C_RED ? CHECK_RED : ((t > CK_HOT_C_YELLOW || warmer) ? CHECK_YELLOW : CHECK_GREEN);
+            snprintf(f, sizeof(f), "Bat%d running hot", b + 1);
+            if(cur[o]) snprintf(e, sizeof(e), "%d C, Bat%d %d C, at %.1f A (limit 45 C, or 8 C warmer than the other)", t, o + 1, to, a[b]);
+            else snprintf(e, sizeof(e), "%d C at %.1f A (limit 45 C)", t, a[b]);
+            set((CheckId)(CK_HOT1 + b), l, f, e);
+        }
+        else set((CheckId)(CK_HOT1 + b), CHECK_GREEN);
+
+        // Heater: should be on when it's cold and there's charge to take, off when warm
+        bool noHeat = held(heaterSince[b], cur[b] && t <= CK_HEATER_COLD_C && charging && charger > CK_NOCHG_CHARGER
+            && !sok[b]->isHeating(), CK_HEATER_MS);
+        bool stuck = cur[b] && t > CK_HEATER_WARM_C && sok[b]->isHeating();
+        snprintf(f, sizeof(f), stuck ? "Bat%d heater stuck on" : "Bat%d heater not working", b + 1);
+        if(stuck) snprintf(e, sizeof(e), "heater on at %d C; it should only run near freezing", t);
+        else snprintf(e, sizeof(e), "heater off for 15+ min at %d C with the charger giving %.1f A", t, charger);
+        set((CheckId)(CK_HEATER1 + b), (noHeat || stuck) ? CHECK_YELLOW : CHECK_GREEN, f, e);
+    }
+
+    // Capacity: in a charge, when one battery is full first, the Ah the other still takes.
+    // Two healthy 100 Ah batteries fill within a few Ah of each other.
+    if(bothSok)
+    {
+        if(capFirst < 0 && charging && full[0] != full[1])
+        {
+            capFirst = full[0] ? 0 : 1;
+            capFirstMs = millis();
+            capAh = 0;
+        }
+        if(capFirst >= 0)
+        {
+            int o = 1 - capFirst;
+            if(a[o] > 0) capAh += a[o] * dt / 3600.0f;
+            if(full[o])
+            {
+                capFault[capFirst] = capAh > CK_CAP_AH;
+                capFault[o] = false;
+                snprintf(capEvidence[capFirst], sizeof(capEvidence[0]),
+                    "full %d min before Bat%d, which then took %.1f Ah more (about %d%% less capacity)",
+                    (int)((millis() - capFirstMs) / 60000UL), o + 1, capAh, (int)(capAh * 100 / (CK_PAIR_AH / 2)));
+                logger.log(INFO, "Check capacity: Bat%d full first, Bat%d took %f Ah more", capFirst + 1, o + 1, capAh);
+                capFirst = -1;
+            }
+            else if(held(capIdleSince, !charging, 1800000UL)) capFirst = -1;   // Charge ended first: no answer
+        }
+    }
+    for(int b = 0; b < 2; b++)
+    {
+        snprintf(f, sizeof(f), "Bat%d lost capacity", b + 1);
+        set((CheckId)(CK_CAP1 + b), capFault[b] ? CHECK_YELLOW : CHECK_GREEN, f, capEvidence[b]);
+    }
+
+    // Something left on: average draw over the hours since the last charge
+    if(netKnown)
+    {
+        if(charging || net > 0.5f) { drainAs = 0; drainS = 0; }
+        else { drainAs += max(0.0f, -net) * dt; drainS += dt; }
+    }
+    {
+        float avg = drainS > 0 ? drainAs / drainS : 0;
+        snprintf(e, sizeof(e), "%.1f A on average for the last %d h with no charging (a normal night ~2 A)", avg, (int)(drainS / 3600));
+        set(CK_DRAIN, drainS * 1000 >= CK_DRAIN_MS && avg > CK_DRAIN_AMPS ? CHECK_YELLOW : CHECK_GREEN, "Something left on", e);
+    }
+
+    // Not reaching full: hours of real charging since both were last full
+    if(full[0] && full[1]) nofullS = 0;
+    else if(bt2Ok && charger > CK_NOFULL_AMPS) nofullS += dt;
+    snprintf(e, sizeof(e), "%d h of charging over 10 A since the last full charge; from low it takes about 7",
+        (int)(nofullS / 3600));
+    set(CK_NOFULL, nofullS >= CK_NOFULL_HOURS * 3600.0f ? CHECK_YELLOW : CHECK_GREEN, "Not reaching full", e);
+
+    // The charger: its own temperature, its error flags, the alternator and the panel
+    if(bt2Ok)
+    {
+        int ct = (int)bt2->getTemperature();
+        snprintf(e, sizeof(e), "charger at %d C giving %.1f A (limit 60 C, guess)", ct, charger);
+        set(CK_CHARGER_HOT, ct > CK_CHARGER_HOT_RED ? CHECK_RED : (ct > CK_CHARGER_HOT_YELLOW ? CHECK_YELLOW : CHECK_GREEN),
+            "Charger running hot", e);
+
+        chargerFlags1 = bt2->getRegisterValue(RENOGY_ERROR_FLAGS_1);
+        chargerFlags2 = bt2->getRegisterValue(RENOGY_ERROR_FLAGS_2);
+        e[0] = 0;
+        for(size_t i = 0; i < sizeof(renogyBitFlags) / sizeof(renogyBitFlags[0]); i++)
+        {
+            int v = renogyBitFlags[i].registerAddress == RENOGY_ERROR_FLAGS_1 ? chargerFlags1 : chargerFlags2;
+            if(!(v & (1 << renogyBitFlags[i].bit))) continue;
+            size_t n = strlen(e);
+            snprintf(e + n, sizeof(e) - n, "%s%s", n ? ", " : "it says: ", renogyBitFlags[i].bitName);
+        }
+        set(CK_CHARGER_FAULT, e[0] ? CHECK_YELLOW : CHECK_GREEN, "Charger reports a fault", e);
+
+        altVolts = bt2->getRegisterValue(RENOGY_ALTERNATOR_VOLTAGE) * 0.1f;
+        solarVolts = bt2->getRegisterValue(RENOGY_SOLAR_VOLTAGE) * 0.1f;
+        bool notFull = !nearFull && !anyFull;
+        bool altDead = held(engineSince, altVolts > CK_ENGINE_V && bt2->getAlternaterAmps() < 1.0f && notFull, CK_SOLAR_MS);
+        snprintf(e, sizeof(e), "engine side %.1f V (running) for 20+ min but it gives %.1f A; batteries %.2f V",
+            altVolts, bt2->getAlternaterAmps(), (mv[0] + mv[1]) / 2000.0);
+        set(CK_ALTERNATOR, altDead ? CHECK_YELLOW : CHECK_GREEN, "Alternator not charging", e);
+
+        // Solar: only in the middle of the day, when the clock is set (the van is online on trips)
+        bool clock = rtc && rtc->getEpoch() > 1700000000UL;
+        int hour = clock ? rtc->getHour(true) : -1;
+        bool midday = hour >= 10 && hour < 15;
+        bool dark = midday && solarVolts < CK_SOLAR_NIGHT_V;
+        bool idle = midday && solarVolts > CK_SOLAR_LIT_V && bt2->getSolarAmps() < 0.2f && notFull && bt2->getAlternaterAmps() < 1.0f;
+        bool solarBad = held(solarSince, dark || idle, CK_SOLAR_MS);
+        if(dark) snprintf(e, sizeof(e), "panel reads %.1f V at %d:%02d; in daylight it reads 15+ V even when cloudy", solarVolts, hour, rtc->getMinute());
+        else snprintf(e, sizeof(e), "panel at %.1f V but gives %.1f A at %d:%02d, batteries not full", solarVolts, bt2->getSolarAmps(), hour, clock ? rtc->getMinute() : 0);
+        set(CK_SOLAR, solarBad ? CHECK_YELLOW : CHECK_GREEN, dark ? "Solar panel disconnected" : "Solar not charging", e);
+    }
+    else
+    {
+        set(CK_CHARGER_HOT, CHECK_GREEN); set(CK_CHARGER_FAULT, CHECK_GREEN);
+        set(CK_ALTERNATOR, CHECK_GREEN); set(CK_SOLAR, CHECK_GREEN);
+        engineSince = solarSince = 0;
+    }
 }
 
 // "Check: worst=yellow active=conn2:yellow,bms1:red" - one line wyse reads. Every 10 min the
@@ -332,7 +515,7 @@ void HealthChecks::evaluate()
 void HealthChecks::logSummary(bool withFaults)
 {
     lastSummary = millis();
-    char active[240];
+    char active[400];
     active[0] = 0;
     for(int i = 0; i < CK_COUNT; i++)
     {
@@ -351,6 +534,11 @@ void HealthChecks::logValues()
 {
     logger.log(INFO, "Check values: pair=%d shunt=%d bt2=%d amps=%f chg=%f share=%f sp=%d/%d sum=%d/%d",
         pairMv, shuntMv, bt2Mv, ampsDiff, chargerDiff, shareMedian, spread[0], spread[1], cellSum[0], cellSum[1]);
+    // The charger registers these newer checks use are unconfirmed on ours: logged to check them
+    logger.log(INFO, "Check values2: altV=%f solarV=%f ctemp=%d flags=%d/%d drain=%f/%d h nofull=%d h heat=%d/%d",
+        altVolts, solarVolts, (int)bt2->getTemperature(), chargerFlags1, chargerFlags2,
+        drainS > 0 ? drainAs / drainS : 0.0f, (int)(drainS / 3600), (int)(nofullS / 3600),
+        (int)sok[0]->isHeating(), (int)sok[1]->isHeating());
 }
 
 // The worst active fault's name, for the screen

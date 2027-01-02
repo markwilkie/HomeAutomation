@@ -118,7 +118,20 @@ Compare the SOKs, the shunt and the charger to catch something wrong (owner: "se
 - `cellsum1/2` **BatN BMS reporting wrong** (yellow): its cells add up to > 50 mV off its pack volts at rest (guess; 0-1 mV on 2027-01-01).
 - `stale` **<device> gone quiet** (yellow): a BMS, the shunt or the BT-2 not heard for 30 min while another device is. Until the shunt lives in the van this shows "Shunt gone quiet" whenever the board is in the van.
 
-**Not yet checked**: built (1,195,589 bytes, 91 %, with faults + evidence), not yet flashed: the board was unplugged from the PC. Then check at the van: the first `Check: worst=` line a minute after boot, the dot, the battery screen line, and the relay picking it up.
+**More faults (2027-01-01, owner: "add all")**. History replay = the 287 snapshots with both SOKs current, 2026-12-28 to 2027-01-01 (`/mnt/data/tmp/pm-history/replay2.py` on wyse).
+- `flat` **Batteries nearly flat**, while discharging with no charger: Ah left (shunt, else the gauge) under 30 (15 %) or the gauge's low-volts warning (12.5 V for 5 min) yellow; under 14 Ah (7 %) or packs under 12.0 V red (guesses). Evidence has the hours left at the usual load.
+- `counters` **Charge counters disagree** (yellow): the gauge's corrected Bat1 and Bat2 percents more than 40 points apart. Replay: up to 34 (p95 31), from the known BMS counting error ("Checking the BMS charge counters" in README), so 40 only flags it getting worse.
+- `hot1/2` **BatN running hot**: over 45 C, or 8 C warmer than the other, yellow; over 55 C red. Replay max 17 C, 2 C apart.
+- `heater1/2` **BatN heater not working** (at 2 C or below, charger over 5 A, heater off for 15 min) or **heater stuck on** (on above 15 C), yellow. SOK's heater thresholds aren't documented here: guesses. Assumes the heater flag (0xF3 packet) is read correctly.
+- `capacity1/2` **BatN lost capacity** (yellow): in a charge, the battery that's full first (14.2 V, or its charge switch off from 14.0 V) while the other still takes over 10 Ah more. Judged once per charge, kept until the next (guess; both were full in the same 10-minute snapshot on 12-28). Logs `Check capacity:` each charge.
+- `drain` **Something left on** (yellow): over 6 h with no charging, averaging over 3.5 A out. Replay: a normal night (12-28) averaged 2.1 A over 8.5 h.
+- `nofull` **Not reaching full** (yellow): 15 h of charging over 10 A since both were last full. Replay max 6.3 h. Resets on reboot.
+- `chargerhot` **Charger running hot**: its own temperature over 60 C yellow, 70 C red (guess).
+- `chargerfault` **Charger reports a fault** (yellow): any bit of its error registers 0x0121/0x0122 (names from the Renogy table in BT2Reader.h; not yet seen set on ours).
+- `alternator` **Alternator not charging** (yellow): register 0x0104 (alternator/starter side) over 13.3 V, i.e. engine running, for 20 min but under 1 A from it, batteries not full. **Register unconfirmed**: `Check values2: altV=` logs it every 10 min; check on the next drive that it reads ~14 V running and ~12.6 V off.
+- `solar` **Solar panel disconnected** (panel under 5 V) or **Solar not charging** (over 16 V, under 0.2 A, not full, no alternator), for 20 min between 10:00 and 15:00 local, only when the clock is set (yellow). Register 0x0107 unconfirmed, logged as `solarV=`. Parked in a garage during a trip would show "disconnected".
+
+**Not yet checked**: built (1,201,525 bytes, 91 %, all faults above), not yet flashed: the board was unplugged from the PC. Then check at the van: the first `Check: worst=` line a minute after boot, the dot, the battery screen line, and the relay picking it up.
 ## Stage 2: fourth connection
 
 **Connection limit** (*checked*)

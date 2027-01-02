@@ -196,6 +196,7 @@ void setup()
 #else
 	healthChecks.begin(&sokReader1, &sokReader2, &bt2Reader, nullptr);
 #endif
+	healthChecks.setGauge(&batteryGauge, &rtc);
 	screenController.setHealthChecks(&healthChecks);
 
 	// ========================================================================

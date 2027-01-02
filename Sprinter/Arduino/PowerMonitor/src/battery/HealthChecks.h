@@ -23,6 +23,8 @@
 #include "../ble/SOKReader.h"
 #include "../ble/BT2Reader.h"
 #include "../ble/ShuntReader.h"
+#include "BatteryGauge.h"
+#include <ESP32Time.h>
 #include "../logging/logger.h"
 
 extern Logger logger;
@@ -66,6 +68,28 @@ extern Logger logger;
 #define CK_OVER_MV_YELLOW      14650     // Pack volts; hist max 14538 (guess)
 #define CK_OVER_MV_RED         14800     // guess
 #define CK_OVER_CELL_MV        3650      // Any cell over this while charging (guess)
+#define CK_PAIR_AH             200.0f    // Both batteries, rated
+#define CK_FLAT_AH_YELLOW      30.0f     // Ah left (15 %) while discharging (guess)
+#define CK_FLAT_AH_RED         14.0f     // 7 % (guess)
+#define CK_FLAT_MV_RED         12000     // Packs below this while discharging (guess; LiFePO4 ~5-10 % left)
+#define CK_COUNTER_DIFF        40        // Corrected Bat1 vs Bat2 percent, points (hist max 34, p95 31: the known BMS counting error)
+#define CK_HOT_C_YELLOW        45        // Battery temperature (LiFePO4 charge limit; hist max 17 C)
+#define CK_HOT_C_RED           55
+#define CK_HOT_DIFF_C          8         // One battery this much warmer than the other (guess)
+#define CK_HEATER_COLD_C       2         // Charging at or below this, the heater should be on (guess)
+#define CK_HEATER_WARM_C       15        // Heater on above this: stuck (guess)
+#define CK_HEATER_MS           900000UL  // Must hold 15 min first
+#define CK_CAP_AH              10.0f     // After one is full, the other takes more than this: the first has less capacity (guess)
+#define CK_DRAIN_MS            21600000UL // 6 h with no charging...
+#define CK_DRAIN_AMPS          3.5f      // ...averaging more than this: something left on (hist: a normal night 2.1 A over 8.5 h)
+#define CK_NOFULL_HOURS        15        // Charging over 10 A this long since the last full charge (hist max 6.3 h)
+#define CK_NOFULL_AMPS         10.0f
+#define CK_CHARGER_HOT_YELLOW  60        // Charger's own temperature, C (guess)
+#define CK_CHARGER_HOT_RED     70
+#define CK_ENGINE_V            13.3f     // Charger's alternator input above this: engine running (unconfirmed register)
+#define CK_SOLAR_NIGHT_V       5.0f      // Panel under this in the middle of the day: disconnected
+#define CK_SOLAR_LIT_V         16.0f     // Panel over this but no current: not charging
+#define CK_SOLAR_MS            1200000UL // Solar and alternator checks: must hold 20 min first
 
 enum CheckLevel { CHECK_GREEN = 0, CHECK_YELLOW = 1, CHECK_RED = 2 };
 
@@ -74,12 +98,15 @@ enum CheckId {
     CK_NOCHG1, CK_NOCHG2, CK_NOCHG, CK_CELLS1, CK_CELLS2, CK_FREEZE1, CK_FREEZE2,
     CK_OVER, CK_BT2_VOLTS, CK_CHARGER, CK_SHUNT_VOLTS, CK_SHUNT_AMPS,
     CK_CELLSUM1, CK_CELLSUM2, CK_STALE,
+    CK_FLATRUN, CK_COUNTERS, CK_HOT1, CK_HOT2, CK_HEATER1, CK_HEATER2, CK_CAP1, CK_CAP2,
+    CK_DRAIN, CK_NOFULL, CK_CHARGER_HOT, CK_CHARGER_FAULT, CK_ALTERNATOR, CK_SOLAR,
     CK_COUNT
 };
 
 class HealthChecks {
 public:
     void begin(SOKReader* sok1, SOKReader* sok2, BT2Reader* bt2, ShuntReader* shunt);
+    void setGauge(BatteryGauge* g, ESP32Time* r) { gauge = g; rtc = r; }
     void poll();                       // Call every loop
     void logValues();                  // Call with the 10-minute status line
     CheckLevel getWorst() { return worst; }
@@ -102,6 +129,21 @@ private:
     SOKReader* sok[2] = {nullptr, nullptr};
     BT2Reader* bt2 = nullptr;
     ShuntReader* shunt = nullptr;
+    BatteryGauge* gauge = nullptr;
+    ESP32Time* rtc = nullptr;
+    // Timers and counters for the slower faults
+    uint32_t heaterSince[2] = {0, 0}, engineSince = 0, solarSince = 0;
+    int capFirst = -1;                 // Battery that was full first in this charge, -1 none
+    uint32_t capFirstMs = 0, capIdleSince = 0;
+    float capAh = 0;                   // What the other one took since
+    bool capFault[2] = {false, false};
+    char capEvidence[2][96];
+    float drainAs = 0, drainS = 0;     // Amp-seconds and seconds out since the last charge
+    float nofullS = 0;                 // Seconds of charging over 10 A since the last full charge
+    float altVolts = 0, solarVolts = 0;
+    int chargerFlags1 = 0, chargerFlags2 = 0;
+    bool held(uint32_t& since, bool cond, uint32_t ms);
+    void evaluateMore(bool cur[2], float a[2], int mv[2], int soc[2], float charger, bool shuntOk);
     float share[CK_SHARE_SAMPLES];
     int loadGap[CK_SHARE_SAMPLES];     // Bat1 - Bat2 mV with each share sample
     float loadAmps = 0;                // Bat1 + Bat2 of the last share sample
