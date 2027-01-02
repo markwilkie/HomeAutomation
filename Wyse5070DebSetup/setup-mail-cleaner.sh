@@ -12,6 +12,7 @@
 #
 # Rollback: ./setup-mail-cleaner.sh --rollback   (the previously deployed copy)
 # Remove:   ./setup-mail-cleaner.sh --remove     (schedule only; state and ledger stay)
+# Archive:  app/archive.sh, Sundays 10:10pm: rules, state and ledger to the NAS (restore: see its header)
 # Undo moves: app/run.sh --undo all | --undo N   Off switch: touch state/PAUSED
 
 set -euo pipefail
@@ -39,7 +40,7 @@ echo "==> Running tests"
 echo "==> Copying into ${ROOT}/app"
 mkdir -p "${ROOT}/state"; chmod 700 "${ROOT}/state"
 rm -rf "${ROOT}/app.new"; mkdir "${ROOT}/app.new"
-cp "${SRC}/cleaner.py" "${SRC}/run.sh" "${SRC}/login.sh" "${ROOT}/app.new/"
+cp "${SRC}/cleaner.py" "${SRC}/run.sh" "${SRC}/login.sh" "${SRC}/archive.sh" "${ROOT}/app.new/"
 chmod +x "${ROOT}"/app.new/*.sh
 if [ -d "${ROOT}/app" ]; then rm -rf "${ROOT}/app.prev"; mv "${ROOT}/app" "${ROOT}/app.prev"; fi
 mv "${ROOT}/app.new" "${ROOT}/app"
@@ -50,6 +51,7 @@ echo "==> Schedule"
   echo "# mail-cleaner (setup-mail-cleaner.sh): clean + report 9:15am, replies every 10 min 9:08am-9:58pm"
   echo "15 9 * * * ${ROOT}/app/run.sh >> \$HOME/mail-cleaner.log 2>&1"
   echo "8-58/10 9-21 * * * ${ROOT}/app/run.sh --replies >> \$HOME/mail-cleaner.log 2>&1"
+  echo "10 22 * * 0 ${ROOT}/app/archive.sh >> \$HOME/mail-cleaner.log 2>&1"
 } | crontab -
 crontab -l | grep "mail-cleaner"
 echo "==> Done. Test: ${ROOT}/app/run.sh --dry-run"
