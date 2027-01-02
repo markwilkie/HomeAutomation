@@ -189,6 +189,11 @@ private:
     unsigned long fullScanStart = 0;                     // When BLE started: full-time scan for FULL_SCAN_TIME
     unsigned long deviceBackoffUntil[MAX_DEVICES] = {0}; // millis() timestamp when backoff ends (0 = not in backoff)
     unsigned long deviceLastAttempt[MAX_DEVICES] = {0};  // millis() of last connection attempt
+    // Adverts seen per device since the last offline check, and the last one's RSSI: tells
+    // "not advertising" (asleep, out of range) from "seen but the connect fails". Set in the scan callback.
+    volatile uint16_t advSeen[MAX_DEVICES] = {0};
+    volatile int8_t advRssi[MAX_DEVICES] = {0};
+    int lastConnectError = 0;                             // NimBLE error of the last failed connect
                                                          // Used by: 1) throttle in onScanResult
                                                          //          2) checkForDisconnectedDevices to know
                                                          //             if scanner is finding device

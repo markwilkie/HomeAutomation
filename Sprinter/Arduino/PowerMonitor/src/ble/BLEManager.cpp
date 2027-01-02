@@ -308,10 +308,11 @@ void BLEManager::checkForDisconnectedDevices() {
                 logger.log(ERROR, "BLE: Device %s failed to connect after %d checks, backing off for %d min", 
                     devices[i]->getPerifpheryName(), deviceRetryCount[i], (int)(BLE_BACKOFF_TIME / 60000));
             } else {
-                logger.log(WARNING, "BLE: Device %s offline, check %d/%d", 
-                    devices[i]->getPerifpheryName(), deviceRetryCount[i], BLE_MAX_RETRIES);
+                logger.log(WARNING, "BLE: Device %s offline, check %d/%d (adverts seen %d, rssi %d)", 
+                    devices[i]->getPerifpheryName(), deviceRetryCount[i], BLE_MAX_RETRIES, (int)advSeen[i], (int)advRssi[i]);
                 allConnectedOrBackoff = false;
             }
+            advSeen[i] = 0;   // Per check interval
         }
         // ====================================================================
         // CASE 2: Device is STALE (connected but not receiving data)
@@ -371,6 +372,13 @@ void BLEManager::onScanResult(const NimBLEAdvertisedDevice* advertisedDevice) {
     BTDevice* matched = nullptr;
     int matchedIndex = -1;
     
+    // Count adverts from our devices (connected or not), for the offline log line
+    for(int i = 0; i < deviceCount; i++)
+        if(name == devices[i]->getPerifpheryName()) {
+            if(advSeen[i] < 65535) advSeen[i]++;
+            advRssi[i] = advertisedDevice->getRSSI();
+        }
+
     // Check if this is one of our registered target devices
     for(int i = 0; i < deviceCount; i++) {
         if(!devices[i]->isConnected() && name == devices[i]->getPerifpheryName()) {
@@ -509,8 +517,9 @@ bool BLEManager::connectToServer() {
         pClient->setConnectTimeout(5000);
         
         if(!pClient->connect(connectAddress)) {
+            lastConnectError = pClient->getLastError();
             NimBLEDevice::deleteClient(pClient);
-            logger.log(ERROR, "BLE: Failed to connect, deleted client");
+            logger.log(ERROR, "BLE: Failed to connect (NimBLE error %d), deleted client", lastConnectError);
             return false;
         }
     }
