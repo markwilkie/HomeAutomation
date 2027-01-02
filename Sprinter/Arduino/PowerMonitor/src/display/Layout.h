@@ -122,7 +122,7 @@ class Layout
         Text pairEst;
         Text pairAhLeft;
         Text pairHoursLeft;
-        Text pairFullDays;
+        Text pairEstTag;
         // Bat1/Bat2 view
         Text splitTitle;
         Text batTitle[2];

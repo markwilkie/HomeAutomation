@@ -433,7 +433,8 @@ void Layout::updatePairView(bool pairOnline)
 
 	// 0 is drawn as "--", which should only mean unknown
 	float percent = displayData.pairKnown ? max(0.1f, displayData.pairPercent) : 0;
-	pairPercentText.updateText(percent, pairColor);
+	// "81% est" while the values are the gauge's estimate (shunt not heard)
+	pairPercentText.drawCenterText(pairX, battery1Config.y - 15, percent, 0, displayData.pairEstimated ? "% est" : "%", 1, pairColor);
 
 	char value[12];
 	const char* label;
