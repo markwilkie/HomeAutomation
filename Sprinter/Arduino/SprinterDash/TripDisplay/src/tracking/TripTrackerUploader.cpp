@@ -160,6 +160,35 @@ bool TripTrackerUploader::sendPosition(const PositionRequest &req)
 // array POSTs to /positions/batch, BATCH_POINTS_PER_UPLOAD at a time - this
 // backfills TripTracker's history with positions recorded while offline.
 
+void TripTrackerUploader::loadProgress()
+{
+    progressLoaded = true;
+    progressFile = "";
+    progressSent = 0;
+    File p = LittleFS.open(BATCH_PROGRESS_FILE, "r");
+    if (!p)
+        return;
+    progressFile = p.readStringUntil('\n');
+    progressFile.trim();
+    progressSent = p.readStringUntil('\n').toInt();
+    p.close();
+}
+
+void TripTrackerUploader::saveProgress()
+{
+    File p = LittleFS.open(BATCH_PROGRESS_FILE, "w");
+    if (!p)
+        return;
+    p.printf("%s\n%d\n", progressFile.c_str(), progressSent);
+    p.close();
+}
+
+// Oldest file first (names are dates). A file is deleted only once TripTracker has every
+// point in it, and never while it's today's file (still being written). Until 2027-01-02
+// this deleted each file as soon as it had read 20 points from it, before the POST and
+// whatever its result, so offline tracks (and today's file, every GPS update) were lost.
+// Today's file waits for BATCH_POINTS_PER_UPLOAD new points: live mode covers the present.
+// TripTracker drops points it already has (same recorded_at), so a resend is harmless.
 void TripTrackerUploader::uploadBuffered()
 {
     if (trackLoggerPtr == nullptr)
@@ -168,120 +197,150 @@ void TripTrackerUploader::uploadBuffered()
     if (millis() < nextBatchRetry)
         return;
 
+    if (!progressLoaded)
+        loadProgress();
+
     int fileCount = trackLoggerPtr->getFileCount();
     if (fileCount == 0)
         return;
+    String filename;
+    for (int fi = 0; fi < fileCount; fi++)
+    {
+        String n = trackLoggerPtr->getFileName(fi);
+        if (n.length() > 0 && (filename.length() == 0 || n < filename))
+            filename = n;
+    }
+    if (filename.length() == 0)
+        return;
+    String fullPath = String(TRACK_DIR) + "/" + filename;
+    bool isToday = (fullPath == trackLoggerPtr->getCurrentFileName());
+    if (filename != progressFile)
+    {
+        progressFile = filename;
+        progressSent = 0;
+    }
 
     DynamicJsonDocument doc(8192);
     JsonArray points = doc.createNestedArray("points");
     int pointsQueued = 0;
+    int pointIndex = 0;
+    bool moreInFile = false;
 
-    for (int fi = 0; fi < fileCount && pointsQueued < BATCH_POINTS_PER_UPLOAD; fi++)
+    File f = LittleFS.open(fullPath, "r");
+    if (!f)
+        return;
+    while (f.available())
     {
-        String filename = trackLoggerPtr->getFileName(fi);
-        if (filename.length() == 0)
+        String line = f.readStringUntil('\n');
+        if (line.indexOf("<trkpt") < 0)
             continue;
-
-        String fullPath = String(TRACK_DIR) + "/" + filename;
-        File f = LittleFS.open(fullPath, "r");
-        if (!f)
+        if (pointIndex++ < progressSent)
             continue;
-
-        int lineNum = 0;
-        while (f.available() && pointsQueued < BATCH_POINTS_PER_UPLOAD)
+        if (pointsQueued >= BATCH_POINTS_PER_UPLOAD)
         {
-            String line = f.readStringUntil('\n');
-            lineNum++;
-
-            if (lineNum <= currentBatchLineIndex && fi == currentBatchFileIndex)
-                continue;
-
-            if (line.indexOf("<trkpt") < 0)
-                continue;
-
-            float lat = 0, lon = 0, ele = 0, speedMps = 0;
-            long ts = 0;
-
-            int latIdx = line.indexOf("lat=\"");
-            int lonIdx = line.indexOf("lon=\"");
-            if (latIdx >= 0 && lonIdx >= 0)
-            {
-                lat = line.substring(latIdx + 5, line.indexOf("\"", latIdx + 5)).toFloat();
-                lon = line.substring(lonIdx + 5, line.indexOf("\"", lonIdx + 5)).toFloat();
-            }
-
-            int eleIdx = line.indexOf("<ele>");
-            if (eleIdx >= 0)
-                ele = line.substring(eleIdx + 5, line.indexOf("</ele>")).toFloat();
-
-            // GPX <speed> is already stored in m/s (see TrackLogger)
-            int spdIdx = line.indexOf("<speed>");
-            if (spdIdx >= 0)
-                speedMps = line.substring(spdIdx + 7, line.indexOf("</speed>")).toFloat();
-
-            int timeIdx = line.indexOf("<time>");
-            if (timeIdx >= 0)
-            {
-                String timeStr = line.substring(timeIdx + 6, line.indexOf("</time>"));
-                int yr = timeStr.substring(0, 4).toInt();
-                int mo = timeStr.substring(5, 7).toInt();
-                int dy = timeStr.substring(8, 10).toInt();
-                int hr = timeStr.substring(11, 13).toInt();
-                int mn = timeStr.substring(14, 16).toInt();
-                int sc = timeStr.substring(17, 19).toInt();
-                DateTime dt(yr, mo, dy, hr, mn, sc);
-                ts = dt.unixtime();
-            }
-
-            if (lat != 0 && lon != 0)
-            {
-                JsonObject point = points.createNestedObject();
-                point["recorded_at"] = ts;
-                point["lat"] = lat;
-                point["lon"] = lon;
-                point["elevation_m"] = ele;
-                point["speed_mps"] = speedMps;
-                // Buffered points were recorded mid-trip (offline driving);
-                // ignition state isn't tracked per-buffered-point, so it's
-                // just omitted here (TripTracker doesn't use it for trip
-                // detection anyway).
-                pointsQueued++;
-            }
+            moreInFile = true;
+            break;
         }
 
-        f.close();
-        trackLoggerPtr->deleteFile(filename);
-        currentBatchLineIndex = 0;
-    }
+        float lat = 0, lon = 0, ele = 0, speedMps = 0;
+        long ts = 0;
 
+        int latIdx = line.indexOf("lat=\"");
+        int lonIdx = line.indexOf("lon=\"");
+        if (latIdx >= 0 && lonIdx >= 0)
+        {
+            lat = line.substring(latIdx + 5, line.indexOf("\"", latIdx + 5)).toFloat();
+            lon = line.substring(lonIdx + 5, line.indexOf("\"", lonIdx + 5)).toFloat();
+        }
+
+        int eleIdx = line.indexOf("<ele>");
+        if (eleIdx >= 0)
+            ele = line.substring(eleIdx + 5, line.indexOf("</ele>")).toFloat();
+
+        // GPX <speed> is already stored in m/s (see TrackLogger)
+        int spdIdx = line.indexOf("<speed>");
+        if (spdIdx >= 0)
+            speedMps = line.substring(spdIdx + 7, line.indexOf("</speed>")).toFloat();
+
+        int timeIdx = line.indexOf("<time>");
+        if (timeIdx >= 0)
+        {
+            String timeStr = line.substring(timeIdx + 6, line.indexOf("</time>"));
+            int yr = timeStr.substring(0, 4).toInt();
+            int mo = timeStr.substring(5, 7).toInt();
+            int dy = timeStr.substring(8, 10).toInt();
+            int hr = timeStr.substring(11, 13).toInt();
+            int mn = timeStr.substring(14, 16).toInt();
+            int sc = timeStr.substring(17, 19).toInt();
+            DateTime dt(yr, mo, dy, hr, mn, sc);
+            ts = dt.unixtime();
+        }
+
+        pointsQueued++;   // Counted even if skipped below, so progress stays in step with the file
+        if (lat != 0 && lon != 0)
+        {
+            JsonObject point = points.createNestedObject();
+            point["recorded_at"] = ts;
+            point["lat"] = lat;
+            point["lon"] = lon;
+            point["elevation_m"] = ele;
+            point["speed_mps"] = speedMps;
+            // Ignition state isn't stored per point in the GPX, so it's omitted
+            // (TripTracker doesn't use it for trip detection anyway).
+        }
+    }
+    f.close();
+
+    // Nothing new in it
     if (pointsQueued == 0)
+    {
+        if (!isToday)
+        {
+            trackLoggerPtr->deleteFile(filename);   // Every point is in TripTracker
+            progressFile = "";
+            progressSent = 0;
+            saveProgress();
+        }
+        return;
+    }
+    // Today's file: wait for a full batch (live mode already sent the latest)
+    if (isToday && !moreInFile && pointsQueued < BATCH_POINTS_PER_UPLOAD)
         return;
 
-    String body;
-    serializeJson(doc, body);
+    batchInProgress = true;
+    int httpCode = 201;
+    if (points.size() > 0)
+    {
+        String body;
+        serializeJson(doc, body);
 
-    char url[192];
-    snprintf(url, sizeof(url), "%s/api/v1/positions/batch", TRIPTRACKER_URL_BASE);
+        char url[192];
+        snprintf(url, sizeof(url), "%s/api/v1/positions/batch", TRIPTRACKER_URL_BASE);
 
-    WiFiClientSecure tls;
-    WiFiClient plain;
-    HTTPClient http;
-    beginRequest(http, tls, plain, url);
-    http.addHeader("Content-Type", "application/json");
-    http.addHeader("X-Device-Key", TRIPTRACKER_DEVICE_KEY);
-    http.setTimeout(10000);
-    int httpCode = http.POST(body);
-    http.end();
+        WiFiClientSecure tls;
+        WiFiClient plain;
+        HTTPClient http;
+        beginRequest(http, tls, plain, url);
+        http.addHeader("Content-Type", "application/json");
+        http.addHeader("X-Device-Key", TRIPTRACKER_DEVICE_KEY);
+        http.setTimeout(10000);
+        httpCode = http.POST(body);
+        http.end();
+    }
+    batchInProgress = false;
 
     if (httpCode == 201)
     {
-        uploadedCount += pointsQueued;
-        logger.log(VERBOSE, "TripTracker batch upload OK: %d points", pointsQueued);
+        uploadedCount += points.size();
+        progressSent += pointsQueued;
+        saveProgress();
+        nextBatchRetry = millis() + BATCH_SEND_INTERVAL;
+        logger.log(VERBOSE, "TripTracker batch upload OK: %d points (%s, %d sent)", (int)points.size(), filename.c_str(), progressSent);
     }
     else
     {
-        failedCount += pointsQueued;
-        logger.log(WARNING, "TripTracker batch upload failed: HTTP %d", httpCode);
+        failedCount += points.size();
+        logger.log(WARNING, "TripTracker batch upload failed: HTTP %d (kept for retry)", httpCode);
         nextBatchRetry = millis() + BATCH_RETRY_INTERVAL;
     }
 }

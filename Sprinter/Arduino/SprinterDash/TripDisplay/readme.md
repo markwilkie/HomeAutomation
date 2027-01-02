@@ -227,12 +227,13 @@ PCF8523 RTC ──→ timestamp        ─┘                         │
 - **Protocol**: plain JSON over HTTP, matching TripTracker's own ingestion API (`POST /api/v1/positions` and `/api/v1/positions/batch`), authenticated with an `X-Device-Key` header
 - **Transport**: HTTPS to `wilkiefamily.duckdns.org` (no certificate check), Caddy passes `/van/<VAN_TOKEN>/api/v1/positions*` to TripTracker; every other path is 404. (The Tailscale tunnel first planned never worked, see above.)
 - **Live mode**: sends current position every 30 seconds when connected
-- **Batch mode**: when connectivity returns after being offline, uploads buffered GPX files as JSON array POSTs to `/positions/batch` (up to `BATCH_POINTS_PER_UPLOAD` = 20 points per call, to keep each main-loop iteration bounded), then deletes the file after upload
-- **Error handling**: on HTTP failure, pauses batch uploads for 60 seconds before retrying
+- **Batch mode**: while connected, uploads the stored GPX files, oldest first, as JSON array POSTs to `/positions/batch` (`BATCH_POINTS_PER_UPLOAD` = 20 points per call, at most one call per 5 s since each blocks the main loop for the TLS handshake). How far it got is kept in `/upload_progress.txt`, so a power-off resumes where it stopped. A file is deleted only when TripTracker has every point in it, and today's file (still being written) never; today's points go up 20 at a time, live mode covers the present. TripTracker drops points it already has, so resends are harmless.
+  - **Fixed 2027-01-02:** before, it deleted each file as soon as it had read 20 points from it, before the POST and whatever its result. So every connected GPS update deleted today's file, and stored tracks from offline driving were lost on the first (failing) upload. Tracks recorded before the fix are most likely gone (not checked: needs the board).
+  - Thinning (storage over 85 %) rewrites old files; if it hits the file being uploaded, a few points may be skipped.
+- **Error handling**: on HTTP failure, keeps the points and pauses batch uploads for 60 seconds before retrying
 - **Timestamp**: sent as a plain Unix timestamp number (`recorded_at`) - TripTracker's ingestion schema accepts this directly, no ISO8601 formatting needed on-device
 - **Configuration**: edit defines in `secrets.h` (see `secrets.h.example`):
   - `TRIPTRACKER_URL_BASE` — `https://wilkiefamily.duckdns.org/van/<VAN_TOKEN>`; the token is `VAN_TOKEN` in `/mnt/data/appdata/caddy/.env` on wyse (without it the code falls back to `http://TRIPTRACKER_HOST:TRIPTRACKER_PORT`)
-  - `TRIPTRACKER_PORT` — TripTracker's port (8000)
   - `TRIPTRACKER_DEVICE_KEY` — the device's API key, issued from TripTracker's `/admin/devices` page
 
 ### Trip Detection

@@ -46,6 +46,7 @@ public:
     void init();
     void logPoint(float lat, float lon, float elevFeet, float speedMph, uint32_t secondsSince2000);
     bool isReady();
+    String getCurrentFileName() { return currentFileName; }  // Full path of today's file ("" before the first point)
     
     // File management
     int  getFileCount();

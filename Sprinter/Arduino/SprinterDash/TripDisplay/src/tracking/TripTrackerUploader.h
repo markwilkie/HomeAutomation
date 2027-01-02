@@ -35,6 +35,8 @@
 #define LIVE_SEND_INTERVAL      30000    // Send live position every 30 seconds when connected
 #define BATCH_POINTS_PER_UPLOAD 20        // Points per buffered-replay POST (keeps each main-loop call bounded)
 #define BATCH_RETRY_INTERVAL    60000     // Retry batch upload every 60s if errors occur
+#define BATCH_SEND_INTERVAL     5000      // At most one batch POST per 5 s (each blocks the main loop ~1-3 s for TLS)
+#define BATCH_PROGRESS_FILE     "/upload_progress.txt"  // "<file name>\n<points sent>\n": survives power-off (outside TRACK_DIR)
 #define TRIPTRACKER_QUEUE_SIZE  20        // Max queued async live-send requests before dropping
 
 // A single live position request to be sent in the background
@@ -84,11 +86,13 @@ private:
     unsigned long nextLiveSend = 0;
     unsigned long nextBatchRetry = 0;
 
-    // Batch upload state
+    // Batch upload state: which file and how many of its points TripTracker already has
     bool batchInProgress = false;
-    int  currentBatchFileIndex = 0;
-    String currentBatchFileName;
-    int  currentBatchLineIndex = 0;
+    String progressFile;
+    int  progressSent = 0;
+    bool progressLoaded = false;
+    void loadProgress();
+    void saveProgress();
 
     // Stats (updated from background task - minor races OK for display counters)
     int uploadedCount = 0;
