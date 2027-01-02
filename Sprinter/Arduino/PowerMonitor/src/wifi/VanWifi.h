@@ -34,11 +34,17 @@
 #include <esp_wifi.h>
 
 // ============================================================================
-// WIFI CREDENTIALS - Customize for your networks
+// WIFI CREDENTIALS - the password and the time API key are in the gitignored
+// VanConfig.h (this repo is public); copy VanConfig.example.h to make it
 // ============================================================================
+#if __has_include("VanConfig.h")
+#include "VanConfig.h"
+#else
+#error "Copy src/wifi/VanConfig.example.h to src/wifi/VanConfig.h and fill it in (README, Setup)"
+#endif
 #define VANSSID "SPRINKLE"       // Van hotspot SSID
 #define LFPSSID "WILKIE-LFP"     // Home network SSID
-#define PASSWORD "4777ne178"     // Shared password for both networks
+#define PASSWORD WIFI_PASSWORD   // Shared password for both networks
 
 class VanWifi 
 {

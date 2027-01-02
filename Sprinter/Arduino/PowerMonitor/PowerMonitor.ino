@@ -52,7 +52,7 @@
 #endif
 
 // Direct report to wyse: the URL carries a token, so it lives in a gitignored file too.
-// Without it: Papertrail only (PLAN.md "Plan: van to wyse over DuckDNS").
+// Without VAN_REPORT_URL in it: Papertrail only (PLAN.md "Plan: van to wyse over DuckDNS").
 #if __has_include("src/wifi/VanConfig.h")
 #include "src/wifi/VanConfig.h"
 #endif

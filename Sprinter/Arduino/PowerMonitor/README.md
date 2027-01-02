@@ -175,7 +175,7 @@ Two sparkline graphs display power flow history:
   ```
 - The two `extra_flags` raise NimBLE's connection limit from 3 to 4 (BT-2, two SOKs, shunt), from the stage 2 build (2027-01-01). Both are needed because the library has C and C++ files; `BLEManager.h` has an `#error` if they're missing. Set on the command line, not in the library folder, so reinstalling the library can't undo it. Changing them rebuilds everything.
 - Shunt: copy `src/ble/ShuntConfig.example.h` to `src/ble/ShuntConfig.h` and put in its Bluetooth name and PIN. That file is gitignored (this repo is public). Without it the firmware builds with three connections and no shunt.
-- Direct report to wyse: copy `src/wifi/VanConfig.example.h` to `src/wifi/VanConfig.h` and put in the token (`VAN_TOKEN` in `/mnt/data/appdata/caddy/.env` on wyse). Also gitignored. Without it the board reports through Papertrail only.
+- WiFi and wyse: copy `src/wifi/VanConfig.example.h` to `src/wifi/VanConfig.h` and put in the WiFi password, the RapidAPI key (time API) and the van token (`VAN_TOKEN` in `/mnt/data/appdata/caddy/.env` on wyse). Also gitignored; the firmware won't build without it. Without the `VAN_REPORT_URL` line the board reports through Papertrail only.
 - Flash offsets (core 2.0.11): `0x0` bootloader.bin, `0x8000` partitions.bin, `0xe000` `tools/partitions/boot_app0.bin` from the core, `0x10000` PowerMonitor.ino.bin.
 
 **Manual flashing / recovery:**

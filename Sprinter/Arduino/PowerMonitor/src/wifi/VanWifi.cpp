@@ -101,7 +101,7 @@ DynamicJsonDocument VanWifi::sendGetMessage(const char*url)
   http.setTimeout(10000);  // Set timeout to 10 seconds (was 45)
   
   // Add RapidAPI headers
-  http.addHeader("X-Rapidapi-Key", "bd06869c8cmsh236b160699d9725p1e8579jsn8c7774bf1408");
+  http.addHeader("X-Rapidapi-Key", RAPIDAPI_KEY);  // VanConfig.h
   http.addHeader("X-Rapidapi-Host", "world-time-api3.p.rapidapi.com");
 
   // Send HTTP GET request
