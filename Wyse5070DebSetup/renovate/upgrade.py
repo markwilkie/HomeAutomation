@@ -43,6 +43,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 from pathlib import Path
@@ -300,6 +301,18 @@ def root_rm(path: Path) -> None:
     sh("docker", "run", "--rm", "-v", f"{path.parent}:/p", alpine(), "rm", "-rf", f"/p/{path.name}")
 
 
+def write_compose(f: Path, text: str) -> None:
+    """Validate text, then swap it in for compose file f, keeping owner and mode. Done as root:
+    mosquitto's folder belongs to uid 1883, so mwilkie can't write there (2027-01-02: the
+    upgrade died here with the broker stopped)."""
+    with tempfile.TemporaryDirectory() as d:
+        new = Path(d) / f.name
+        new.write_text(text)
+        sh("docker", "compose", "--project-directory", str(f.parent), "-f", str(new), "config", "-q")
+        sh("docker", "run", "--rm", "-v", f"{d}:/s:ro", "-v", f"{f.parent}:/d", alpine(), "sh", "-c",
+           'cp -p "/d/$0" "/d/$0.new" && cat "/s/$0" > "/d/$0.new" && mv "/d/$0.new" "/d/$0"', f.name)
+
+
 def set_image(s: dict, image: str) -> None:
     """Point the service's image: line in the live compose file at image."""
     f = compose_file(s)
@@ -314,10 +327,7 @@ def set_image(s: dict, image: str) -> None:
         out.append(line)
     if not done:
         raise RuntimeError(f"no image: line for {s['svc']} in {f}")
-    tmp = f.with_suffix(".yml.new")
-    tmp.write_text("".join(out))
-    sh("docker", "compose", "-f", str(tmp), "config", "-q")
-    tmp.replace(f)
+    write_compose(f, "".join(out))
 
 
 def load_state() -> dict:
@@ -359,7 +369,7 @@ def restore(s: dict, p: dict) -> tuple[bool, str]:
     # The saved compose file names the old image exactly as before; that image is still
     # local (the rollback tag holds it), so nothing is pulled and nothing points at the
     # rollback tag, which is deleted after KEEP_DAYS.
-    shutil.copy2(Path(p["dir"]) / "docker-compose.yml", compose_file(s))
+    write_compose(compose_file(s), (Path(p["dir"]) / "docker-compose.yml").read_text())
     compose(s, "up", "-d", s["svc"])
     return wait_healthy(s, None)
 
@@ -406,8 +416,8 @@ def upgrade(name: str, st: dict, drill: bool = False) -> dict:
         drop_point(old)  # one rollback point per service
 
     log(f"{name}: starting {res['to']}")
-    set_image(s, pin)
     try:
+        set_image(s, pin)
         compose(s, "up", "-d", s["svc"])
         ok, why = wait_healthy(s, before)
         if drill:
