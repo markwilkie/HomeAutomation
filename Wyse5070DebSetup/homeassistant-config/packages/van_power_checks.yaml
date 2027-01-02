@@ -3,7 +3,8 @@
 # Papertrail; wyse relays the latest state to MQTT every 10 min (../../setup-van-checks.sh).
 #
 # State: green / yellow / red. Attributes: active = {check id: level}, detail = {check id:
-# text}, logged = when the board logged it (UTC).
+# fault, e.g. "Bat2 bad connection"}, evidence = {check id: why}, logged = when the board
+# logged it (UTC).
 #
 # Red = one phone alert per episode (latch, re-arms after 6 h out of red). The board already
 # holds red for 2 min before raising it, so the alert fires as soon as HA sees red.
@@ -24,7 +25,8 @@ mqtt:
     value_template: "{{ value_json.worst }}"
     json_attributes_topic: van/powermonitor/checks
     json_attributes_template: >-
-      {{ {'active': value_json.active, 'detail': value_json.detail, 'logged': value_json.logged} | to_json }}
+      {{ {'active': value_json.active, 'detail': value_json.detail, 'evidence': value_json.evidence | default({}),
+          'logged': value_json.logged} | to_json }}
     icon: mdi:car-battery
     expire_after: 2400
     device:
@@ -66,9 +68,10 @@ automation:
                   message: >-
                     {% set a = state_attr('sensor.van_battery_checks', 'active') or {} %}
                     {% set d = state_attr('sensor.van_battery_checks', 'detail') or {} %}
+                    {% set w = state_attr('sensor.van_battery_checks', 'evidence') or {} %}
                     {% set ns = namespace(r=[]) %}
-                    {% for k, v in a.items() if v == 'red' %}{% set ns.r = ns.r + [d.get(k) or k] %}{% endfor %}
-                    {{ ns.r | join('; ') }}.
+                    {% for k, v in a.items() if v == 'red' %}{% set ns.r = ns.r + [(d.get(k) or k) ~ (': ' ~ w.get(k) if w.get(k) else '')] %}{% endfor %}
+                    {{ ns.r | join('. ') }}.
                     Check the PowerMonitor battery screen.
                   data: { tag: van_battery_check }
           - conditions: "{{ trigger.id == 'clear' and is_state(latch, 'on') }}"

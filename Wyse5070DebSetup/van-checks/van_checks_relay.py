@@ -5,11 +5,11 @@ van_checks_relay.py - PowerMonitor health checks from Papertrail to MQTT, every 
 The van's PowerMonitor (Sprinter/Arduino/PowerMonitor, PLAN.md "Health checks") compares
 the SOK batteries, the SmartShunt and the Renogy charger and logs to Papertrail:
   Check: worst=<green|yellow|red> active=<id>:<level>,...   (on every change, and every 10 min)
-  Check: <id> <level> <detail>                              (when one check changes)
+  Check: <id> <level> <fault> | <evidence>                  (on a change, and every 10 min for each active one)
 The van can't reach the home MQTT broker, but it is online on trips (owner, 2027-01-01),
 so this reads Papertrail and publishes the latest state (not retained: after an HA restart an old red must not come back as new) to
-  van/powermonitor/checks  {"worst": "...", "active": {"id": "level"}, "detail": {"id": "text"},
-                            "logged": "<UTC time of the line>"}
+  van/powermonitor/checks  {"worst": "...", "active": {"id": "level"}, "detail": {"id": "fault"},
+                            "evidence": {"id": "why"}, "logged": "<UTC time of the line>"}
 HA (homeassistant-config/packages/van_power_checks.yaml) turns red into one phone alert per
 episode; home_health_check.py reports yellow in the Sunday email.
 
@@ -66,7 +66,7 @@ def clean(msg):
 def main():
     token = env_value("~/.config/powermonitor/.env", "PAPERTRAIL_TOKEN")
     events = search(token, '"Check:"', time.time() - LOOKBACK_S)
-    summary, detail = None, {}
+    summary, detail, evidence = None, {}, {}
     for e in events:
         m = clean(e["message"])
         s = re.search(r"Check: worst=(\w+) active=(\S+)", m)
@@ -75,14 +75,18 @@ def main():
             continue
         c = re.search(r"Check: (\w+) (yellow|red|green) (.+)$", m)
         if c:
-            detail[c.group(1)] = c.group(3).strip() if c.group(2) != "green" else ""
+            fault, _, why = c.group(3).partition(" | ")
+            green = c.group(2) == "green"
+            detail[c.group(1)] = "" if green else fault.strip()
+            evidence[c.group(1)] = "" if green else why.strip()
     if not summary:
         print("%s no Check line in the last %d min (van offline?)" % (dt.datetime.now().isoformat(timespec="seconds"), LOOKBACK_S // 60))
         return
     logged, worst, active_s = summary
     active = {} if active_s == "none" else dict(a.split(":", 1) for a in active_s.split(",") if ":" in a)
     payload = json.dumps({"worst": worst, "active": active,
-                          "detail": {k: detail.get(k, "") for k in active}, "logged": logged})
+                          "detail": {k: detail.get(k, "") for k in active},
+                          "evidence": {k: evidence.get(k, "") for k in active}, "logged": logged})
     pw = subprocess.run(["docker", "exec", "mosquitto", "sh", "-c",
                          "sed -n 's/^VANCHECKS_MQTT_PASSWORD=//p' /mosquitto/config/users.env"],
                         capture_output=True, text=True, check=True).stdout.strip()

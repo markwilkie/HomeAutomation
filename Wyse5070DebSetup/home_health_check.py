@@ -674,10 +674,13 @@ def section_van(states):
     for a, b, s, attrs in segs:
         for cid, lvl in (attrs.get("active") or {}).items():
             if lvl in seen:
-                h = seen[lvl].get(cid, (0, ""))[0] + (b - a).total_seconds() / 3600
-                seen[lvl][cid] = (h, (attrs.get("detail") or {}).get(cid) or seen[lvl].get(cid, (0, ""))[1])
-    def listing(d):
-        return ", ".join(f"{text or cid} ({dur(h)})" for cid, (h, text) in sorted(d.items(), key=lambda x: -x[1][0]))
+                h = seen[lvl].get(cid, (0, "", ""))[0] + (b - a).total_seconds() / 3600
+                prev = seen[lvl].get(cid, (0, "", ""))
+                seen[lvl][cid] = (h, (attrs.get("detail") or {}).get(cid) or prev[1],
+                                  (attrs.get("evidence") or {}).get(cid) or prev[2])
+    def listing(d):   # "Bat2 bad connection (3h): gave 18% of a 9.1 A load, ..." - the fault, then why
+        return "; ".join(f"{fault or cid} ({dur(h)})" + (f": {why}" if why else "")
+                         for cid, (h, fault, why) in sorted(d.items(), key=lambda x: -x[1][0]))
     if seen["red"]:
         flag("Red checks (phone alert sent, see above): " + listing(seen["red"]))
     if seen["yellow"]:
