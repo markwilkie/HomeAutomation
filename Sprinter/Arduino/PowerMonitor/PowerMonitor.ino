@@ -40,6 +40,15 @@
 #include "src/tanks/WaterTank.h"
 #include "src/tanks/GasTank.h"
 
+// Shunt name and PIN live in a gitignored file (this repo is public). Without it: no shunt.
+#if __has_include("src/ble/ShuntConfig.h")
+#include "src/ble/ShuntConfig.h"
+#define HAVE_SHUNT 1
+#define BLE_DEVICE_COUNT 4
+#else
+#define BLE_DEVICE_COUNT 3
+#endif
+
 #define TIMEAPI_URL "https://world-time-api3.p.rapidapi.com/timezone/America/Los_Angeles"
 //#define TIMEAPI_URL "https://timeapi.io/api/time/current/zone?timeZone=America/Los_Angeles"
 //#define TIMEAPI_URL "http://worldtimeapi.org/api/timezone/America/Los_Angeles"
@@ -61,6 +70,9 @@
 BT2Reader bt2Reader;                    // Renogy BT2 DC-DC charger (solar + alternator)
 SOKReader sokReader1("SOK-AA12487",1);  // First SOK battery (BLE name from battery label)
 SOKReader sokReader2("SOK-AA53284",2);  // Second SOK battery (BLE name from battery label)
+#ifdef HAVE_SHUNT
+ShuntReader shuntReader(SHUNT_NAME);   // Victron SmartShunt: the pair, measured
+#endif
 
 // BLE Manager - Centralized connection handling with retry/backoff system
 // See BLEManager.h for detailed architecture documentation
@@ -160,6 +172,10 @@ void setup()
 	bleManager.registerDevice(&bt2Reader);   // Device index 0
 	bleManager.registerDevice(&sokReader1);  // Device index 1
 	bleManager.registerDevice(&sokReader2);  // Device index 2
+#ifdef HAVE_SHUNT
+	bleManager.enableShuntPairing(SHUNT_PIN);
+	bleManager.registerDevice(&shuntReader); // Device index 3 (SHUNT_INDEX): must stay last
+#endif
 	bleManager.setIndicatorCallback(bleIndicatorCallback);
 
 	// ========================================================================
@@ -171,6 +187,10 @@ void setup()
 	screenController.setTankReaders(&waterTank, &gasTank);
 	batteryGauge.begin(&sokReader1, &sokReader2, &bt2Reader, &rtc);
 	screenController.setBatteryGauge(&batteryGauge);
+#ifdef HAVE_SHUNT
+	screenController.setShuntReader(&shuntReader);
+	batteryGauge.setShunt(&shuntReader);
+#endif
 
 	// ========================================================================
 	// TIME SYNCHRONIZATION
@@ -340,6 +360,13 @@ void loop()
 		screenController.incrementHertzCount();
 		sokReader2.updateValues();
 	}	
+#ifdef HAVE_SHUNT
+	if(shuntReader.getIsNewDataAvailable())
+	{
+		screenController.incrementHertzCount();
+		shuntReader.updateValues();
+	}
+#endif
 	batteryGauge.poll(wifi.isConnected());
 
 	// ========================================================================
@@ -374,6 +401,12 @@ void loop()
 			bt2Reader.getRegisterValue(RENOGY_SOLAR_POWER),
 			bt2Reader.getRegisterValue(RENOGY_ALTERNATOR_VOLTAGE) / 10.0, bt2Reader.getRegisterValue(RENOGY_ALTERNATOR_CURRENT) / 100.0,
 			bt2Reader.getRegisterValue(RENOGY_ALTERNATOR_POWER));
+#ifdef HAVE_SHUNT
+		logger.log(INFO, "Shunt: soc=%f amps=%f volts=%f ahused=%f known=%d%d%d%d conn=%d curr=%d sec=%d",
+			shuntReader.getSoc(), shuntReader.getAmps(), shuntReader.getVolts(), shuntReader.getAhUsed(),
+			(int)shuntReader.hasSoc(), (int)shuntReader.hasAmps(), (int)shuntReader.hasVolts(), (int)shuntReader.hasAhUsed(),
+			(int)shuntReader.isConnected(), (int)shuntReader.isCurrent(), (int)shuntReader.isSecured());
+#endif
 		lastStatusLogTime = millis();
 	}
 
@@ -392,7 +425,8 @@ void loop()
 	{
 		lastPwrUpdateTime=millis();
 		// Net amps = charge amps minus draw amps (positive = net charge)
-		powerLogger.add(layout.displayData.chargeAmps-layout.displayData.drawAmps,&rtc,&layout);
+		// With the shunt: its amps directly (draw is clamped at 0, so charge minus draw could be wrong)
+		powerLogger.add(layout.displayData.netAmps,&rtc,&layout);
 		
 		delay(50); // Delay after screen refresh to avoid power spike 
 	}	
@@ -456,9 +490,16 @@ void loop()
 		{
 			sokReader2.sendReadCommand(bleSemaphore);
 		}
+#ifdef HAVE_SHUNT
+		// Device 3: shunt keep-alive / periodic read (no reply to wait for)
+		else if (deviceCycle == 3 && shuntReader.isConnected())
+		{
+			shuntReader.poll();
+		}
+#endif
 		
 		// Advance to next device for next iteration
-		deviceCycle = (deviceCycle + 1) % 3;
+		deviceCycle = (deviceCycle + 1) % BLE_DEVICE_COUNT;
 	}
 	else
 	{

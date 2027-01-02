@@ -27,8 +27,35 @@ void BLEManager::init() {
     pBLEScan = NimBLEDevice::getScan();
     pBLEScan->setScanCallbacks(&scanCallbacks, false);
     pBLEScan->setActiveScan(true);
-    pBLEScan->setInterval(100);
-    pBLEScan->setWindow(100);  // Match interval like official example
+    pBLEScan->setInterval(SCAN_INTERVAL);
+    pBLEScan->setWindow(SCAN_INTERVAL);  // Match interval like official example
+}
+
+/*
+ * enableShuntPairing() - The shunt wants a PIN (probably). These settings are global, but
+ * pairing only starts when asked: secureConnection() is only called for the shunt.
+ */
+void BLEManager::enableShuntPairing(const char* pin) {
+    shuntPin = strtoul(pin, nullptr, 10);
+    shuntPinSet = true;
+    NimBLEDevice::setSecurityAuth(true, true, true);          // bond, MITM, secure connections
+    NimBLEDevice::setSecurityIOCap(BLE_HS_IO_KEYBOARD_ONLY);  // We type the PIN
+}
+
+// NimBLE task: answer with the PIN only for the shunt's address
+void BLEManager::answerPassKey(NimBLEConnInfo& connInfo) {
+    bool isShunt = shuntPinSet && deviceCount > SHUNT_INDEX
+        && memcmp(connInfo.getAddress().getVal(), devices[SHUNT_INDEX]->getPeripheryAddress(), 6) == 0;
+    NimBLEDevice::injectPassKey(connInfo, isShunt ? shuntPin : 0);
+}
+
+// Scan less while only the shunt is missing, so a dead shunt doesn't crowd out the others
+void BLEManager::startScan(bool continueScan) {
+    bool onlyShuntMissing = deviceCount > SHUNT_INDEX && !devices[SHUNT_INDEX]->isConnected();
+    for(int i = 0; i < deviceCount && onlyShuntMissing; i++)
+        if(i != SHUNT_INDEX && !devices[i]->isConnected()) onlyShuntMissing = false;
+    pBLEScan->setWindow(onlyShuntMissing ? SCAN_WINDOW_SHUNT : SCAN_INTERVAL);
+    pBLEScan->start(0, false, continueScan);
 }
 
 void BLEManager::registerDevice(BTDevice* device) {
@@ -43,7 +70,8 @@ void BLEManager::startScanning() {
     bleStartupTime = millis();
     lastBleReconnectTime = millis();
     lastBleIsAliveTime = millis();  // Reset so we don't immediately check for disconnected devices
-    pBLEScan->start(0, false, false);  // Scan continuously
+    bleDisabled = false;
+    startScan(false);  // Scan continuously
     if(indicatorCallback) indicatorCallback(0x808080);  // Dark gray
 }
 
@@ -54,6 +82,7 @@ void BLEManager::stopScanning() {
 
 void BLEManager::turnOff() {
     logger.log(INFO, "Turning off BLE");
+    bleDisabled = true;
     if(indicatorCallback) indicatorCallback(0x000000);  // Black
     stopScanning();
     
@@ -68,11 +97,12 @@ void BLEManager::turnOff() {
 void BLEManager::turnOn() {
     if(indicatorCallback) indicatorCallback(0x808080);  // Dark gray
     logger.log(INFO, "Starting BLE and scanning");
+    bleDisabled = false;
     scanningEnabled = true;
     bleStartupTime = millis();
     lastBleReconnectTime = millis();
     lastBleIsAliveTime = millis();  // Reset so we don't immediately check for disconnected devices
-    pBLEScan->start(0, false, false);
+    startScan(false);
 }
 
 //currently not called
@@ -185,7 +215,7 @@ void BLEManager::poll() {
         
         // Resume scanning to find other devices
         if(scanningEnabled && !pBLEScan->isScanning()) {
-            NimBLEDevice::getScan()->start(0, false, true);
+            startScan(true);
         }
     }
     
@@ -205,7 +235,8 @@ void BLEManager::poll() {
     // STEP 3: Periodic health check (every BLE_IS_ALIVE_TIME = 30 seconds)
     // Detects: stale devices (connected but no data), devices not being found
     // ========================================================================
-    if(millis() > lastBleIsAliveTime + BLE_IS_ALIVE_TIME) {
+    // Turned off by a long press: stay off (this used to restart scanning within a minute)
+    if(!bleDisabled && millis() > lastBleIsAliveTime + BLE_IS_ALIVE_TIME) {
         checkForDisconnectedDevices();
         lastBleIsAliveTime = millis();
     }
@@ -255,7 +286,7 @@ void BLEManager::checkForDisconnectedDevices() {
                 if(!scanningEnabled) {
                     logger.log(INFO, "BLE: Re-enabling scan after backoff");
                     scanningEnabled = true;
-                    pBLEScan->start(0, false, false);
+                    startScan(false);
                 }
                 
                 // Don't increment retry count this cycle - give scanner a chance to find device
@@ -269,9 +300,10 @@ void BLEManager::checkForDisconnectedDevices() {
             
             if(deviceRetryCount[i] >= BLE_MAX_RETRIES) {
                 // Too many check cycles without connecting - enter backoff
-                deviceBackoffUntil[i] = millis() + BLE_BACKOFF_TIME;
-                logger.log(ERROR, "BLE: Device %s failed to connect after %d checks, backing off for 30 min", 
-                    devices[i]->getPerifpheryName(), deviceRetryCount[i]);
+                unsigned long backoff = (i == SHUNT_INDEX) ? SHUNT_BACKOFF_TIME : BLE_BACKOFF_TIME;
+                deviceBackoffUntil[i] = millis() + backoff;
+                logger.log(ERROR, "BLE: Device %s failed to connect after %d checks, backing off for %d min", 
+                    devices[i]->getPerifpheryName(), deviceRetryCount[i], (int)(backoff / 60000));
             } else {
                 logger.log(WARNING, "BLE: Device %s offline, check %d/%d", 
                     devices[i]->getPerifpheryName(), deviceRetryCount[i], BLE_MAX_RETRIES);
@@ -312,7 +344,7 @@ void BLEManager::checkForDisconnectedDevices() {
         scanningEnabled = true;
         pBLEScan->stop();
         delay(100);
-        pBLEScan->start(0, false, false);
+        startScan(false);
         lastBleReconnectTime = millis();
     }
 }
@@ -382,8 +414,8 @@ void BLEManager::onScanResult(const NimBLEAdvertisedDevice* advertisedDevice) {
 
 void BLEManager::onScanEnd(int reason) {
     Serial.printf("BLE: Scan ended, reason=%d\n", reason);
-    if(!doConnect && scanningEnabled) {
-        NimBLEDevice::getScan()->start(0, false, true);
+    if(!doConnect && scanningEnabled && !bleDisabled) {
+        startScan(true);
     }
 }
 
@@ -563,7 +595,18 @@ void BLEManager::handleConnection(NimBLEClient* pClient, NimBLEAddress address) 
     bool isBT2 = (strncmp(name, "BT-TH", 5) == 0);
     bool isSOK = (strncmp(name, "SOK", 3) == 0);
     
-    if(isBT2) {
+    if(deviceIndex == SHUNT_INDEX) {
+        // Chosen by index, not name: the shunt can be renamed in the Victron app
+        if(!static_cast<ShuntReader*>(device)->setup(pClient, shuntNotifyCallback)) {
+            logger.log(ERROR, "BLE: shunt setup failed, disconnecting");
+            bleSemaphore.waitingForConnection = false;
+            pClient->disconnect();
+            return;
+        }
+        bleSemaphore.waitingForConnection = false;
+        logger.log(INFO, "BLE: shunt connected");
+    }
+    else if(isBT2) {
         // BT2 Reader - Renogy device
         NimBLERemoteService* pTxSvc = pClient->getService("ffd0");
         NimBLERemoteService* pRxSvc = pClient->getService("fff0");
@@ -655,6 +698,13 @@ void BLEManager::handleConnection(NimBLEClient* pClient, NimBLEAddress address) 
         device->setCharacteristics(pClient, pTxChar, pRxChar);
         device->resetStale();
     }
+    else {
+        // Used to fall through and leave waitingForConnection set until the 15 s timeout
+        logger.log(ERROR, "BLE: no handler for %s", name);
+        bleSemaphore.waitingForConnection = false;
+        pClient->disconnect();
+        return;
+    }
     
     // Update BLE indicator
     if(indicatorCallback) indicatorCallback(0xFFFF00);  // Yellow
@@ -667,7 +717,7 @@ void BLEManager::handleConnection(NimBLEClient* pClient, NimBLEAddress address) 
         pBLEScan->stop();
     }
     else if(scanningEnabled) {
-        pBLEScan->start(0, false, false);
+        startScan(false);
     }
 }
 
@@ -693,6 +743,12 @@ void BLEManager::sok2NotifyCallback(NimBLERemoteCharacteristic* pChar, uint8_t* 
     }
 }
 
+void BLEManager::shuntNotifyCallback(NimBLERemoteCharacteristic* pChar, uint8_t* pData, size_t length, bool isNotify) {
+    if(instance && instance->deviceCount > SHUNT_INDEX) {
+        instance->devices[SHUNT_INDEX]->notifyCallback(pChar, pData, length, &instance->bleSemaphore);
+    }
+}
+
 // Callback class implementations
 void BLEMgrScanCallbacks::onResult(const NimBLEAdvertisedDevice* advertisedDevice) {
     bleManager->onScanResult(advertisedDevice);
@@ -708,4 +764,8 @@ void BLEMgrClientCallbacks::onConnect(NimBLEClient* pClient) {
 
 void BLEMgrClientCallbacks::onDisconnect(NimBLEClient* pClient, int reason) {
     bleManager->onClientDisconnect(pClient, reason);
+}
+
+void BLEMgrClientCallbacks::onPassKeyEntry(NimBLEConnInfo& connInfo) {
+    bleManager->answerPassKey(connInfo);
 }

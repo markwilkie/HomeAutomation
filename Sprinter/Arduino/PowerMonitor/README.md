@@ -162,8 +162,10 @@ Two sparkline graphs display power flow history:
 - Libraries that build: NimBLE-Arduino **2.3.9**, LovyanGFX 1.3.1, ESP32Time 2.0.6, FixedPoints 1.1.2, ArduinoJson 7.4.3. NimBLE-Arduino 2.6.0 does **not** build: `BTDevice.hpp` uses `boolean` and gets `Arduino.h` only through NimBLE, which 2.6.0 no longer includes.
 - Build (output kept in `%LOCALAPPDATA%\arduino-builds\PowerMonitor`, outside the repo):
   ```
-  arduino-cli --config-file %LOCALAPPDATA%\A15c2\arduino-cli.yaml compile --fqbn "esp32:esp32:esp32s3:PSRAM=disabled,FlashMode=qio,FlashSize=4M,LoopCore=1,EventsCore=1,USBMode=hwcdc,CDCOnBoot=cdc,PartitionScheme=default,CPUFreq=240" --build-path %LOCALAPPDATA%\arduino-builds\PowerMonitor --jobs 4 PowerMonitor.ino
+  arduino-cli --config-file %LOCALAPPDATA%\A15c2\arduino-cli.yaml compile --fqbn "esp32:esp32:esp32s3:PSRAM=disabled,FlashMode=qio,FlashSize=4M,LoopCore=1,EventsCore=1,USBMode=hwcdc,CDCOnBoot=cdc,PartitionScheme=default,CPUFreq=240" --build-property "compiler.cpp.extra_flags=-DCONFIG_BT_NIMBLE_MAX_CONNECTIONS=4" --build-property "compiler.c.extra_flags=-DCONFIG_BT_NIMBLE_MAX_CONNECTIONS=4" --build-path %LOCALAPPDATA%\arduino-builds\PowerMonitor --jobs 4 PowerMonitor.ino
   ```
+- The two `extra_flags` raise NimBLE's connection limit from 3 to 4 (BT-2, two SOKs, shunt), from the stage 2 build (2027-01-01). Both are needed because the library has C and C++ files; `BLEManager.h` has an `#error` if they're missing. Set on the command line, not in the library folder, so reinstalling the library can't undo it. Changing them rebuilds everything.
+- Shunt: copy `src/ble/ShuntConfig.example.h` to `src/ble/ShuntConfig.h` and put in its Bluetooth name and PIN. That file is gitignored (this repo is public). Without it the firmware builds with three connections and no shunt.
 - Flash offsets (core 2.0.11): `0x0` bootloader.bin, `0x8000` partitions.bin, `0xe000` `tools/partitions/boot_app0.bin` from the core, `0x10000` PowerMonitor.ino.bin.
 
 **Manual flashing / recovery:**

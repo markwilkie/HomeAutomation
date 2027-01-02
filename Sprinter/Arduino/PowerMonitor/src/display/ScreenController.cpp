@@ -360,6 +360,10 @@ void ScreenController::loadValues() {
         else
             layout->displayData.drawAmps = layout->displayData.chargeAmps - totalAmps;
     }
+    layout->displayData.netAmps = layout->displayData.chargeAmps - layout->displayData.drawAmps;
+    layout->displayData.pairStatus = (layout->displayData.sok1Status == DEVICE_ONLINE && layout->displayData.sok2Status == DEVICE_ONLINE)
+        ? DEVICE_ONLINE : DEVICE_STALE;
+
 
     // Use cached water and gas tank values (show '-' if > 9 days)
     // Round to 1 decimal place to match display format
@@ -391,6 +395,52 @@ void ScreenController::loadValues() {
         layout->displayData.heater = false;
     }
     // One online, or both still trying: keep the last pair values
+
+    // Last, so it wins: the shunt, when heard in the last 5 minutes, replaces the
+    // estimate and the SOK sums (the icon's temperature and dots stay from the SOKs)
+    loadShuntValues();
+}
+
+DeviceStatus ScreenController::deviceStatus(BTDevice* device, int index) {
+    if(!device->isConnected())
+        return (bleManager && bleManager->isDeviceInBackoff(index)) ? DEVICE_OFFLINE : DEVICE_STALE;
+    return device->isCurrent() ? DEVICE_ONLINE : DEVICE_STALE;
+}
+
+/*
+ * loadShuntValues() - The pair from the shunt (PLAN.md "Values on screen")
+ * - Heard within 60 s: measured values, white
+ * - 60 s to 5 min: last values, grey
+ * - Longer, or never: leave the gauge estimate ("est") that loadValues() put in
+ * Returns true when the shunt values are used.
+ */
+bool ScreenController::loadShuntValues() {
+    DisplayData& d = layout->displayData;
+    if(!shuntReader) { d.shuntStatus = DEVICE_OFFLINE; return false; }
+    d.shuntStatus = deviceStatus(shuntReader, SHUNT_INDEX);
+    if(!shuntReader->hasData() || shuntReader->getAgeMs() > SHUNT_FALLBACK_TIME) return false;
+
+    d.pairStatus = d.shuntStatus;
+    d.pairEstimated = false;
+    d.pairKnown = shuntReader->hasAhUsed();
+    float ahLeft = constrain(PAIR_CAPACITY_AH + shuntReader->getAhUsed(), 0.0f, PAIR_CAPACITY_AH);
+    d.pairAhLeft = ahLeft;
+    d.pairHoursLeft = batteryGauge ? batteryGauge->getHoursFor(ahLeft) : 0;
+    // Charge left not available (e.g. never synced): 0 is drawn as "--"
+    d.pairPercent = shuntReader->hasSoc() ? shuntReader->getSoc() : 0;
+    bool lowPercent = shuntReader->hasSoc() && shuntReader->getSoc() <= SHUNT_LOW_PERCENT;
+    d.pairLowVoltage = (batteryGauge && batteryGauge->isLowVoltage()) || lowPercent;
+    if(shuntReader->hasVolts()) {
+        d.pairVolts = shuntReader->getVolts();
+        d.currentVolts = shuntReader->getVolts();
+    }
+    if(d.shuntStatus == DEVICE_ONLINE && shuntReader->hasAmps()) {
+        float amps = shuntReader->getAmps();
+        d.netAmps = amps;
+        d.batteryAmpValue = amps;
+        d.drawAmps = max(0.0f, d.chargeAmps - amps);  // Load = charger minus what the batteries took
+    }
+    return true;
 }
 
 /*

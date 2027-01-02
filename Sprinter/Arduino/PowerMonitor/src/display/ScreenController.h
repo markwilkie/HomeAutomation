@@ -48,6 +48,9 @@ extern Logger logger;
 // ============================================================================
 #define SCR_UPDATE_TIME 500      // Update screen values every 500ms
 #define BITMAP_UPDATE_TIME 5000  // Update bar meter graphics every 5 seconds
+#define SHUNT_FALLBACK_TIME 300000  // Shunt not heard for 5 minutes: back to the gauge estimate
+#define PAIR_CAPACITY_AH (2 * BATTERY_AH)  // Must match Battery capacity in the Victron app
+#define SHUNT_LOW_PERCENT 20         // Pair red at or below this (a guess)
 #define SPLIT_VIEW_TIME 120000   // Bat1/Bat2 view returns to the one-battery view after 2 minutes (a guess)
 
 // Screen state management
@@ -71,6 +74,7 @@ public:
     
     // Set battery gauge (Ah and hours left for the pair)
     void setBatteryGauge(BatteryGauge* gauge);
+    void setShuntReader(ShuntReader* shunt) { shuntReader = shunt; }  // Optional, device index 3
     
     // Main update function - call from loop()
     void update(ESP32Time* rtc, bool wifiConnected);
@@ -90,6 +94,8 @@ private:
     // Load values from device readers into display data
     void loadValues();
     void loadSimulatedValues();
+    DeviceStatus deviceStatus(BTDevice* device, int index);
+    bool loadShuntValues();
     
     // Touch handlers
     void handleTouch(int x, int y);
@@ -106,6 +112,7 @@ private:
     WaterTank* waterTank = nullptr;
     GasTank* gasTank = nullptr;
     BatteryGauge* batteryGauge = nullptr;
+    ShuntReader* shuntReader = nullptr;
     
     // Screen state
     ScreenState currentScreen = MAIN_SCREEN;

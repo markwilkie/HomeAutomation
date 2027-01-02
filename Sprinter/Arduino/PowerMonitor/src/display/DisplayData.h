@@ -54,6 +54,7 @@ struct DisplayData
     float currentVolts;
     float chargeAmps;
     float drawAmps;
+    float netAmps;              // Into the batteries (+) or out (-): center number and sparklines
     float pairPercent = 0;      // Both batteries together
     float pairVolts = 0;
     float pairAhLeft = 0;
@@ -79,6 +80,8 @@ struct DisplayData
     DeviceStatus sok1Status = DEVICE_OFFLINE;
     DeviceStatus sok2Status = DEVICE_OFFLINE;
     DeviceStatus bt2Status = DEVICE_OFFLINE;
+    DeviceStatus shuntStatus = DEVICE_OFFLINE;
+    DeviceStatus pairStatus = DEVICE_OFFLINE;  // Source of the one-battery values: shunt, or both SOKs
 };
 
 #endif

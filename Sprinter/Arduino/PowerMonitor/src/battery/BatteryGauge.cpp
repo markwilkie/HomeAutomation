@@ -49,6 +49,7 @@ void BatteryGauge::begin(SOKReader* sok1, SOKReader* sok2, BT2Reader* _bt2, ESP3
 void BatteryGauge::poll(bool wifiConnected)
 {
     rotateLoadBuckets();
+    shuntLoad();
 
     for(int i = 0; i < 2; i++)
     {
@@ -225,8 +226,7 @@ void BatteryGauge::newPair()
     pairTimed = true;
     lastPairTime = time;
 
-    bool charging = !bt2->isConnected() || !bt2->isCurrent()  // Unknown counts as charging
-        || bt2->getSolarAmps() + bt2->getAlternaterAmps() >= NO_CHARGE_AMPS;
+    bool charging = !chargerOff();
     if(!charging) updateShare(-live[0].amps, -live[1].amps);
 
     float hidden[2] = {hiddenAmps(0), hiddenAmps(1)};
@@ -249,7 +249,8 @@ void BatteryGauge::newPair()
             }
         }
         // Net charging with the BT2 idle means another charger is on: load unknown
-        if(!charging && reported >= 0) updateLoad(pairAmps, step / 1000.0f);
+        // With the shunt measuring, shuntLoad() fills the average instead
+        if(!charging && reported >= 0 && !shuntMeasuring()) updateLoad(pairAmps, step / 1000.0f);
     }
 
     ahLeft = 0;
@@ -328,7 +329,40 @@ void BatteryGauge::updateLowVoltage()
 
 float BatteryGauge::getHoursLeft()
 {
-    return min(999.0f, ahLeft / max(0.1f, saved.loadAmps));
+    return getHoursFor(ahLeft);
+}
+
+float BatteryGauge::getHoursFor(float ah)
+{
+    return min(999.0f, ah / max(0.1f, saved.loadAmps));
+}
+
+// Unknown counts as charging
+bool BatteryGauge::chargerOff()
+{
+    return bt2->isConnected() && bt2->isCurrent()
+        && bt2->getSolarAmps() + bt2->getAlternaterAmps() < NO_CHARGE_AMPS;
+}
+
+bool BatteryGauge::shuntMeasuring()
+{
+    return shunt && shunt->isConnected() && shunt->isCurrent() && shunt->hasAmps();
+}
+
+/*
+ * shuntLoad() - Measured discharge into the 24 h load average, once a second.
+ * The shunt only sends changes, so its last value holds until the next one.
+ * Same rule as the estimate: only while the charger is off, and only discharge
+ * (net charging with the charger off means another charger: load unknown).
+ */
+void BatteryGauge::shuntLoad()
+{
+    if(millis() - lastShuntLoadTime < SHUNT_LOAD_STEP) return;
+    uint32_t step = millis() - lastShuntLoadTime;
+    lastShuntLoadTime = millis();
+    if(step > GAUGE_MAX_STEP || !shuntMeasuring() || !chargerOff()) return;
+    float amps = shunt->getAmps();
+    if(amps <= 0) updateLoad(-amps, step / 1000.0f);
 }
 
 int BatteryGauge::getDaysSinceFull()

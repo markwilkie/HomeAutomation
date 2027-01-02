@@ -329,7 +329,7 @@ void Layout::updateBitmaps()
     if(displayData.batteryView == VIEW_PAIR)
     {
         // Grey unless both batteries are current (the estimate needs both)
-        uint16_t pairFill = (sok1Fill || sok2Fill || !displayData.pairKnown) ? TFT_DARKGREY : 0;
+        uint16_t pairFill = (displayData.pairStatus != DEVICE_ONLINE || !displayData.pairKnown) ? TFT_DARKGREY : 0;
         pairMeter.updateLevel(&lcd, displayData.pairKnown ? displayData.pairPercent : 0, pairFill);
     }
     else
@@ -373,7 +373,7 @@ void Layout::updateLCD(ESP32Time *rtc)
 	//update center meter
     centerOutMeter.drawMeter(displayData.chargeAmps);
     centerInMeter.drawMeter(displayData.drawAmps);
-    centerInMeter.drawText("A",displayData.chargeAmps-displayData.drawAmps);
+    centerInMeter.drawText("A",displayData.netAmps);
 
     //update text values
 	lcd.setTextFont(4);
@@ -386,7 +386,7 @@ void Layout::updateLCD(ESP32Time *rtc)
 	uint16_t sok2Color = getStatusColor(displayData.sok2Status);
 	bool pairOnline = displayData.sok1Status == DEVICE_ONLINE && displayData.sok2Status == DEVICE_ONLINE;
 	if(displayData.batteryView == VIEW_PAIR)
-		updatePairView(pairOnline);
+		updatePairView(displayData.pairStatus == DEVICE_ONLINE);
 	else
 		updateSplitView(sok1Color, sok2Color);
     // Water days left - centered below water meter, number only

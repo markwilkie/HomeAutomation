@@ -1,6 +1,6 @@
 # PowerMonitor plan: SmartShunt and one-battery screen
 
-Status, 2027-01-01: stage 0 is done (running in the van, checked over one full charge). **Stage 1 is flashed (2027-01-01 15:51) but not yet confirmed in the van** (see "Stage 1: as built" below). Stage 2 is plan only. The owner has bought a Victron SmartShunt 300A (2027-01-01); not installed in the van yet, on the bench at the PC. Firmware version and the GATT switch not checked yet. For a PC session to build; the wyse helper doesn't build or flash.
+Status, 2027-01-01: stage 0 is done (running in the van, checked over one full charge). **Stage 1 is flashed (2027-01-01 15:51) but not yet confirmed in the van** (see "Stage 1: as built" below). Stage 2 is built, not flashed (see "Stage 2: as built"). The owner has bought a Victron SmartShunt 300A (2027-01-01); not installed in the van yet, on the bench at the PC. Firmware 4.2 (owner, 2027-01-01), Bluetooth GATT service turned on, Instant readout left on. For a PC session to build; the wyse helper doesn't build or flash.
 
 Labels: *checked* = read in our code, the library source or Victron's own post. *Guess* = a starting number to tune. *Unverified* = needs the real device.
 
@@ -117,6 +117,15 @@ Each stage is its own build and can be flashed alone.
 
 **Size:** the gauge build uses 1,168,125 of 1,310,720 bytes (89%). Stage 2 should fit, but only a build will tell.
 
+## Stage 2: as built (2027-01-01, not flashed)
+- Size (measured): 1,174,993 of 1,310,720 bytes (89%), with the 4-connection flags and a `ShuntConfig.h` present. The flags reached both compilers (`build.options.json`).
+- `ShuntReader` as planned. Pairing: `secureConnection()` only for the shunt, async, waiting up to 15 s for encryption; if it fails it still tries the reads, and fails the connection only if none can be read. The passkey callback answers with the PIN only for the shunt's address. The security settings are only set when `ShuntConfig.h` exists.
+- `SHUNT_PIN` is a quoted string (a bare 012345 would be octal).
+- On screen: percent = the shunt's own state of charge; Ah left = 200 + Ah used, 0-200; hours = that / the gauge's 24 h load, fed from shunt amps once a second while discharging with the charger off (the estimate stops feeding it then). Center number, sparklines and the icon's amps use shunt amps; draw = charge minus shunt amps, not below 0. Icon temperature and dots stay from the SOKs.
+- Also done: a long press that turns Bluetooth off now keeps it off (health checks and scan restarts skip while off); an unknown device type no longer leaves `waitingForConnection` set.
+- `Shunt:` log line every 10 minutes: soc, amps, volts, ahused, which are known, conn, curr, sec (encrypted).
+- Not verified on the shunt yet: everything in "Shunt service" and "Pairing", plus whether "Ah used" is the raw count or corrected like the percent (the two can then disagree a little).
+
 ## Setup on the shunt (owner)
 1. Install it with **both battery negatives on the battery side** and everything else (loads, chargers, chassis ground) on the system side.
 2. In VictronConnect: update the firmware (2.31 or later is needed), set the capacity and other battery settings, and change the PIN from the default.
@@ -137,6 +146,8 @@ Each stage is its own build and can be flashed alone.
 The owner decided on 2027-01-01 not to read back the flash before flashing this board (it takes over 10 minutes over its USB serial). The way back is to rebuild the commit that was running and flash it at the README offsets: before stage 1 that was the gauge build, `4e3ab020`. The archive in `%LOCALAPPDATA%\fw-archive\907069905CB8\` only holds the 12-16 build. There is no OTA: flashing needs USB. Check the MAC is 90:70:69:90:5C:B8. If any device doesn't come back, roll back first and investigate after.
 
 ## If four connections turn out unreliable
+Owner, 2027-01-01: GATT only for now; don't build this fallback unless asked.
+
 Read the shunt's encrypted broadcasts instead: a 2 s scan every 30 s, no 4th connection, and the Victron app keeps working. It needs the shunt's key from the app (keep it out of git like the PIN). Format: [victron-ble](https://github.com/keshavdv/victron-ble/blob/main/victron_ble/devices/battery_monitor.py). Only `ShuntReader` and the scan code change; the screen doesn't.
 
 ## Stage 3: after the next full charge

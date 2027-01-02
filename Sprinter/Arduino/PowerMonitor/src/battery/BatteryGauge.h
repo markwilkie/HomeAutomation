@@ -19,6 +19,7 @@
 #include <Preferences.h>
 #include "../ble/BT2Reader.h"
 #include "../ble/SOKReader.h"
+#include "../ble/ShuntReader.h"
 #include "../logging/logger.h"
 
 extern Logger logger;
@@ -54,6 +55,7 @@ extern Logger logger;
 #define LOW_VOLTS_TIME        300000UL
 #define GAUGE_SAVE_TIME       600000UL   // NVS write interval
 #define LOAD_BUCKET_TIME      3600000UL
+#define SHUNT_LOAD_STEP       1000UL     // Shunt amps go into the load average once a second
 
 #define SHARE_SAMPLES         10
 #define LOAD_BUCKETS          24         // Hourly buckets = rolling 24 h
@@ -65,10 +67,12 @@ public:
     void begin(SOKReader* sok1, SOKReader* sok2, BT2Reader* bt2, ESP32Time* rtc);
     void poll(bool wifiConnected);  // Call every loop
     void logStatus();               // Call with the 10-minute status line
+    void setShunt(ShuntReader* s) { shunt = s; }  // Optional: its amps then feed the average load
 
     bool hasEstimate() { return estimateValid; }
     float getAhLeft() { return ahLeft; }
     float getHoursLeft();
+    float getHoursFor(float ah);    // Hours for a given Ah left at the average load
     bool isLowVoltage() { return lowVoltage; }
     int getDaysSinceFull();         // -1 if unknown
 
@@ -122,6 +126,8 @@ private:
 
     SOKReader* sok[2] = {nullptr, nullptr};
     BT2Reader* bt2 = nullptr;
+    ShuntReader* shunt = nullptr;
+    uint32_t lastShuntLoadTime = 0;
     ESP32Time* rtc = nullptr;
     Preferences prefs;
 
@@ -157,6 +163,9 @@ private:
     void updateShare(float amps1, float amps2);
     void updateLoad(float amps, float seconds);
     void rotateLoadBuckets();
+    bool shuntMeasuring();
+    bool chargerOff();
+    void shuntLoad();
     void updateLowVoltage();
 
     bool clockValid();

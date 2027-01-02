@@ -50,7 +50,20 @@
 #include "BTDevice.hpp"
 #include "BT2Reader.h"
 #include "SOKReader.h"
+#include "ShuntReader.h"
 #include "../logging/logger.h"
+
+// Four connections (BT-2, two SOKs, shunt). NimBLE defaults to 3; set it with build flags for
+// both the C and C++ compilers (README, "Building"), not in the library folder.
+#if NIMBLE_MAX_CONNECTIONS < 4
+#error "Build with -DCONFIG_BT_NIMBLE_MAX_CONNECTIONS=4 in compiler.c.extra_flags and compiler.cpp.extra_flags (README)"
+#endif
+
+// Device indexes are fixed by registration order in PowerMonitor.ino
+#define BT2_INDEX   0
+#define SOK1_INDEX  1
+#define SOK2_INDEX  2
+#define SHUNT_INDEX 3   // Registered last
 
 extern Logger logger;
 
@@ -66,6 +79,10 @@ extern Logger logger;
 #define BLE_IS_ALIVE_TIME   30000   // Run health check every 30 seconds
 #define BLE_MAX_RETRIES     5       // Max failed attempts before entering backoff
 #define BLE_BACKOFF_TIME    1800000 // 30 minutes backoff - stops hammering unavailable device
+#define SHUNT_BACKOFF_TIME  120000  // Shunt: 2 minutes. It takes one connection at a time, so after
+                                    // using the Victron app the screen should get it back soon
+#define SCAN_INTERVAL       100
+#define SCAN_WINDOW_SHUNT   30      // Scan ~30% of the time while only the shunt is missing (a guess)
 
 // Forward declaration
 class BLEManager;
@@ -86,6 +103,7 @@ public:
     BLEMgrClientCallbacks(BLEManager* manager) : bleManager(manager) {}
     void onConnect(NimBLEClient* pClient) override;
     void onDisconnect(NimBLEClient* pClient, int reason) override;
+    void onPassKeyEntry(NimBLEConnInfo& connInfo) override;
 private:
     BLEManager* bleManager;
 };
@@ -97,6 +115,8 @@ public:
     // Initialization
     void init();
     void registerDevice(BTDevice* device);
+    void enableShuntPairing(const char* pin);  // Global security settings: call only with a shunt
+    void answerPassKey(NimBLEConnInfo& connInfo); // From the client callback
     
     // Main loop functions
     void poll();                    // Call from loop() - handles connections, timeouts, device cycling
@@ -141,6 +161,8 @@ private:
     static void bt2NotifyCallback(NimBLERemoteCharacteristic* pChar, uint8_t* pData, size_t length, bool isNotify);
     static void sok1NotifyCallback(NimBLERemoteCharacteristic* pChar, uint8_t* pData, size_t length, bool isNotify);
     static void sok2NotifyCallback(NimBLERemoteCharacteristic* pChar, uint8_t* pData, size_t length, bool isNotify);
+    static void shuntNotifyCallback(NimBLERemoteCharacteristic* pChar, uint8_t* pData, size_t length, bool isNotify);
+    void startScan(bool continueScan);   // Sets the scan window, then starts
     
     // Device management
     static const int MAX_DEVICES = 10;
@@ -163,6 +185,9 @@ private:
     BLE_SEMAPHORE bleSemaphore = {nullptr, 0, 0, false, false};
     NimBLEScan* pBLEScan = nullptr;
     bool scanningEnabled = false;
+    bool bleDisabled = false;       // Turned off by a long press: no health checks, no scans
+    uint32_t shuntPin = 0;
+    bool shuntPinSet = false;
     
     // Connection state - matches official NimBLE example pattern
     NimBLEAddress advAddress;       // Copied address of device to connect to
