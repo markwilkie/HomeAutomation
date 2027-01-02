@@ -91,6 +91,9 @@ services:
     mem_limit: ${MEM_LIMIT}
     environment:
       TZ: America/Los_Angeles
+      # Per conversation. Claude Code 2.1.349 raised the default from 20 to 32+, which four
+      # conversations under MEM_LIMIT can't hold (2026-12 review of PR #43).
+      CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS: "4"
     volumes:
       - ${APPDATA_ROOT}/home:/home/node
       - ${APPDATA_ROOT}/work:/work
