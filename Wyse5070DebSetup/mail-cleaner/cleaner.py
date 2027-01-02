@@ -592,7 +592,7 @@ def clean(text: str, limit: int = 110) -> str:
 
 
 def esc(text: str, limit: int = 110) -> str:
-    return html.escape(" ".join(str(text).split())[:limit]).replace("://", ": //")
+    return html.escape(" ".join(str(text).split())[:limit], quote=False).replace("://", ": //")
 
 
 def button(label: str, commands: str, main: bool = False) -> str:
