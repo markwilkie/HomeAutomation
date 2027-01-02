@@ -10,6 +10,7 @@
   "usage: ha (integrations, devices), zigbee, zwave, matter, otbr, script (the setup script",
   "that runs it), dockerfile (the file the pin is in). Unknown deps get notes from the",
   "sourceUrl-less fallback: none -> couldn't tell.",
+  "container: the running container to measure for the model (process limits, memory); probe: extra label -> command run inside it. Print facts only, never secrets.",
   "files: what the image runs with (live config on wyse, or ~/github/<repo>/... in wyse's deploy clones); secret-looking values are masked.",
   "exposure: who can reach the running service (internet / internet with token / home network); the email's Bottom line uses it to judge urgency. Checked 2026-12-19 unless it says otherwise."
  ],
@@ -229,6 +230,11 @@
     "~/github/HomeAutomation/Wyse5070DebSetup/claude-helper/entrypoint.sh",
     "~/github/HomeAutomation/Wyse5070DebSetup/setup-claude-helper.sh"
    ],
+   "container": "claude-helper",
+   "probe": {
+    "folders and whether their trust question is already accepted": "node -p 'Object.entries(JSON.parse(require(\"fs\").readFileSync(process.env.HOME+\"/.claude.json\")).projects||{}).map(([k,v])=>k+\"=\"+!!v.hasTrustDialogAccepted).join(\", \")'",
+    "subagent limit setting": "echo ${CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS:-not set}"
+   },
    "exposure": "claude-helper container, outbound only (Remote Control)."
   }
  }

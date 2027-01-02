@@ -189,7 +189,9 @@ module.exports = {
     },
     {
       description: 'Routine services: one PR per repo, separate from base images so a flagged service does not hold them back',
-      matchPackageNames: ['caddy', 'nginx', 'eclipse-mosquitto', '@anthropic-ai/claude-code', 'renovate/renovate'],
+      // Claude Code (claude-helper) gets its own PR: it changes often and its review
+      // held up Caddy and Mosquitto security fixes here (#43, 2027-01-02).
+      matchPackageNames: ['caddy', 'nginx', 'eclipse-mosquitto', 'renovate/renovate'],
       matchUpdateTypes: ['patch', 'minor', 'digest'],
       groupName: 'services (routine)',
       groupSlug: 'services-routine',

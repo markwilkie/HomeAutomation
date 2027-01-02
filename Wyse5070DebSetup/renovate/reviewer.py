@@ -70,7 +70,7 @@ LABELS = {"affects_you": "review: affects you", "probably_fine": "review: probab
 LABEL_COLORS = {"affects_you": "d73a4a", "probably_fine": "0e8a16", "couldnt_tell": "fbca04"}
 WORDS = {"affects_you": "Affects you", "probably_fine": "Probably fine", "couldnt_tell": "Couldn't tell"}
 # Bump when review logic changes: every open PR is reviewed again on the next run.
-REVIEWER_VERSION = 2
+REVIEWER_VERSION = 3
 RANK = {"probably_fine": 0, "couldnt_tell": 1, "affects_you": 2}
 NOTES_CAP = 240_000       # characters of release notes sent to the model
 KEYWORDS = re.compile(r"breaking|incompatib|remov|deprecat|renam|migrat|no longer|must |require|drop|default|config|"
@@ -479,6 +479,40 @@ def usage_fingerprint() -> str:
     return h.hexdigest()[:16]
 
 
+def live_facts(src: dict) -> str:
+    """Measured values from the running container (sources.json "container" and "probe"), so "may fail
+    if X" in release notes can be settled. 2027-01-02: PR #43 was put on hold over limits that
+    claude-helper is nowhere near. No environment values are included, only what "probe" prints."""
+    import subprocess
+    name = src.get("container")
+    if not name:
+        return ""
+
+    def sh(*cmd):
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return f"(couldn't read: {type(exc).__name__})"
+        return r.stdout.strip() if r.returncode == 0 else f"(couldn't read: exit {r.returncode})"
+
+    def host(path):
+        try:
+            return Path(path).read_text().strip()
+        except OSError as exc:
+            return f"(couldn't read: {type(exc).__name__})"
+    out = [f"Live values, measured now in the running {name} container on wyse:",
+           "state: " + sh("docker", "inspect", "-f", "running={{.State.Running}}, memory cap {{.HostConfig.Memory}} "
+                          "bytes (0 = none)", name),
+           "memory in use: " + sh("docker", "stats", "--no-stream", "--format", "{{.MemUsage}}", name),
+           "process limits (ulimit -a): " + "; ".join(
+               " ".join(ln.split()) for ln in sh("docker", "exec", name, "sh", "-c", "ulimit -a").splitlines()),
+           "host " + host("/proc/meminfo").splitlines()[0],
+           "host vm.overcommit_memory: " + host("/proc/sys/vm/overcommit_memory")]
+    for label, cmd in src.get("probe", {}).items():
+        out.append(f"{label}: " + sh("docker", "exec", name, "sh", "-c", cmd))
+    return "\n".join(out)
+
+
 SECRET_LINE = re.compile(r"(?i)(token|password|passwd|secret|api[_-]?key|auth)(\S*\s*[:= ]\s*)\S+")
 
 
@@ -516,6 +550,16 @@ Ordinary fixes and improvements in a subsystem this setup uses are not "affects_
 summary instead. Gaps in version numbers usually mean no release was published for that number; only treat
 notes as missing when Coverage says so.
 
+"Live values" (when given) are measurements from the running service. Use them to settle conditional notes
+("needs at least X", "may fail if Y"): if they show the condition is met or doesn't apply, leave the item out
+of the findings and say in the summary that it was checked, with the value.
+
+Give each finding an "impact":
+- "breaks": what this server runs (its files, versions or live values) SHOWS that something in use will stop
+  working unless the owner acts first. Name that evidence in "affects".
+- "may_break": it could break, but the information given doesn't settle it. "action" says what to check.
+- "changes": nothing breaks; behaviour or a default is different afterwards.
+
 Also list "worth_having": up to 5 improvements, fixes or new features in these notes that are relevant to
 THIS setup (they fix a problem with, or add something useful for, an integration/device/option it uses).
 Skip generic items and things for hardware or integrations it doesn't have. They don't change the verdict.
@@ -532,8 +576,9 @@ SCHEMA = {
         "summary": {"type": "string"},
         "findings": {"type": "array", "items": {
             "type": "object", "additionalProperties": False,
-            "required": ["version", "quote", "affects", "action"],
+            "required": ["version", "quote", "impact", "affects", "action"],
             "properties": {"version": {"type": "string"}, "quote": {"type": "string"},
+                           "impact": {"type": "string", "enum": ["breaks", "may_break", "changes"]},
                            "affects": {"type": "string"}, "action": {"type": "string"}}}},
         "worth_having": {"type": "array", "items": {
             "type": "object", "additionalProperties": False,
@@ -590,7 +635,7 @@ def ask_model(change: dict, notes: str, coverage: str, use: str) -> dict:
     return out
 
 
-BRIEF_VERSION = 2  # bump when BRIEF_PROMPT changes: rewrites every open PR's email lines (cheap, no notes)
+BRIEF_VERSION = 3  # bump when BRIEF_PROMPT changes: rewrites every open PR's email lines (cheap, no notes)
 BRIEF_PROMPT = """You turn the detailed review of one image-update PR into four short lines for the owner's
 Sunday email. You get the PR title and, per image in it, the verdict, summary, findings (with the action
 each needs) and worth_having items. Use only what is in the review; never add facts.
@@ -598,11 +643,14 @@ each needs) and worth_having items. Use only what is in the review; never add fa
 - action: what the owner should do, one imperative sentence (e.g. "Merge and apply", "Apply after the Z-Wave
   JS UI update (#51)", "Hold: update playwright in requirements.txt in the same change"). Mention a needed
   before/after step only if the review names one.
+  Say "Hold" only when a finding's impact is "breaks". For "may_break", say what to check first
+  ("Check X, then apply"). If only one image in the PR needs it, name that image.
 - risk: one of
   high: something this setup uses breaks or stops working unless the owner acts first (an incompatible
     version requirement, a removed option or integration that is in use, a build that fails, a pinned
-    dependency that must change in the same commit).
-  medium: nothing is expected to break, but there is a behaviour change to check afterwards or a precaution
+    dependency that must change in the same commit). Needs a finding whose impact is "breaks".
+  medium: nothing is shown to break, but something "may_break" and is unchecked, there is a behaviour
+    change to check afterwards or a precaution
     worth taking (a backup before a one-way migration, re-testing a feature, a default that changed).
   low: nothing in the review touches this setup, or only fixes and improvements.
   Routine precautions (a backup, a smoke test) never make a PR high on their own.
@@ -615,6 +663,17 @@ BRIEF_SCHEMA = {
     "properties": {"action": {"type": "string"}, "risk": {"type": "string", "enum": ["low", "medium", "high"]},
                    "why": {"type": "string"}, "value": {"type": "string"}},
 }
+
+
+def cap_risk(brief: dict, results: list[dict]) -> dict:
+    """High risk and "Hold" need a finding shown to break something; the model alone can't decide that."""
+    if any(f.get("impact") == "breaks" for r in results for f in r.get("findings", [])):
+        return brief
+    out = dict(brief)
+    if out["risk"] == "high":
+        out["risk"] = "medium"
+    out["action"] = re.sub(r"^hold( until)?\b[:,.]?\s*", "Check first: ", out["action"], flags=re.I)
+    return out
 
 
 def pr_brief(title: str, results: list[dict]) -> dict:
@@ -641,7 +700,7 @@ def pr_brief(title: str, results: list[dict]) -> dict:
         SPENT["cached"] += getattr(u.input_tokens_details, "cached_tokens", 0) or 0
         SPENT["output"] += u.output_tokens
     SPENT["chars"] += len(BRIEF_PROMPT) + len(text)
-    return json.loads(resp.output_text)
+    return cap_risk(json.loads(resp.output_text), results)
 
 
 # ---- One update -------------------------------------------------------------------------------------------
@@ -679,6 +738,9 @@ def review_change(change: dict, files: dict[str, str]) -> dict:
     except (urllib.error.URLError, OSError, KeyError, ValueError) as exc:
         return {**base, "verdict": "couldnt_tell", "how": "error",
                 "summary": f"Couldn't collect notes or usage: {type(exc).__name__}: {exc}"}
+    live = live_facts(src)
+    if live:
+        use += "\n\n" + live
     base["coverage"] = cov
     if not notes:
         return {**base, "verdict": "couldnt_tell", "how": "rule", "summary": cov.capitalize() + "."}
@@ -701,7 +763,8 @@ def comment_body(results: list[dict], verdict: str, sha: str, merge_note: str) -
     for r in results:
         lines.append(f"**{r['dep']}** `{r['from']}` → `{r['to']}` ({r['type']}): **{WORDS[r['verdict']]}**. {r['summary']}")
         for f in r.get("findings", []):
-            lines.append(f"- {f['version']}: > {f['quote']}  \n  Affects: {f['affects']}. Action: {f['action']}")
+            tag = {"breaks": "**Breaks.** ", "may_break": "Might break, not confirmed. "}.get(f.get("impact"), "")
+            lines.append(f"- {f['version']}: > {f['quote']}  \n  {tag}Affects: {f['affects']}. Action: {f['action']}")
         if r.get("worth_having"):
             lines.append("  \n*Worth having for this setup:*")
             for w in r["worth_having"]:
