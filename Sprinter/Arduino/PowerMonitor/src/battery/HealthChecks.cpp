@@ -331,8 +331,8 @@ void HealthChecks::evaluate()
         }
     }
 
-    // Devices not heard for 30 min while another one is (so the van is in range): all of them
-    bool anyCurrent = cur[0] || cur[1] || bt2Ok || shuntOk;
+    // Devices not heard for 30 min: all of them. Also when none is heard: the board lives in
+    // the van, so hearing nothing means they're all off or its Bluetooth has stopped (owner 2027-01-02)
     if(bt2Ok) lastBt2Current = millis();
     const char* names[4] = {"Bat1", "Bat2", "Shunt", "Charger"};
     uint32_t ages[4] = {sok[0]->getLastHeardMs(), sok[1]->getLastHeardMs(),
@@ -353,8 +353,8 @@ void HealthChecks::evaluate()
     }
     snprintf(f, sizeof(f), "%s gone quiet", quiet);
     size_t n = strlen(why);
-    snprintf(why + n, sizeof(why) - n, "; heard: %s", heard);
-    set(CK_STALE, anyCurrent && quiet[0] ? CHECK_YELLOW : CHECK_GREEN, f, why);
+    snprintf(why + n, sizeof(why) - n, "; heard: %s", heard[0] ? heard : "none");
+    set(CK_STALE, quiet[0] ? CHECK_YELLOW : CHECK_GREEN, f, why);
 
     evaluateMore(cur, a, mv, soc, charger, shuntOk);
 }
