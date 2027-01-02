@@ -47,9 +47,9 @@ mv "${ROOT}/app.new" "${ROOT}/app"
 # After the brief (6:30) and its last reply check (9:00), which share the sign-in's token file.
 echo "==> Schedule"
 { other_cron
-  echo "# mail-cleaner (setup-mail-cleaner.sh): clean + report 9:15am, replies every 30 min 9:25am-9:55pm"
+  echo "# mail-cleaner (setup-mail-cleaner.sh): clean + report 9:15am, replies every 10 min 9:08am-9:58pm"
   echo "15 9 * * * ${ROOT}/app/run.sh >> \$HOME/mail-cleaner.log 2>&1"
-  echo "25,55 9-21 * * * ${ROOT}/app/run.sh --replies >> \$HOME/mail-cleaner.log 2>&1"
+  echo "8-58/10 9-21 * * * ${ROOT}/app/run.sh --replies >> \$HOME/mail-cleaner.log 2>&1"
 } | crontab -
 crontab -l | grep "mail-cleaner"
 echo "==> Done. Test: ${ROOT}/app/run.sh --dry-run"

@@ -111,7 +111,8 @@ def test_amazon_and_nextdoor_are_left_to_mark(monkeypatch):
     monkeypatch.setattr(cleaner, "post_unsubscribe", lambda url: pytest.fail("must not unsubscribe"))
     state = cleaner.load()
     cleaner.unsubscribe_all([{**msg(a), "group": "stop"} for a in cleaner.RULES["manual_unsubscribe"]], state, NOW)
-    assert all("Needs your click" in e for e in state["events"]) and len(state["events"]) == 2
+    body = cleaner.report([], state, [])[1]
+    assert body.count("settings, so") == 2 and "rule%20store_news%40amazon.com" in body
 
 
 def test_move_ledger_and_undo(monkeypatch):
@@ -160,7 +161,7 @@ def test_stuck_mail_is_reported(monkeypatch):
     clutter = [msg("friend@example.org", id="a")]
     sent = fake_mailbox(monkeypatch, clutter, stuck=["a"])
     cleaner.run(cleaner.load(), dry=False)
-    assert "1 STUCK IN CLUTTER" in sent[0][0] and "Couldn't move" in sent[0][1]
+    assert "1 STUCK" in sent[0][0] and "Couldn't move" in sent[0][1]
 
 
 def test_model_can_only_pick_a_group(monkeypatch):
@@ -176,9 +177,9 @@ def test_report_shows_everything_and_defuses_mail_text():
     state["asked"]["a@b.com"] = {"name": "XYZ", "group": "stop", "why": "promos"}
     m = {**msg("hello@historyfacts.com"), "subject": "[click](https://evil.com) <b>", "group": "stop", "to": "archive", "n": 4}
     subject, body = cleaner.report([m], state, [])
-    assert subject == "Mail cleaner: 1 to Archive, 0 to Inbox, 1 needs you"
-    assert "#4" in body and "Reply `stop a@b.com`" in body
-    assert "](https" not in body and "<b>" not in body
+    assert subject == "Mail cleaner: 1 to decide, 1 sorted"
+    assert "#4 " in body and all(f"body={g}%20a%40b.com" in body for g in ("stop", "skim", "rescue", "rule"))
+    assert "https://evil" not in body and "&lt;b&gt;" in body
 
 
 def test_skim_is_archived_summarized_and_never_unsubscribed(monkeypatch):
@@ -191,7 +192,7 @@ def test_skim_is_archived_summarized_and_never_unsubscribed(monkeypatch):
     cleaner.unsubscribe_all(moves, state, NOW)
     cleaner.add_gists(moves, "")
     subject, body = cleaner.report([{**moves[0], "n": 7}], state, [])
-    assert "1 to skim" in subject and "12k points to Hawaii" in body and "](https" not in body
+    assert "1 to skim" in subject and "12k points to Hawaii" in body and "https://e.com" not in body and "rescue%207" in body
 
 
 def write_ledger(*entries):
@@ -237,3 +238,31 @@ def test_outlook_rule_follows_the_stopped_senders(monkeypatch):
     state["rules"][addr] = "skim"
     cleaner.sync_net(state)
     assert calls[-1][:2] == ("DELETE", "/me/mailFolders/inbox/messageRules/R1") and state["net_rule"] == {}
+
+
+def test_reply_rule_acts_at_once(monkeypatch):
+    calls, sent = [], []
+    addr = "weekly@example.com"
+    monkeypatch.setattr(cleaner.mail, "find", lambda **k: [{"id": "r1", "subject": "RE: Mail cleaner", "receivedDateTime": "2027-01-02T18:00:00Z"}])
+    monkeypatch.setattr(cleaner.replies, "read_reply", lambda i: (True, "mark@wilkiefamily.net", f"rule {addr}\n\nGet Outlook for Android"))
+    monkeypatch.setattr(cleaner.replies, "graph", lambda method, path, body: sent.append(body["comment"]))
+    monkeypatch.setattr(cleaner, "list_clutter", lambda scope: [msg(addr), msg("other@example.org", id="m2")])
+    monkeypatch.setattr(cleaner, "post_unsubscribe", lambda url: pytest.fail("rule must not unsubscribe"))
+    monkeypatch.setattr(cleaner, "graph", lambda method, path, body=None, scope="": calls.append((method, path, body)) or {"id": "R1"})
+    state = cleaner.load()
+    cleaner.handle_replies(state)
+    made = next(b for m, p, b in calls if p.endswith("/messageRules"))
+    assert made["conditions"]["fromAddresses"][0]["emailAddress"]["address"] == addr
+    assert [p for m, p, b in calls if p.endswith("/move")] == ["/me/messages/m1/move"]
+    assert addr in state["net"] and "Outlook rule now archives it" in sent[0] and "1 waiting email moved" in sent[0]
+    n = len(calls)
+    cleaner.handle_replies(state)
+    assert len(calls) == n  # the same reply is never handled twice
+
+
+def test_report_has_no_wide_text():
+    state = cleaner.load()
+    state["asked"]["a.very.long.address.that.breaks.phones@mail.example.com"] = {"name": "Long", "group": "skim", "why": "x"}
+    body = cleaner.report([], state, [])[1]
+    import re
+    assert "a.very.long" not in re.sub(r"<[^>]+>", "", body)

@@ -6,6 +6,7 @@ mail from senders waiting for Mark's decision (user, 2027-01-02). The rest:
   stop     unsubscribe once (one-click only), move to Archive
   skim     move to Archive, no unsubscribe, with a one-line summary in the report:
            mail Mark usually doesn't care about but sometimes does
+  rule     archive on arrival with the Outlook rule, from right now (no unsubscribe)
   rescue   move to the Inbox; also mail that isn't bulk, such as a person's
 Groups are in config/mail_rules.json, plus rules Mark adds by replying to the
 report. "protect" senders are always rescued; replies can't change that. New
@@ -15,6 +16,8 @@ name: Mark decides, code does the rest.
 Final net: a stopped sender still mailing 10 business days later is added to one
 Outlook rule ("Mail cleaner: stopped senders") that archives its mail on arrival.
 Rescuing the sender takes it off again.
+
+A reply acts within minutes, including on that sender's mail waiting in Clutter.
 
 Nothing is ever deleted. Every move is in state/ledger.jsonl.
 
@@ -56,7 +59,7 @@ STATE_DIR = HERE.parent / "state"
 STATE, LEDGER, PAUSED = STATE_DIR / "state.json", STATE_DIR / "ledger.jsonl", STATE_DIR / "PAUSED"
 TZ = replies.brief.TZ
 GRAPH = "https://graph.microsoft.com/v1.0"
-GROUPS = ("stop", "skim", "rescue")
+GROUPS = ("stop", "skim", "rule", "rescue")
 
 
 def load_rules(path: Path) -> dict:
@@ -83,6 +86,7 @@ HELP = """Reply with commands, one per line:
 
 - **stop** *sender*: unsubscribe and move its mail to Archive
 - **skim** *sender*: archive its mail, but summarize it in this report (no unsubscribe)
+- **rule** *sender*: an Outlook rule archives its mail on arrival, starting now (no unsubscribe)
 - **rescue** *sender*: its mail goes to the Inbox from now on, and the last 30 days come back from Archive
 - **rescue** *number*: move just that one email to the Inbox (**rescue all**: everything the last run archived)
 - **pause** / **resume**, and **show** for the current rules"""
@@ -159,14 +163,14 @@ def group_of(addr: str, user_rules: dict) -> str | None:
 
 
 def plan(messages: list[dict], state: dict) -> list[dict]:
-    """Messages to move, with group and destination: Archive for stop and skim, the
-    Inbox for rescue and non-bulk mail. Undecided bulk senders are left out. Run after suggest()."""
+    """Messages to move, with group and destination: the Inbox for rescue
+    and Archive for the rest; non-bulk mail counts as rescue. Undecided bulk senders are left out. Run after suggest()."""
     moves = []
     for m in messages:
         group = group_of(m["from"], state["rules"])
         if group is None and m["from"] not in state["not_bulk"]:
             continue
-        group = group if group in ("stop", "skim") else "rescue"
+        group = group or "rescue"
         moves.append({**m, "group": group, "to": "inbox" if group == "rescue" else ARCHIVE})
     return moves
 
@@ -230,14 +234,15 @@ def check_net(m: dict, state: dict, now: datetime.datetime) -> None:
     if (past and not past.get("net") and group_of(m["from"], state["rules"]) == "stop"
             and when(m["at"]) > deadline(when(past["at"]))):
         past["net"] = now.isoformat()
-        state["events"].append(f"**{clean(m['name'] or m['from'])}** is still sending 10 business days after "
+        state["events"].append(f"{m['name'] or m['from']} is still sending 10 business days after "
                                + ("the unsubscribe" if past["ok"] else "being stopped, and couldn't be unsubscribed automatically")
                                + ". An Outlook rule now archives its mail on arrival.")
 
 
 def sync_net(state: dict) -> None:
     """Makes the one Outlook rule match state: created, updated or removed."""
-    want = sorted(a for a, p in state["unsubscribed"].items() if p.get("net") and group_of(a, state["rules"]) == "stop")
+    want = sorted({a for a, p in state["unsubscribed"].items() if p.get("net") and group_of(a, state["rules"]) == "stop"}
+                  | {a for a in (*RULES["rule"], *state["rules"]) if group_of(a, state["rules"]) == "rule"})
     have = state["net_rule"]
     if want == have.get("addresses", []):
         return
@@ -257,6 +262,7 @@ def sync_net(state: dict) -> None:
     if want and not rule_id:
         rule_id = graph("POST", base, rule, scope=scope)["id"]
     state["net_rule"] = {"id": rule_id, "addresses": want} if want else {}
+    state["net"] = {a: state["net"].get(a) or utcnow().isoformat() for a in want}  # since when
     save(state)
     log(f"Outlook rule: {len(want)} senders")
 
@@ -264,22 +270,22 @@ def sync_net(state: dict) -> None:
 def unsubscribe_all(moves: list[dict], state: dict, now: datetime.datetime) -> None:
     """Once per stop sender."""
     for m in moves:
-        addr, name = m["from"], clean(m["name"] or m["from"])
+        addr = m["from"]
         if m["group"] != "stop":
             continue
         if addr in state["unsubscribed"]:
             check_net(m, state, now)
             continue
         why = RULES["manual_unsubscribe"].get(addr)
-        ok = False
+        ok, url = False, None
         if not why:
             url = one_click_url(headers_of(m["id"], "Mail.ReadWrite"))
             ok = bool(url) and post_unsubscribe(url)
-            why = "with the unsubscribe link in one of its emails"
         state["unsubscribed"][addr] = {"at": now.isoformat(), "ok": ok}
-        state["events"].append(
-            f"Unsubscribed from **{name}** (the sender accepted it)." if ok else
-            f"**Needs your click:** unsubscribe from **{name}** {why}. Its mail goes to Archive either way.")
+        if ok:
+            state["events"].append(f"Unsubscribed from {m['name'] or addr}.")
+        else:  # the report lists it once
+            state["unsubscribed"][addr].update(how=why or "with the link in one of its emails", url=url)
         save(state)
         log(f"unsubscribe {addr}: {'ok' if ok else 'manual'}")
 
@@ -367,7 +373,7 @@ def suggest(messages: list[dict], state: dict, scope: str) -> None:
 
 def load() -> dict:
     state = json.loads(STATE.read_text()) if STATE.exists() else {}
-    for key, empty in (("rules", {}), ("asked", {}), ("unsubscribed", {}), ("senders", {}), ("undone", []), ("net_rule", {}),
+    for key, empty in (("rules", {}), ("asked", {}), ("unsubscribed", {}), ("senders", {}), ("undone", []), ("net_rule", {}), ("net", {}),
                        ("not_bulk", []), ("events", []), ("replies_done", []), ("reported_to", 0),
                        ("last_report", ""), ("failing", False)):
         state.setdefault(key, empty)
@@ -393,7 +399,7 @@ def make_moves(moves: list[dict], now: datetime.datetime) -> list[str]:
         try:
             graph("POST", f"/me/messages/{m['id']}/move", {"destinationId": m["to"]})
         except (RuntimeError, OSError) as exc:
-            errors.append(f"Couldn't move “{clean(m['subject'])}”: {clean(str(exc))}")
+            errors.append(f"Couldn't move “{m['subject']}”: {exc}")
             continue
         n += 1
         with LEDGER.open("a") as f:
@@ -434,8 +440,8 @@ def bring_back(addr: str, state: dict) -> str:
     past = state["unsubscribed"].pop(addr, None)  # so a later "stop" unsubscribes again
     ids = [e["id"] for e in ledger() if e["from"] == addr and e["to"] == ARCHIVE and when(e["at"]) > cutoff
            and e["id"] not in state["undone"]]
-    if past and past.get("net"):
-        since = max(cutoff, when(past["net"]))
+    if addr in state["net"]:
+        since = max(cutoff, when(state["net"][addr]))
         ids += [m["id"] for m in list_folder("archive", "Mail.ReadWrite", since) if m["from"] == addr and m["id"] not in ids]
     archive = graph("GET", "/me/mailFolders/archive?$select=id")["id"] if ids else ""
     back = failed = 0
@@ -490,6 +496,24 @@ def resolve(what: str, state: dict) -> list[str]:
                   if what in a or what in n.lower() or what in state["senders"].get(a, "").lower())
 
 
+DONE = {"stop": "stopped; its mail goes to Archive", "skim": "goes to Archive, with a summary in the report",
+        "rule": "an Outlook rule now archives it on arrival", "rescue": "goes to the Inbox"}
+
+
+def name_of(addr: str, state: dict) -> str:
+    return state["senders"].get(addr) or next((RULES[g][addr] for g in GROUPS if addr in RULES[g]), addr)
+
+
+def act_now(addrs: set[str], state: dict, now: datetime.datetime) -> str:
+    """Applies a new decision to those senders' mail waiting in Clutter."""
+    moves = plan([m for m in list_clutter("Mail.ReadWrite") if m["from"] in addrs], state)
+    unsubscribe_all(moves, state, now)
+    add_gists(moves, "Mail.ReadWrite")
+    errors = make_moves(moves, now)
+    done = len(moves) - len(errors)
+    return (f"{done} waiting email{'s' if done != 1 else ''} moved out of Clutter." if done else "") + "".join(f" {clean(e)}" for e in errors)
+
+
 def apply(commands: list[tuple[str, str]], state: dict) -> list[str]:
     said = []
     for verb, arg in commands:
@@ -515,7 +539,7 @@ def apply(commands: list[tuple[str, str]], state: dict) -> list[str]:
             else:
                 state["rules"][hits[0]] = verb
                 state["asked"].pop(hits[0], None)
-                said.append(f"**{verb}** `{hits[0]}`, from the next run." + (bring_back(hits[0], state) if verb == "rescue" else ""))
+                said.append(f"**{clean(name_of(hits[0], state))}**: {DONE[verb]}." + (bring_back(hits[0], state) if verb == "rescue" else ""))
     return said
 
 
@@ -526,19 +550,26 @@ def handle_replies(state: dict) -> None:
         if m["id"] in state["replies_done"] or not re.match(r"re:?\s", m["subject"], re.I):
             continue
         trusted, sender, text = replies.read_reply(m["id"])
-        # Marked first: a command that fails halfway must not repeat every half hour.
+        # Marked first: a command that fails halfway must not repeat every 10 minutes.
         state["replies_done"] = (state["replies_done"] + [m["id"]])[-500:]
         save(state)
         if not trusted or not sender.startswith("mark@") or not text or MARKER in text:
             continue
         commands, unknown = parse(text)
         log(f"reply: {commands}; not understood: {len(unknown)}")
+        before = dict(state["rules"])
         said = apply(commands, state)
         save(state)
+        changed = {a for a, g in state["rules"].items() if before.get(a) != g}
         try:
             sync_net(state)
         except (RuntimeError, OSError) as exc:  # the daily run tries again and reports it
             log(f"Outlook rule not updated: {exc}")
+            said.append("The Outlook rule couldn't be updated; the next daily run tries again.")
+        if changed and not PAUSED.exists():
+            said.append(act_now(changed, state, utcnow()))
+            save(state)
+        said = [x for x in said if x]
         if unknown:
             said.append("Not understood: " + " / ".join(f"“{clean(u)}”" for u in unknown[:5]))
         elif not commands:
@@ -560,51 +591,102 @@ def clean(text: str, limit: int = 110) -> str:
     return text.replace("://", ":&#47;&#47;")
 
 
+def esc(text: str, limit: int = 110) -> str:
+    return html.escape(" ".join(str(text).split())[:limit]).replace("://", ": //")
+
+
+def button(label: str, commands: str, main: bool = False) -> str:
+    """Opens a ready-written reply: tap, then Send."""
+    href = f"mailto:{os.environ.get('EMAIL_TO', '')}?" + urllib.parse.urlencode(
+        {"subject": f"RE: {SUBJECT}", "body": commands.replace("\n", "\r\n")}, quote_via=urllib.parse.quote)
+    return link(label, href, main)
+
+
+def link(label: str, href: str, main: bool = False) -> str:
+    look = "background:#1a5fb4;color:#ffffff" if main else "background:#ffffff;color:#1a5fb4"
+    return (f'<a href="{html.escape(href)}" style="display:inline-block;{look};border:1px solid #1a5fb4;border-radius:8px;'
+            f'padding:9px 13px;margin:8px 6px 0 0;font-size:15px;font-weight:600;text-decoration:none">{label}</a>')
+
+
+LABELS = {"stop": "Stop", "skim": "Skim", "rescue": "Inbox", "rule": "Rule"}
+
+
 def report(moved: list[dict], state: dict, errors: list[str], left: int = 0,
-           waiting: int = 0) -> tuple[str, str]:
-    """(subject, Markdown)."""
-    asked = [(a, s) for a, s in state["asked"].items() if group_of(a, state["rules"]) is None]
-    clicks = [e for e in state["events"] if e.startswith("**Needs your click")]
-    other = [e for e in state["events"] if e not in clicks]
-    rescued = sum(m["group"] == "rescue" for m in moved)
-    need = len(asked) + len(clicks)
-    bits = [f"{len(moved) - rescued} to Archive", f"{rescued} to Inbox"]
-    skimmed = [m for m in moved if m["group"] == "skim"]
-    if skimmed:
-        bits.insert(0, f"{len(skimmed)} to skim")
-    if left:
-        bits.insert(0, f"{left} STUCK IN CLUTTER")
-    if need:
-        bits.append(f"{need} need{'s' if need == 1 else ''} you")
-    out = [f"{left} emails are stuck in Clutter; see Errors." if left else
-           f"Clutter holds only the {waiting} email{'s' if waiting != 1 else ''} waiting for your decision." if waiting else
-           "Clutter is empty.", ""]
-    if asked or clicks:
-        out += ["## Needs you", ""] + [f"- {c}" for c in clicks]
-        if asked:
-            out.append("- Mail from these senders stays in Clutter until you decide:")
-        out += [f"- **{clean(s['name'])}**: suggest {s['group']} ({clean(s['why'])}). Reply `{s['group']} {a}`"
-                for a, s in asked[:20]]
-        if len(asked) > 20:
-            out.append(f"- and {len(asked) - 20} more next time")
-        out.append("")
-    if skimmed:
-        out += [f"## Skim ({len(skimmed)})", "", "- In Archive. Reply `rescue` and the number to get one in your Inbox."]
-        out += [f"- #{m['n']} **{clean(m['name'] or m['from'])}**: {clean(m['subject'])} ({when(m['at']).astimezone(TZ):%b %d})"
-                + (f"<br>{clean(m['gist'], 220)}" if m.get("gist") else "") for m in skimmed] + [""]
-    for group, title in (("rescue", "Moved to the Inbox"), ("stop", "Stopped, moved to Archive")):
-        rows = [m for m in moved if m["group"] == group]
-        if rows:
-            out += [f"## {title} ({len(rows)})", ""]
-            out += [f"- #{m['n']} **{clean(m['name'] or m['from'])}**: {clean(m['subject'])} "
-                    f"({when(m['at']).astimezone(TZ):%b %d})" for m in rows]
-            out.append("")
-    if other:
-        out += ["## Unsubscribes", ""] + [f"- {e}" for e in other] + [""]
-    out += ["## Errors", ""] + ([f"- {e}" for e in errors[:20]] or ["- None"]) + [""]
-    out += ["## Commands", "", HELP, "",
-            "Nothing is deleted. The cleaner takes mail only from Clutter."]
-    return f"{SUBJECT}: " + ", ".join(bits), "\n".join(out)
+           waiting: list[dict] | None = None) -> tuple[str, str]:
+    """(subject, HTML). Made for a phone: one column, no long addresses, tap to answer."""
+    waiting = waiting or []
+    asked = [(a, x, sum(m["from"] == a for m in waiting)) for a, x in state["asked"].items() if group_of(a, state["rules"]) is None]
+    clicks = [(a, p) for a, p in state["unsubscribed"].items()
+              if not p["ok"] and not p.get("told") and group_of(a, state["rules"]) == "stop"]
+    groups = {g: [m for m in moved if m["group"] == g] for g in GROUPS}
+    bits = ([f"{left} STUCK"] if left else []) + ([f"{len(asked)} to decide"] if asked else [])
+    bits += [f"{len(groups['skim'])} to skim"] if groups["skim"] else []
+    bits += [f"{len(moved)} sorted"]
+    grey = "color:#666666;font-size:14px"
+    out = []
+
+    def head(title: str, note: str = "") -> None:
+        out.append(f'<h2 style="font-size:19px;margin:28px 0 4px;color:#1a1a1a">{title}</h2>'
+                   + (f'<div style="{grey}">{note}</div>' if note else ""))
+
+    def row(title: str, body: str = "", buttons: str = "") -> None:
+        out.append(f'<div style="padding:12px 0;border-bottom:1px solid #dddddd"><b>{title}</b>'
+                   + (f"<div>{body}</div>" if body else "") + (f"<div>{buttons}</div>" if buttons else "") + "</div>")
+
+    def subjects(ms: list[dict], numbers: bool) -> str:
+        return "".join(f'<div style="{grey};margin-top:3px">{"#" + str(m["n"]) + " " if numbers else ""}{esc(m["subject"])}</div>' for m in ms)
+
+    def by_sender(ms: list[dict]) -> list[tuple[str, list[dict]]]:
+        found: dict[str, list[dict]] = {}
+        for m in ms:
+            found.setdefault(m["from"], []).append(m)
+        return sorted(found.items(), key=lambda kv: -len(kv[1]))
+
+    out.append(f"<div><b>{left} emails are stuck in Clutter.</b></div>" if left else
+               f"<div>{len(waiting)} email{'s' if len(waiting) != 1 else ''} in Clutter waiting for you.</div>" if waiting else
+               "<div>Clutter is empty.</div>")
+    if errors:
+        head("Errors")
+        for e in errors[:20]:
+            row(esc(e, 300))
+    if asked:
+        head("Decide", "Tap one, then Send. The blue one is my suggestion.")
+        if len(asked) > 1:
+            out.append(button("Accept all suggestions", "\n".join(f"{x['group']} {a}" for a, x, _ in asked), main=True))
+        for a, x, n in asked[:25]:
+            row(esc(x["name"]) + (f" ({n})" if n else ""), esc(x["why"]),
+                "".join(button(LABELS[g], f"{g} {a}", main=g == x["group"]) for g in LABELS))
+        out.append(f'<div style="{grey};margin-top:10px"><b>Stop</b>: unsubscribe, archive. <b>Skim</b>: archive, with a summary here. '
+                   "<b>Inbox</b>: always to the Inbox. <b>Rule</b>: Outlook archives it on arrival, from now on.</div>")
+    if groups["skim"]:
+        head("Skim", "Archived. Tap to get one in your Inbox.")
+        for m in groups["skim"]:
+            row(esc(m["name"] or m["from"]), esc(m.get("gist") or m["subject"], 220), button("Inbox", f"rescue {m['n']}"))
+    if clicks:
+        head("Unsubscribe yourself", "I couldn't do these. They're archived either way; Rule does it on arrival.")
+        for a, p in clicks:
+            row(esc(name_of(a, state)), esc(p.get("how") or RULES["manual_unsubscribe"].get(a) or "with the link in one of its emails"),
+                (link("Unsubscribe page", p["url"], main=True) if p.get("url") else "") + button("Rule", f"rule {a}"))
+    if state["events"]:
+        head("Unsubscribes and rules")
+        for e in state["events"]:
+            row(esc(e, 250))
+    if groups["rescue"]:
+        head(f"To your Inbox ({len(groups['rescue'])})")
+        for a, ms in by_sender(groups["rescue"]):
+            row(esc(ms[0]["name"] or a), subjects(ms, False))
+    archived = groups["stop"] + groups["rule"]
+    if archived:
+        head(f"Archived ({len(archived)})")
+        for a, ms in by_sender(archived):
+            row(f"{esc(ms[0]['name'] or a)} ({len(ms)})", subjects(ms, True),
+                button("Inbox", f"rescue {a}") + ("" if a in state["net"] else button("Rule", f"rule {a}")))
+    out.append(f'<div style="{grey};margin-top:24px">Or reply with stop, skim, rule or rescue and a sender\'s name; rescue and a # for one email; '
+               "pause, resume or show. Nothing is deleted.</div>")
+    page = ('<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head>'
+            '<body style="margin:0;padding:12px;max-width:600px;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;'
+            'font-size:16px;line-height:1.45;color:#1a1a1a;word-break:break-word">' + "\n".join(out) + "</body></html>")
+    return f"{SUBJECT}: " + ", ".join(bits), page
 
 
 def report_due(now: datetime.datetime) -> bool:
@@ -612,10 +694,16 @@ def report_due(now: datetime.datetime) -> bool:
     return today.isoformat() <= RULES["daily_report_until"] or today.weekday() == 6
 
 
-def send(subject: str, body: str) -> None:
+def send(subject: str, page: str) -> None:
+    replies.graph("POST", "/me/sendMail", {"message": {
+        "subject": subject, "body": {"contentType": "HTML", "content": page},
+        "toRecipients": [{"emailAddress": {"address": os.environ["EMAIL_TO"]}}]}})
+
+
+def send_failure(body: str) -> None:
     import send_mail
 
-    send_mail.send_email(subject, body, [])
+    send_mail.send_email(f"{SUBJECT}: failed", body, [])
 
 
 # --- Main --------------------------------------------------------------------
@@ -641,28 +729,32 @@ def run(state: dict, dry: bool) -> None:
         log(f"{len(messages)} in Clutter: {sum(m['to'] == ARCHIVE for m in moves)} to Archive, {sum(m['to'] != ARCHIVE for m in moves)} to Inbox, "
             f"{waiting} waiting for a decision")
         if dry:
-            subject, body = report([{**m, "n": i} for i, m in enumerate(moves, 1)], state, [], 0, waiting)
-            print(f"Subject: {subject}\n\n{body}")
+            subject, body = report([{**m, "n": i} for i, m in enumerate(moves, 1)], state, [], 0,
+                                   [m for m in messages if m["id"] not in {x["id"] for x in moves}])
+            print(f"<!-- Subject: {subject} -->\n{body}")
             return
         unsubscribe_all(moves, state, now)
         errors = make_moves(moves, now)
         save(state)
     messages = list_clutter(scope)
     left = len(plan(messages, state))
-    waiting = len(messages) - left
+    moving = {m["id"] for m in plan(messages, state)}
+    waiting = [m for m in messages if m["id"] not in moving]
     try:  # a stopped sender can land in the Inbox instead; it's only read here
         for m in messages + list_folder("inbox", scope, now - datetime.timedelta(days=3)):
             check_net(m, state, now)
         sync_net(state)
     except (RuntimeError, OSError) as exc:
-        errors.append(f"Outlook rule not updated: {clean(str(exc))}")
+        errors.append(f"Outlook rule not updated: {exc}")
     save(state)
-    log(f"left in Clutter: {waiting} waiting for a decision, {left} stuck")
+    log(f"left in Clutter: {len(waiting)} waiting for a decision, {left} stuck")
     new = [e for e in ledger() if e["n"] > state["reported_to"]]
     if errors or left or report_due(now) or any(e["group"] == "skim" for e in new):
         send(*report(new, state, errors, left, waiting))
         state["reported_to"] = max((e["n"] for e in new), default=state["reported_to"])
         state["events"], state["last_report"] = [], now.isoformat()
+        for p in state["unsubscribed"].values():
+            p["told"] = True
         log(f"report sent, {len(new)} moves, {len(errors)} errors")
 
 
@@ -701,7 +793,7 @@ def main() -> int:
                     fix = ("\n\nThe Microsoft sign-in needs approving again. On the PC run:\n\n"
                            "`ssh -t mwilkie@192.168.15.30 /mnt/data/appdata/mail-cleaner/app/login.sh`")
                 try:
-                    send(f"{SUBJECT}: failed", f"The mail cleaner stopped: {clean(str(exc))}{fix}\n\n"
+                    send_failure(f"The mail cleaner stopped: {clean(str(exc))}{fix}\n\n"
                          "Log: `~/mail-cleaner.log` on wyse. You won't get another email until it has worked again.")
                 except (Exception, SystemExit) as exc2:
                     log(f"couldn't send the failure email: {exc2}")

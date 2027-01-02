@@ -15,6 +15,9 @@
   "skim": {
     "deals@example.com": "Example deals"
   },
+  "rule": {
+    "loud@example.com": "Example loud sender"
+  },
   "manual_unsubscribe": {
     "store_news@amazon.com": "in Amazon's email settings, so order emails stay on",
     "no-reply@is.email.nextdoor.com": "in Nextdoor's notification settings, so the events email stays on"
