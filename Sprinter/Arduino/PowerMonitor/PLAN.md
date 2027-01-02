@@ -93,7 +93,7 @@ Compare the SOKs, the shunt and the charger to catch something wrong (owner: "se
 - Each check is reported as **the fault, then the evidence** (owner, 2027-01-01): "Bat2 bad connection: gave 18% of a 9.1 A load (normal 42-75%); reads +45 mV vs Bat1 under load, +12 at rest".
 - Screen: a warning triangle with "!" left of the BT icon, yellow or red (was a dot, then "!!"; owner 2027-01-01/02). Tap it (main or battery screen) for the **fault screen**: every active fault, red first, its name in its color and the evidence under it; a tap goes back, as does 2 minutes. The battery screen's title row also names the worst fault ("Bat2 bad connection +1").
 - Papertrail: `Check: worst=<level> active=<id>:<level>,...` on every change and every 10 min (first one a minute after boot); `Check: <id> <level> <fault> | <evidence>` when one changes, and again for each active one every 10 min so wyse always has fresh evidence; `Check values: ...` every 10 min with the raw differences, to review the thresholds.
-- wyse: `Wyse5070DebSetup/setup-van-checks.sh` relays the latest summary to MQTT every 10 min; HA `sensor.van_battery_checks` (packages/van_power_checks.yaml) sends one phone alert per red episode; `home_health_check.py` "Van batteries" lists yellow in the Sunday email. The van is online on trips and offline while parked (owner), so this works when it matters and is quiet otherwise.
+- wyse: the board POSTs the state over HTTPS on every change and every 10 min (see "Plan: van to wyse over DuckDNS"; until 2027-01-02 `Wyse5070DebSetup/setup-van-checks.sh` relayed it from Papertrail); HA `sensor.van_battery_checks` (packages/van_power_checks.yaml) sends one phone alert per red episode; `home_health_check.py` "Van batteries" lists yellow in the Sunday email. The van is online on trips and offline while parked (owner), so this works when it matters and is quiet otherwise.
 
 **History used** (measured: Papertrail archives 2026-12-16 to 2027-01-01, 1,122 `Status:` snapshots, 377 with `Gauge` volts; script on wyse `/mnt/data/tmp/pm-history/analyze.py`):
 - Bat1 - Bat2 volts, both under 1 A: median 15 mV, p95 21 mV. Everything over 50 mV (max 136) was at full, 14.4-14.5 V, where the batteries part normally. So volts checks only run below 13.6 V.
@@ -134,7 +134,7 @@ Compare the SOKs, the shunt and the charger to catch something wrong (owner: "se
 - `solar` **Solar panel disconnected** (panel under 5 V) or **Solar not charging** (over 16 V, under 0.2 A, not full, no alternator), for 20 min between 10:00 and 15:00 local, only when the clock is set (yellow). Register 0x0107 unconfirmed, logged as `solarV=`. Parked in a garage during a trip would show "disconnected".
 
 **Flashed 2027-01-02** (build of 7c2897ce, 1,203,617 bytes, 91 %) at the PC bench: boots, WiFi, `Check: worst=` a minute after boot (measured). Seen on the screen: a yellow fault mark for "gone quiet" (owner photo, previous build's "!!"). Not yet checked: the triangle on screen, a tap opening the fault screen, the "nothing heard" case (due ~40 min after boot), and everything at the van.
-## Plan: van to wyse over DuckDNS, not Papertrail (2027-01-02, set up; parallel run)
+## Plan: van to wyse over DuckDNS, not Papertrail (2027-01-02, done; relay retired)
 Why: the faults now reach HA through Papertrail (the wyse relay searches it every 10 min). Its cost isn't known (the API won't show usage for accounts moved to SolarWinds Observability), and the TripDisplay's planned Tailscale route never worked: the van's GL-X750 isn't on the tailnet (checked 2027-01-02) and GL.iNet lists the X750 as not supporting Tailscale. One route for both van boards replaces both. Owner: no encryption needed, but no spam or bots on wyse.
 
 **Shape** (the pattern wyse already uses for the MCP servers: DuckDNS -> pfSense -> Caddy, secret path, 404 for everything else)
@@ -151,7 +151,7 @@ Why: the faults now reach HA through Papertrail (the wyse relay searches it ever
 
 **Set up (2027-01-02)** -- decided: HTTPS on 443 (no router change), host `wilkiefamily.duckdns.org` (the existing one, no new cert).
 - wyse: `VAN_TOKEN` (64 hex) in `/mnt/data/appdata/caddy/.env`, made by `setup-caddy.sh`; route `/van/{$VAN_TOKEN}/*` in the Caddyfile. Caddy drops `X-Forwarded-For` for HA (no `trusted_proxies`, it would answer 400). Rollback copies: `/mnt/data/appdata/caddy/rollback-202701012141/`.
-- HA (`homeassistant-config/packages/van_power_checks.yaml`): webhook `van_powermonitor_checks` (POST, local only) republishes to `van/powermonitor/checks_direct` = `sensor.van_battery_checks_direct`. **Parallel run:** alerts, email and dashboard still use the relay's `sensor.van_battery_checks`; move them to the direct one after a trip where both agree.
+- HA (`homeassistant-config/packages/van_power_checks.yaml`): webhook `van_powermonitor_checks` (POST, local only) publishes to `van/powermonitor/checks` = `sensor.van_battery_checks` (alert, Sunday email, dashboard unchanged). A parallel run on `checks_direct` was planned until a trip; the owner retired the relay the same day (2027-01-02) instead, so the two routes were never compared on a trip.
 - PowerMonitor: `src/wifi/CheckReporter` POSTs `HealthChecks::buildReport()` (the relay's JSON; `logged` = board UTC) on every summary (each change and every 10 min), retrying every minute with the latest until it gets 2xx. URL in gitignored `src/wifi/VanConfig.h` (template `VanConfig.example.h`). Flash 92 % (1,207,269 bytes).
 - TripDisplay: `TRIPTRACKER_URL_BASE` in its gitignored `secrets.h` (`https://wilkiefamily.duckdns.org/van/<token>`), HTTPS without a certificate check, task stack 8 KB -> 12 KB for TLS. Builds (93 %, +780 bytes). **Not flashed:** needs the board on USB.
 
@@ -165,9 +165,9 @@ Why: the faults now reach HA through Papertrail (the wyse relay searches it ever
 - TripDisplay on the board (flash, then see positions arrive in TripTracker); whether it has other problems is still unknown.
 - Whether the 8 s HTTPS request ever stalls the PowerMonitor's loop on a slow cellular link (the BLE stack runs in its own task; the screen would pause).
 
-**Still to do**
-1. After a trip where both agree: point the alert, Sunday email and dashboard at `sensor.van_battery_checks_direct` (or publish the webhook to `van/powermonitor/checks`).
-2. Retire the Papertrail relay (`setup-van-checks.sh`, cron line, dashboard card, README row). Papertrail stays for logs.
+**Done 2027-01-02 (owner: "turn off papertrail path")**
+- Relay out of crontab (`setup-van-checks.sh --remove`; re-run the script to bring it back). Its files stay in `/mnt/data/appdata/van-checks/`. Papertrail stays for logs.
+- Webhook now publishes to `van/powermonitor/checks`; the `checks_direct` sensor is gone. Dashboard card and README row updated.
 
 ## Shunt drop-outs at the bench (2027-01-02, open)
 Measured from Papertrail, board on the PC bench, the other three devices out of range:

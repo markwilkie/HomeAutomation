@@ -1,6 +1,9 @@
 # Van PowerMonitor health checks: the board compares the SOK batteries, the SmartShunt and
-# the Renogy charger (Sprinter/Arduino/PowerMonitor/PLAN.md "Health checks") and logs to
-# Papertrail; wyse relays the latest state to MQTT every 10 min (../../setup-van-checks.sh).
+# the Renogy charger (Sprinter/Arduino/PowerMonitor/PLAN.md "Health checks") and POSTs the
+# state over HTTPS to https://wilkiefamily.duckdns.org/van/<VAN_TOKEN>/checks on every change
+# and every 10 min; Caddy (../../setup-caddy.sh) hands it to the webhook below, which
+# publishes it to MQTT van/powermonitor/checks. (Until 2027-01-02 a wyse job relayed it from
+# Papertrail instead: setup-van-checks.sh, now --remove'd.)
 #
 # State: green / yellow / red. Attributes: active = {check id: level}, detail = {check id:
 # fault, e.g. "Bat2 bad connection"}, evidence = {check id: why}, logged = when the board
@@ -11,9 +14,8 @@
 # Yellow = Sunday email only (home_health_check.py), never an alert.
 #
 # Not retained (an old red must not return after an HA restart): after a restart the sensor
-# is unknown until the next relay run, at most 10 min.
-# expire_after 40 min: the board logs every 10 min and the relay runs every 10 min, so
-# longer = the van isn't online (normal: HA only hears it on trips, owner 2027-01-01), shown
+# is unknown until the board's next post, at most 10 min.
+# expire_after 40 min: the board posts every 10 min, so longer = the van isn't online (normal: HA only hears it on trips, owner 2027-01-01), shown
 # as unavailable; that neither alerts nor re-arms.
 
 mqtt:
@@ -33,27 +35,8 @@ mqtt:
       identifiers: [van_powermonitor]
       name: Van PowerMonitor
       manufacturer: Wireless-Tag
-      model: WT32-SC01 Plus (SOKs + SmartShunt + Renogy BT-2), via Papertrail
+      model: WT32-SC01 Plus (SOKs + SmartShunt + Renogy BT-2), via HTTPS webhook
 
-  # Direct route (2027-01-02, parallel run): the board POSTs the same JSON to
-  # https://wilkiefamily.duckdns.org/van/<VAN_TOKEN>/checks; Caddy hands it to the
-  # webhook below, which republishes it here. Not used for alerts yet: after a trip
-  # where this and the Papertrail sensor agree, the alert moves to it and the relay retires
-  # (PowerMonitor PLAN.md "Plan: van to wyse over DuckDNS").
-  # The board posts on every change and every 10 min, so expire_after matches the relay's.
-  - name: Van battery checks (direct)
-    unique_id: van_battery_checks_direct
-    default_entity_id: sensor.van_battery_checks_direct
-    state_topic: van/powermonitor/checks_direct
-    value_template: "{{ value_json.worst }}"
-    json_attributes_topic: van/powermonitor/checks_direct
-    json_attributes_template: >-
-      {{ {'active': value_json.active, 'detail': value_json.detail, 'evidence': value_json.evidence | default({}),
-          'logged': value_json.logged} | to_json }}
-    icon: mdi:car-battery
-    expire_after: 2400
-    device:
-      identifiers: [van_powermonitor]
 
 input_boolean:
   alert_sent_van_battery:
@@ -61,7 +44,7 @@ input_boolean:
     icon: mdi:bell-check
 
 automation:
-  # The board's direct POST (via Caddy, so it arrives from 127.0.0.1: local_only holds).
+  # The board's POST (via Caddy, so it arrives from 127.0.0.1: local_only holds).
   - id: van_checks_webhook
     alias: "Van: PowerMonitor checks webhook"
     mode: queued
@@ -75,7 +58,7 @@ automation:
     actions:
       - action: mqtt.publish
         data:
-          topic: van/powermonitor/checks_direct
+          topic: van/powermonitor/checks
           payload: "{{ trigger.json | to_json }}"
 
   - id: van_alert_battery_check_red

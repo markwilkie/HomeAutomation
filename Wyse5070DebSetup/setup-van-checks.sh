@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 #
-# setup-van-checks.sh
+# setup-van-checks.sh -- RETIRED 2027-01-02 (owner): the board now POSTs its checks straight
+# to HA over HTTPS (setup-caddy.sh /van/<VAN_TOKEN>/checks, van_power_checks.yaml webhook).
+# Removed from crontab with --remove; files kept so re-running this script restores it.
+#
 # Every 10 minutes, relay the van PowerMonitor's health checks from Papertrail to MQTT
 # (van/powermonitor/checks), for HA's red phone alert and the Sunday email's yellow list.
 # How it works: van-checks/van_checks_relay.py; the checks themselves:
@@ -15,12 +18,19 @@
 #
 #   ./setup-van-checks.sh          # install/refresh: MQTT user, script, crontab, one run now
 #   ./setup-van-checks.sh --run    # run the relay once (what cron calls)
+#   ./setup-van-checks.sh --remove # take it out of crontab (the relay files stay)
 
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 APP_DIR="/mnt/data/appdata/van-checks"
 LOG="${HOME}/van-checks.log"
+
+if [ "${1:-}" == "--remove" ]; then
+  { crontab -l 2>/dev/null | grep -v -e "setup-van-checks.sh" -e "^# van-checks:" || true; } | crontab -
+  echo "==> van-checks removed from crontab:"; crontab -l | grep -c "setup-van-checks.sh" || true
+  exit 0
+fi
 
 if [ "${1:-}" == "--run" ]; then
   # Keep the log short: the last 2000 lines
