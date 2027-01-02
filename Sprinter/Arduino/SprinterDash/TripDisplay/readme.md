@@ -177,7 +177,7 @@ The PCF8523 real-time clock starts at its default epoch (Jan 1, 2000, 00:00:00) 
 ## GPS Tracking & TripTracker Integration
 
 ### Overview
-The system logs GPS position data to the ESP32's flash storage (LittleFS) as standard GPX files, and uploads positions directly to [TripTracker](https://github.com/markwilkie/TripTracker)'s own ingestion API when connectivity is available. The plan was to reach the home server over a Tailscale tunnel, with the van's GL-iNet GL-X750 travel router as a tailnet node, so the ESP32 would POST to the server's Tailscale IP like any LAN address, with no port-forwarding, DDNS, or public exposure. **Not working (owner, 2027-01-02):** the Tailscale tunnel was only the plan. The van's GL-X750 isn't on the tailnet (checked 2027-01-02: wyse sees only itself, the Pixel and the PC), and GL.iNet lists the X750 as not supporting Tailscale on 4.x firmware. So uploads to TripTracker don't arrive. Replacement planned: posting to TripTracker through DuckDNS and Caddy, shared with the PowerMonitor (`../../PowerMonitor/PLAN.md`, "Plan: van to wyse over DuckDNS"). (This replaced an earlier design that relayed through a separate Traccar server; TripTracker does its own complete home-geofence trip detection from the raw position stream, so there's no trip-boundary state to track in firmware at all anymore - every point is just reported as it comes in.)
+The system logs GPS position data to the ESP32's flash storage (LittleFS) as standard GPX files, and uploads positions directly to [TripTracker](https://github.com/markwilkie/TripTracker)'s own ingestion API when connectivity is available. The plan was to reach the home server over a Tailscale tunnel, with the van's GL-iNet GL-X750 travel router as a tailnet node, so the ESP32 would POST to the server's Tailscale IP like any LAN address, with no port-forwarding, DDNS, or public exposure. **Not working (owner, 2027-01-02):** the Tailscale tunnel was only the plan. The van's GL-X750 isn't on the tailnet (checked 2027-01-02: wyse sees only itself, the Pixel and the PC), and GL.iNet lists the X750 as not supporting Tailscale on 4.x firmware. So uploads to TripTracker didn't arrive. **Replaced (2027-01-02):** the board now posts over HTTPS to `https://wilkiefamily.duckdns.org/van/<VAN_TOKEN>/api/v1/positions`, which Caddy on wyse passes to TripTracker (shared with the PowerMonitor: `../../PowerMonitor/PLAN.md`, "Plan: van to wyse over DuckDNS"). Built, not yet flashed or seen working on a trip. (This replaced an earlier design that relayed through a separate Traccar server; TripTracker does its own complete home-geofence trip detection from the raw position stream, so there's no trip-boundary state to track in firmware at all anymore - every point is just reported as it comes in.)
 
 ### I2C Bus
 All sensors share a single I2C bus:
@@ -206,7 +206,7 @@ TEL0157 GPS  ──→ lat/lon          ─┐
 MPL3115A2   ──→ elevation (feet)  ├──→ TrackLogger ──→ LittleFS (/tracks/*.gpx)
 OBD-II/CAN  ──→ speed (mph)      │                         │
 PCF8523 RTC ──→ timestamp        ─┘                         │
-                                              Connected? ──→ TripTrackerUploader ──→ TripTracker (via Tailscale)
+                                              Connected? ──→ TripTrackerUploader ──→ TripTracker (HTTPS via DuckDNS + Caddy)
                                                          └──→ ElevationAPI  ──→ barometer offset ──→ EEPROM
 ```
 
@@ -225,13 +225,13 @@ PCF8523 RTC ──→ timestamp        ─┘                         │
 
 ### TripTracker Upload (TripTrackerUploader)
 - **Protocol**: plain JSON over HTTP, matching TripTracker's own ingestion API (`POST /api/v1/positions` and `/api/v1/positions/batch`), authenticated with an `X-Device-Key` header
-- **Transport**: planned as a Tailscale tunnel through the van's GL-iNet GL-X750 - not a public address, no port-forwarding. Not working: the X750 isn't on the tailnet (see above)
+- **Transport**: HTTPS to `wilkiefamily.duckdns.org` (no certificate check), Caddy passes `/van/<VAN_TOKEN>/api/v1/positions*` to TripTracker; every other path is 404. (The Tailscale tunnel first planned never worked, see above.)
 - **Live mode**: sends current position every 30 seconds when connected
 - **Batch mode**: when connectivity returns after being offline, uploads buffered GPX files as JSON array POSTs to `/positions/batch` (up to `BATCH_POINTS_PER_UPLOAD` = 20 points per call, to keep each main-loop iteration bounded), then deletes the file after upload
 - **Error handling**: on HTTP failure, pauses batch uploads for 60 seconds before retrying
 - **Timestamp**: sent as a plain Unix timestamp number (`recorded_at`) - TripTracker's ingestion schema accepts this directly, no ISO8601 formatting needed on-device
 - **Configuration**: edit defines in `secrets.h` (see `secrets.h.example`):
-  - `TRIPTRACKER_HOST` — the home server's Tailscale IP or MagicDNS name
+  - `TRIPTRACKER_URL_BASE` — `https://wilkiefamily.duckdns.org/van/<VAN_TOKEN>`; the token is `VAN_TOKEN` in `/mnt/data/appdata/caddy/.env` on wyse (without it the code falls back to `http://TRIPTRACKER_HOST:TRIPTRACKER_PORT`)
   - `TRIPTRACKER_PORT` — TripTracker's port (8000)
   - `TRIPTRACKER_DEVICE_KEY` — the device's API key, issued from TripTracker's `/admin/devices` page
 

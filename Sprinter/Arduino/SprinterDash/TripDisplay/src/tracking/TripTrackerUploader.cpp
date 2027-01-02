@@ -4,12 +4,16 @@
 #include "RTClib.h"
 #include "../Globals.h"
 #include "../../secrets.h"
+#include <WiFiClientSecure.h>
 
 //
 // TripTrackerUploader.cpp - Sends telemetry straight to TripTracker's own
-// ingestion API over a Tailscale tunnel.
+// ingestion API on wyse, over the internet: Caddy on wilkiefamily.duckdns.org
+// passes /van/<VAN_TOKEN>/api/v1/positions* to TripTracker (setup-caddy.sh;
+// PowerMonitor PLAN.md "Plan: van to wyse over DuckDNS"). The Tailscale tunnel
+// this first planned never worked: the van's GL-X750 can't run Tailscale.
 //
-// POST http://TRIPTRACKER_HOST:TRIPTRACKER_PORT/api/v1/positions
+// POST TRIPTRACKER_URL_BASE/api/v1/positions
 // Header: X-Device-Key: TRIPTRACKER_DEVICE_KEY
 // Body: {"recorded_at": <unix ts>, "lat":.., "lon":.., "elevation_m":..,
 //        "speed_mps":.., "ignition":.., "engine_miles":..}
@@ -17,15 +21,36 @@
 // recorded_at is sent as a plain Unix timestamp (number, not an ISO8601
 // string) - TripTracker's Pydantic schema accepts either.
 //
+// HTTPS without checking the certificate: the token in the path (and the
+// device key) keep bots out; TLS only keeps them out of plain sight.
+//
+
+#ifndef TRIPTRACKER_URL_BASE   // Older secrets.h: plain http to host:port
+#define TRIPTRACKER_STR2(x) #x
+#define TRIPTRACKER_STR(x) TRIPTRACKER_STR2(x)
+#define TRIPTRACKER_URL_BASE "http://" TRIPTRACKER_HOST ":" TRIPTRACKER_STR(TRIPTRACKER_PORT)
+#endif
+
+static void beginRequest(HTTPClient &http, WiFiClientSecure &tls, WiFiClient &plain, const char *url)
+{
+    if (strncmp(url, "https://", 8) == 0)
+    {
+        tls.setInsecure();
+        http.begin(tls, url);
+    }
+    else
+        http.begin(plain, url);
+}
 
 void TripTrackerUploader::init(TrackLogger *_trackLogger)
 {
     trackLoggerPtr = _trackLogger;
 
     _requestQueue = xQueueCreate(TRIPTRACKER_QUEUE_SIZE, sizeof(PositionRequest));
-    xTaskCreatePinnedToCore(backgroundTask, "TripTrackerHTTP", 8192, this, 1, &_taskHandle, 0);
+    xTaskCreatePinnedToCore(backgroundTask, "TripTrackerHTTP", 12288, this, 1, &_taskHandle, 0);
 
-    logger.log(INFO, "TripTrackerUploader ready (async) -> %s:%d", TRIPTRACKER_HOST, TRIPTRACKER_PORT);
+    // Not the URL: it carries the token, and these logs go to Papertrail
+    logger.log(INFO, "TripTrackerUploader ready (async) -> %s", strncmp(TRIPTRACKER_URL_BASE, "https://", 8) == 0 ? "wyse over https" : "plain http");
 }
 
 // ---- Background task running on Core 0 ----
@@ -107,11 +132,13 @@ bool TripTrackerUploader::sendPosition(const PositionRequest &req)
     String body;
     serializeJson(doc, body);
 
-    char url[128];
-    snprintf(url, sizeof(url), "http://%s:%d/api/v1/positions", TRIPTRACKER_HOST, TRIPTRACKER_PORT);
+    char url[192];
+    snprintf(url, sizeof(url), "%s/api/v1/positions", TRIPTRACKER_URL_BASE);
 
+    WiFiClientSecure tls;
+    WiFiClient plain;
     HTTPClient http;
-    http.begin(url);
+    beginRequest(http, tls, plain, url);
     http.addHeader("Content-Type", "application/json");
     http.addHeader("X-Device-Key", TRIPTRACKER_DEVICE_KEY);
     http.setTimeout(5000);
@@ -123,7 +150,7 @@ bool TripTrackerUploader::sendPosition(const PositionRequest &req)
         logger.log(VERBOSE, "TripTracker send OK (total: %d)", uploadedCount + 1);
         return true;
     }
-    logger.log(WARNING, "TripTracker upload failed: HTTP %d  URL: %s  body: %s", httpCode, url, body.c_str());
+    logger.log(WARNING, "TripTracker upload failed: HTTP %d  body: %s", httpCode, body.c_str());
     return false;
 }
 
@@ -233,11 +260,13 @@ void TripTrackerUploader::uploadBuffered()
     String body;
     serializeJson(doc, body);
 
-    char url[128];
-    snprintf(url, sizeof(url), "http://%s:%d/api/v1/positions/batch", TRIPTRACKER_HOST, TRIPTRACKER_PORT);
+    char url[192];
+    snprintf(url, sizeof(url), "%s/api/v1/positions/batch", TRIPTRACKER_URL_BASE);
 
+    WiFiClientSecure tls;
+    WiFiClient plain;
     HTTPClient http;
-    http.begin(url);
+    beginRequest(http, tls, plain, url);
     http.addHeader("Content-Type", "application/json");
     http.addHeader("X-Device-Key", TRIPTRACKER_DEVICE_KEY);
     http.setTimeout(10000);
