@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Empties Mark's Clutter folder every day, and emails a full account of it.
 
-Clutter is the only folder it takes mail from, and it's empty after every run
-(user, 2027-01-02). Each email goes one of two ways:
+Clutter is the only folder it takes mail from. After every run it holds only
+mail from senders waiting for Mark's decision (user, 2027-01-02). The rest:
   stop     unsubscribe once (one-click only), move to Archive
-  rescue   move to the Inbox: everything else, including undecided senders
+  rescue   move to the Inbox; also mail that isn't bulk, such as a person's
 Groups are in config/mail_rules.json, plus rules Mark adds by replying to the
 report. "protect" senders are always rescued; replies can't change that. New
 bulk senders get a suggestion from Azure OpenAI, which only picks a group
@@ -144,10 +144,14 @@ def group_of(addr: str, user_rules: dict) -> str | None:
 
 
 def plan(messages: list[dict], state: dict) -> list[dict]:
-    """Every message with its group and destination: Archive for stop, the Inbox for all else."""
+    """Messages to move, with group and destination: Archive for stop, the Inbox
+    for rescue and non-bulk mail. Undecided bulk senders are left out. Run after suggest()."""
     moves = []
     for m in messages:
-        stop = group_of(m["from"], state["rules"]) == "stop"
+        group = group_of(m["from"], state["rules"])
+        if group is None and m["from"] not in state["not_bulk"]:
+            continue
+        stop = group == "stop"
         moves.append({**m, "group": "stop" if stop else "rescue", "to": ARCHIVE if stop else "inbox"})
     return moves
 
@@ -444,7 +448,8 @@ def clean(text: str) -> str:
     return text.replace("://", ":&#47;&#47;")
 
 
-def report(moved: list[dict], state: dict, errors: list[str], left: int = 0) -> tuple[str, str]:
+def report(moved: list[dict], state: dict, errors: list[str], left: int = 0,
+           waiting: int = 0) -> tuple[str, str]:
     """(subject, Markdown)."""
     asked = [(a, s) for a, s in state["asked"].items() if group_of(a, state["rules"]) is None]
     clicks = [e for e in state["events"] if e.startswith("**Needs your click")]
@@ -456,11 +461,13 @@ def report(moved: list[dict], state: dict, errors: list[str], left: int = 0) -> 
         bits.insert(0, f"{left} STUCK IN CLUTTER")
     if need:
         bits.append(f"{need} need{'s' if need == 1 else ''} you")
-    out = [f"{left} emails are still in Clutter; see Errors." if left else "Clutter is empty.", ""]
+    out = [f"{left} emails are stuck in Clutter; see Errors." if left else
+           f"Clutter holds only the {waiting} email{'s' if waiting != 1 else ''} waiting for your decision." if waiting else
+           "Clutter is empty.", ""]
     if asked or clicks:
         out += ["## Needs you", ""] + [f"- {c}" for c in clicks]
         if asked:
-            out.append("- These senders go to the Inbox until you decide:")
+            out.append("- Mail from these senders stays in Clutter until you decide:")
         out += [f"- **{clean(s['name'])}**: suggest {s['group']} ({clean(s['why'])}). Reply `{s['group']} {a}`"
                 for a, s in asked[:20]]
         if len(asked) > 20:
@@ -502,30 +509,31 @@ def run(state: dict, dry: bool) -> None:
         if PAUSED.exists():
             log("paused")
             return
-    messages, errors = list_clutter(scope), []
+    errors: list[str] = []
     for _ in range(MAX_PASSES):
-        if not messages:
-            break
+        messages = list_clutter(scope)
         state["senders"].update({m["from"]: m["name"] for m in messages if m["from"]})
-        moves = plan(messages, state)
         suggest(messages, state, scope)
-        log(f"{len(messages)} in Clutter: {sum(m['to'] == ARCHIVE for m in moves)} to Archive, {sum(m['to'] != ARCHIVE for m in moves)} to Inbox")
+        moves = plan(messages, state)
+        waiting = len(messages) - len(moves)
+        if not moves and not dry:
+            break
+        log(f"{len(messages)} in Clutter: {sum(m['to'] == ARCHIVE for m in moves)} to Archive, {sum(m['to'] != ARCHIVE for m in moves)} to Inbox, "
+            f"{waiting} waiting for a decision")
         if dry:
-            subject, body = report([{**m, "n": i} for i, m in enumerate(moves, 1)], state, [])
+            subject, body = report([{**m, "n": i} for i, m in enumerate(moves, 1)], state, [], 0, waiting)
             print(f"Subject: {subject}\n\n{body}")
             return
         unsubscribe_all(moves, state, now)
         errors = make_moves(moves, now)
         save(state)
-        messages = list_clutter(scope)
-    if dry:
-        print("Clutter is already empty.")
-        return
-    left = len(messages)
-    log(f"{left} left in Clutter")
+    messages = list_clutter(scope)
+    left = len(plan(messages, state))
+    waiting = len(messages) - left
+    log(f"left in Clutter: {waiting} waiting for a decision, {left} stuck")
     if errors or left or report_due(now):
         new = [e for e in ledger() if e["n"] > state["reported_to"]]
-        send(*report(new, state, errors, left))
+        send(*report(new, state, errors, left, waiting))
         state["reported_to"] = max((e["n"] for e in new), default=state["reported_to"])
         state["events"], state["last_report"] = [], now.isoformat()
         log(f"report sent, {len(new)} moves, {len(errors)} errors")

@@ -31,10 +31,21 @@ def moved(m, state=None):
     return [(x["group"], x["to"]) for x in cleaner.plan([m], state or cleaner.load())]
 
 
-def test_everything_leaves_clutter():
+def test_decided_senders_leave_clutter():
     assert moved(msg("hello@historyfacts.com")) == [("stop", "archive")]
-    for addr in ("googleplay-noreply@google.com", "email@email.monarch.com", "auto-confirm@amazon.com", "friend@example.org", ""):
+    for addr in ("googleplay-noreply@google.com", "email@email.monarch.com", "auto-confirm@amazon.com", ""):
         assert moved(msg(addr)) == [("rescue", "inbox")]
+
+
+def test_undecided_bulk_senders_stay_but_people_go_to_the_inbox(monkeypatch):
+    monkeypatch.setattr(cleaner, "headers_of", lambda mid, scope: {"list-unsubscribe": "x"} if mid == "shop" else {})
+    monkeypatch.setattr(cleaner, "ask_model", lambda s: [])
+    state = cleaner.load()
+    mail = [msg("new@shop.com", id="shop"), msg("friend@example.org", id="friend"), msg("weekly@example.com", id="ask")]
+    cleaner.suggest(mail, state, "")
+    assert [(m["id"], m["to"]) for m in cleaner.plan(mail, state)] == [("friend", "inbox")]
+    cleaner.apply([("stop", "new@shop.com")], state)
+    assert [(m["id"], m["to"]) for m in cleaner.plan(mail, state)] == [("shop", "archive"), ("friend", "inbox")]
 
 
 def test_protected_beats_everything():
@@ -127,7 +138,7 @@ def fake_mailbox(monkeypatch, clutter, arrives_later=(), stuck=()):
         return {}
 
     monkeypatch.setattr(cleaner, "handle_replies", lambda s: None)
-    monkeypatch.setattr(cleaner, "suggest", lambda *_: None)
+    monkeypatch.setattr(cleaner, "suggest", lambda ms, state, scope: state["not_bulk"].extend(m["from"] for m in ms))
     monkeypatch.setattr(cleaner, "unsubscribe_all", lambda *_: None)
     monkeypatch.setattr(cleaner, "list_clutter", lambda scope: list(clutter))
     monkeypatch.setattr(cleaner, "graph", graph)
@@ -135,7 +146,7 @@ def fake_mailbox(monkeypatch, clutter, arrives_later=(), stuck=()):
     return sent
 
 
-def test_run_empties_clutter_even_when_mail_arrives_meanwhile(monkeypatch):
+def test_run_clears_clutter_even_when_mail_arrives_meanwhile(monkeypatch):
     clutter = [msg("hello@historyfacts.com", id="a"), msg("friend@example.org", id="b")]
     sent = fake_mailbox(monkeypatch, clutter, arrives_later=[msg("new@example.org", id="c")])
     cleaner.run(cleaner.load(), dry=False)
