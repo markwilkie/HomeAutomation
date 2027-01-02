@@ -35,12 +35,49 @@ mqtt:
       manufacturer: Wireless-Tag
       model: WT32-SC01 Plus (SOKs + SmartShunt + Renogy BT-2), via Papertrail
 
+  # Direct route (2027-01-02, parallel run): the board POSTs the same JSON to
+  # https://wilkiefamily.duckdns.org/van/<VAN_TOKEN>/checks; Caddy hands it to the
+  # webhook below, which republishes it here. Not used for alerts yet: after a trip
+  # where this and the Papertrail sensor agree, the alert moves to it and the relay retires
+  # (PowerMonitor PLAN.md "Plan: van to wyse over DuckDNS").
+  # The board posts on every change and every 10 min, so expire_after matches the relay's.
+  - name: Van battery checks (direct)
+    unique_id: van_battery_checks_direct
+    default_entity_id: sensor.van_battery_checks_direct
+    state_topic: van/powermonitor/checks_direct
+    value_template: "{{ value_json.worst }}"
+    json_attributes_topic: van/powermonitor/checks_direct
+    json_attributes_template: >-
+      {{ {'active': value_json.active, 'detail': value_json.detail, 'evidence': value_json.evidence | default({}),
+          'logged': value_json.logged} | to_json }}
+    icon: mdi:car-battery
+    expire_after: 2400
+    device:
+      identifiers: [van_powermonitor]
+
 input_boolean:
   alert_sent_van_battery:
     name: "Alert sent: van battery check red"
     icon: mdi:bell-check
 
 automation:
+  # The board's direct POST (via Caddy, so it arrives from 127.0.0.1: local_only holds).
+  - id: van_checks_webhook
+    alias: "Van: PowerMonitor checks webhook"
+    mode: queued
+    triggers:
+      - trigger: webhook
+        webhook_id: van_powermonitor_checks
+        allowed_methods: [POST]
+        local_only: true
+    conditions:
+      - "{{ trigger.json is defined and trigger.json.worst in ['green', 'yellow', 'red'] }}"
+    actions:
+      - action: mqtt.publish
+        data:
+          topic: van/powermonitor/checks_direct
+          payload: "{{ trigger.json | to_json }}"
+
   - id: van_alert_battery_check_red
     alias: "Van alert: battery check red"
     mode: queued

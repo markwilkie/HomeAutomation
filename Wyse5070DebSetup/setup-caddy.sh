@@ -11,7 +11,9 @@
 # MCP server (restaurant-finder repo, deploy/setup-mcp-gateway-restaurants.sh,
 # port 8605), WhatsApp (setup-mcp-gateway-whatsapp.sh, port 8606), and texts
 # (setup-openmessage.sh's read-only texts-mcp, port 8607), and Kindle highlights
-# (kindle-highlights repo, deploy/setup-kindle-highlights.sh, port 8608).
+# (kindle-highlights repo, deploy/setup-kindle-highlights.sh, port 8608), and the
+# Sprinter van boards (/van/<VAN_TOKEN>/: PowerMonitor checks -> HA webhook,
+# TripDisplay positions -> TripTracker :8000).
 #
 # Runs via Docker (network_mode: host, matching this repo's convention for
 # most services) rather than an OS package install -- this host's operator
@@ -58,6 +60,12 @@ if [ ! -f "${ENV_FILE}" ]; then
   chmod 600 "${ENV_FILE}"
 else
   echo "==> Reusing existing MCP_AUTH_TOKEN from ${ENV_FILE}"
+fi
+# Van boards (Sprinter PowerMonitor + TripDisplay) get their own token, so a
+# leaked van URL never opens the MCP gateways. Added to an existing .env once.
+if ! grep -q '^VAN_TOKEN=' "${ENV_FILE}"; then
+  echo "==> Generating VAN_TOKEN (first run only)"
+  echo "VAN_TOKEN=$(openssl rand -hex 32)" >> "${ENV_FILE}"
 fi
 
 # ---- Caddyfile --------------------------------------------------------
@@ -129,6 +137,26 @@ ${DOMAIN} {
 		}
 	}
 
+	# Sprinter van boards over the van's cellular WiFi (no Tailscale on the
+	# GL-X750). Only two endpoints; anything else under the token is 404.
+	#   /checks: PowerMonitor health checks -> HA webhook (local_only; Caddy is
+	#     127.0.0.1). HA has no trusted_proxies, so drop X-Forwarded-For or it 400s.
+	#   /api/v1/positions*: TripDisplay GPS points -> TripTracker (device key checked there).
+	handle_path /van/{\$VAN_TOKEN}/* {
+		handle /checks {
+			rewrite * /api/webhook/van_powermonitor_checks
+			reverse_proxy 127.0.0.1:8123 {
+				header_up -X-Forwarded-For
+			}
+		}
+		handle /api/v1/positions* {
+			reverse_proxy 127.0.0.1:8000
+		}
+		handle {
+			respond "Not found" 404
+		}
+	}
+
 	handle {
 		respond "Not found" 404
 	}
@@ -189,5 +217,6 @@ echo "    https://${DOMAIN}/restaurants/${TOKEN}/mcp"
 echo "    https://${DOMAIN}/whatsapp/${TOKEN}/mcp"
 echo "    https://${DOMAIN}/texts/${TOKEN}/mcp"
 echo "    https://${DOMAIN}/kindle/${TOKEN}/mcp"
+echo "    van boards: https://${DOMAIN}/van/$(grep VAN_TOKEN ${ENV_FILE} | cut -d= -f2)/{checks,api/v1/positions}"
 echo ""
 echo "    Requires ports 80 + 443 forwarded from pfSense to 192.168.15.30."
