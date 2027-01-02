@@ -31,7 +31,7 @@
  * TOUCH REGIONS (detected by is*Region methods):
  * - isBLERegion: Top-right corner for BLE toggle
  * - isVanRegion: Van/solar icons for BT2 detail screen
- * - isBatteryRegion: Battery bars or icon, switches one battery <-> Bat1/Bat2
+ * - isBatteryRegion: Battery bars or icon, opens the battery screen
  * - isCenterRegion: Center area for screen reset (long touch)
  * 
  * COLOR CODING:
@@ -52,6 +52,7 @@
 #include "DisplayData.h"
 #include "../logging/logger.h"
 #include "../ble/BT2Reader.h"
+#include "../ble/SOKReader.h"
 
 //Screen
 extern Screen screen;
@@ -77,6 +78,8 @@ class Layout
         bool isBatteryRegion(int x,int y);   // Battery bars or battery icon
         bool isCenterRegion(int x, int y);
         void showBT2Detail(BT2Reader* bt2Reader);
+        void showBatteryDetail();                                       // Titles and labels, once
+        void updateBatteryDetail(SOKReader* sok1, SOKReader* sok2);     // Values, every DETAIL_REFRESH_TIME
         SparkLine<float> *getDaySparkPtr();
         SparkLine<float> *getNightSparkPtr();
 
@@ -87,7 +90,6 @@ class Layout
         float cTof(float c);
         uint16_t getStatusColor(DeviceStatus status);  // Get text color based on device status
         void updatePairView(bool pairOnline);
-        void updateSplitView(uint16_t sok1Color, uint16_t sok2Color);
 
         //Meters
         CircularMeter centerOutMeter;

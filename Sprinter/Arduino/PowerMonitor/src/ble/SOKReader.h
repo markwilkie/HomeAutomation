@@ -75,6 +75,10 @@ public:
 	int getRaw8() { return raw8; }                     // 0xF0 bytes 8-10, meaning unknown
 	int getRaw11() { return raw11; }                   // 0xF0 bytes 11-13, "capacity", not confirmed
 	void getProtectionFlags(char *hex);                // Needs 2*SOK_FLAG_BYTES+1 chars; "-" if none yet
+	// Cell voltages from the 0xF4 packet (after C2), as the sok-ble library reads them; unconfirmed on ours
+	boolean hasCells() { return cellsKnown; }
+	int getCellMv(int i) { return (i >= 0 && i < 4) ? cellMv[i] : 0; }
+	uint32_t getLastHeardMs() { return millis() - lastHeardTime; }
 
 	boolean isCurrent();
 	void resetStale();
@@ -101,6 +105,12 @@ private:
 	boolean mosKnown=false;
 	uint8_t protectionBytes[SOK_FLAG_BYTES];
 	int protectionLength=0;
+	uint8_t cellPacket[32];           // 0xCC 0xF4, kept apart so it doesn't overwrite 0xF3
+	volatile size_t cellPacketLength=0;
+	volatile bool newCellPacket=false;
+	int cellMv[4]={0,0,0,0};
+	boolean cellsKnown=false;
+	boolean cellsLogged=false;
 
 	//variables
 	long lastHeardTime;

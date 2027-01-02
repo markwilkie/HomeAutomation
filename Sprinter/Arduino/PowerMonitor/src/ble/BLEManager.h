@@ -24,7 +24,7 @@
  * 
  * SCENARIO A: Device never found by scanner (powered off, out of range)
  *   - Device stays offline, retry count increments each 30-second check
- *   - After 5 checks (~2.5 min), enters 30-minute backoff
+ *   - After 5 checks (~2.5 min), enters a 3-minute backoff (all four devices, 2027-01-01)
  * 
  * SCENARIO B: Device found but connection fails
  *   - poll() logs the failure but does NOT increment retry count
@@ -41,6 +41,16 @@
  *   - Forces disconnect, resets retry count (device WAS reachable)
  *   - Reconnection proceeds normally
  * 
+ * Why short: each device has a phone app, and while the app is connected the device
+ * refuses us (measured for the shunt). A long backoff kept a device off the screen for
+ * up to 30 min after its app was closed. The backoff stops connect attempts only; it
+ * does not stop scanning (the scan runs until all four are connected).
+ *
+ * SCAN DUTY (startScan):
+ *   - Full (100%) only while nothing is connected, for FULL_SCAN_TIME after BLE starts
+ *   - Otherwise light (SCAN_WINDOW_LIGHT): connected devices keep the radio most of the
+ *     time, and an out-of-range van doesn't mean scanning flat out for hours
+ *
  * BACKOFF EXPIRATION:
  *   - When backoff expires, counters reset and scanning restarts if needed
  *   - First check cycle after backoff gives scanner a chance before counting
@@ -78,11 +88,12 @@ extern Logger logger;
                                       // connection fails repeatedly
 #define BLE_IS_ALIVE_TIME   30000   // Run health check every 30 seconds
 #define BLE_MAX_RETRIES     5       // Max failed attempts before entering backoff
-#define BLE_BACKOFF_TIME    1800000 // 30 minutes backoff - stops hammering unavailable device
-#define SHUNT_BACKOFF_TIME  120000  // Shunt: 2 minutes. It takes one connection at a time, so after
-                                    // using the Victron app the screen should get it back soon
+#define BLE_BACKOFF_TIME    180000  // 3 minutes, all devices. Back within ~3 min of closing a phone app;
+                                    // a device that advertises but refuses blocks loop() ~5 s per try,
+                                    // so it tries ~2.5 of every ~5.5 min rather than more
 #define SCAN_INTERVAL       100
-#define SCAN_WINDOW_SHUNT   30      // Scan ~30% of the time while only the shunt is missing (a guess)
+#define SCAN_WINDOW_LIGHT   30      // Scan ~30% of the time once anything is connected (a guess)
+#define FULL_SCAN_TIME      300000  // Full-time scanning for the first 5 min, while nothing is connected
 
 // Forward declaration
 class BLEManager;
@@ -175,6 +186,7 @@ private:
     // These arrays are indexed by device registration order (same as devices[])
     // ========================================================================
     int deviceRetryCount[MAX_DEVICES] = {0};           // Failed connection attempts (resets on success)
+    unsigned long fullScanStart = 0;                     // When BLE started: full-time scan for FULL_SCAN_TIME
     unsigned long deviceBackoffUntil[MAX_DEVICES] = {0}; // millis() timestamp when backoff ends (0 = not in backoff)
     unsigned long deviceLastAttempt[MAX_DEVICES] = {0};  // millis() of last connection attempt
                                                          // Used by: 1) throttle in onScanResult

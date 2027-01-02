@@ -27,7 +27,7 @@ Each stage is its own build and can be flashed alone.
 - "est" next to the Ah when the value is the gauge's estimate and not from the shunt.
 - Before the shunt is in: percent = gauge Ah left / 200.
 
-**Two-battery view**, after a press:
+**Two-battery view**, after a press (*replaced 2027-01-01 by the battery screen, see "Screen rework" below*):
 - Bat1 and Bat2 bars and percent as today. These are the BMS percentages, which miss small currents and read high (README, "Checking the BMS charge counters"), so title the view "BMS".
 - Under each bar, one column per battery in font 1 (30 px fits 5 characters): volts, amps, temperature in F, then two dots: C (accepts charge) and D (can discharge). Green = on, grey = off, no dot = not received yet. "HEAT" in red if its heater is on.
 - The pair's Ah and hours aren't shown here; there's no room.
@@ -62,6 +62,23 @@ Each stage is its own build and can be flashed alone.
 - Gauge fix from README "Bug, still open": while a battery reads 100% and charges, what it takes comes off its `hidden` Ah, not below 0. Replaying the 12-28 charge from the 10-minute `Status:` lines (rough: snapshots, and the replay only applies the new rule) gives 187 Ah at 17:29 where the firmware showed 166 and about 193 was in. What's left is mostly Bat2's 6 Ah hidden, which only goes once Bat2 reads 100%, and at full both reset to 0 anyway.
 - Size (measured): 1,169,729 of 1,310,720 bytes (89%), 1.6 KB more than the gauge build. Output in `%LOCALAPPDATA%\arduino-builds\PowerMonitor` (PowerMonitor.ino.bin 1,172,160 bytes, 2027-01-01 15:14). Not yet checked on the screen: pixel positions, and 100 presses back and forth.
 - The touch area x 0-94 includes the night sparkline's "Ah" number (it extends left of x 95), so a press there switches the view too. Harmless.
+
+## Screen rework (2027-01-01)
+- Main screen: bar + percent, and under it only the time left ("left"), or while charging (pair amps above `PAIR_CHARGING_AMPS`, 0.3 A, a guess) the time to full = Ah missing / charge amps ("to full"). " est" when from the gauge.
+- A short press on the battery area or icon opens `BATTERY_DETAIL_SCREEN` (replaces the Bat1/Bat2 view): pair volts/amps/Ah on top, both BMSs side by side (charge, volts, amps, temp, cycles, capacity, C/D switches, heater, protection, last heard) and the four cell voltages small. Values redraw every second without clearing; a touch anywhere or 2 minutes returns. The BT2 detail screen also returns by itself after 2 minutes now.
+- Cells: the 0xCC 0xF4 packet, parsed as 4 entries of `<cell 1-4> <mV u16 LE> <1 byte>` from byte 2 (from the sok-ble library; *not confirmed on our batteries*). The first one per boot is logged raw (`SOK<n> cells raw:`) to check it at the van.
+- Flashed to the desk board: boots, WiFi up, no crash (serial). Not yet seen on the screen or with the SOKs in range.
+
+## Backoff and scan duty (2027-01-01)
+From reading `BLEManager.cpp` before the change (not measured):
+- The scan runs non-stop until all four are connected; a backoff only stops connect attempts, not scanning. So the 30-minute backoff saved no radio time, it only delayed reconnecting.
+- Scan window was 100% unless only the shunt was missing (30%).
+- A failed connect blocks `loop()` ~5-5.5 s, at most every 10 s per device, only while the device is seen advertising. SOK/BT-2 reads, the shunt keep-alive (3 s; drops after ~10 s, measured), the screen and the `Status:` line wait meanwhile: delayed, not lost. Notifications arrive on the NimBLE task.
+- Unknown: whether a 100% scan window makes connected devices miss connection events (4 s supervision timeout). Needs a test with all four connected.
+
+Change:
+- All four devices: 3-minute backoff after the same 5 checks. Each has a phone app and refuses us while it is connected (measured for the shunt), so this brings a device back within ~3 min of closing its app. 3 rather than 2: a device that advertises but refuses costs ~5 s of blocked loop per try, so it now tries ~2.5 of every ~5.5 min.
+- Scan duty: 100% only for the first 5 min after BLE starts while nothing is connected (`FULL_SCAN_TIME`), otherwise 30% (`SCAN_WINDOW_LIGHT`, a guess). Check at the van: all four connect at 30%, and how long a device takes to come back after its app closes.
 
 ## Stage 2: fourth connection
 
@@ -100,7 +117,7 @@ Each stage is its own build and can be flashed alone.
 - New `src/ble/ShuntReader.{h,cpp}`, a `BTDevice`: `getSoc()`, `getAmps()`, `getVolts()`, `getAhUsed()`, `isCurrent()` (heard within 60 s), `resetStale()`.
 - `PowerMonitor.ino`: register it **last, as index 3**. Indexes 0-2 are hard-coded in `ScreenController`, `BLEManager` and the loop. The command cycle becomes `% 4`.
 - `BLEManager::handleConnection()`: add a shunt branch, chosen by device index and not by name, since the shunt can be renamed. Today an unknown type falls through and leaves `waitingForConnection` set until the 15 s timeout.
-- **Backoff:** the shunt gets 2 minutes, not 30. It accepts one connection at a time, so using the Victron app would otherwise keep the screen off the shunt for half an hour.
+- **Backoff** (*superseded 2027-01-01: all four devices now get 3 minutes, see "Backoff and scan duty"*): the shunt gets 2 minutes, not 30. It accepts one connection at a time, so using the Victron app would otherwise keep the screen off the shunt for half an hour.
 - **Scanning while only the shunt is missing:** scan about 30% of the time, not 100% as now (window = interval = 100), so a dead shunt doesn't crowd out the other three (guess).
 - The BLE icon is blue only when all four are connected.
 

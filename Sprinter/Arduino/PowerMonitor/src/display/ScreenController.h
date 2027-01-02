@@ -14,7 +14,7 @@
  * TOUCH INTERACTIONS:
  * - Short touch on van icon: Toggle to BT2 detail screen
  * - Short touch on BT2 detail screen: Return to main screen
- * - Short touch on the battery bars or icon: one battery <-> Bat1 and Bat2 (back by itself after SPLIT_VIEW_TIME)
+ * - Short touch on the battery bars or icon: battery screen (both BMSs in full, the pair's shunt values); touch to return
  * - Long touch on center: Reset display (brownout recovery)
  * - Long touch on BLE icon region: Toggle BLE on/off
  * 
@@ -49,14 +49,15 @@ extern Logger logger;
 #define SCR_UPDATE_TIME 500      // Update screen values every 500ms
 #define BITMAP_UPDATE_TIME 5000  // Update bar meter graphics every 5 seconds
 #define SHUNT_FALLBACK_TIME 300000  // Shunt not heard for 5 minutes: back to the gauge estimate
-#define PAIR_CAPACITY_AH (2 * BATTERY_AH)  // Must match Battery capacity in the Victron app
 #define SHUNT_LOW_PERCENT 20         // Pair red at or below this (a guess)
-#define SPLIT_VIEW_TIME 120000   // Bat1/Bat2 view returns to the one-battery view after 2 minutes (a guess)
+#define DETAIL_SCREEN_TIME 120000  // Battery and BT2 screens return to the main screen after 2 minutes (a guess)
+#define DETAIL_REFRESH_TIME 1000   // Battery screen values refresh this often
 
 // Screen state management
 enum ScreenState {
     MAIN_SCREEN,           // Primary dashboard view
-    BT2_DETAIL_SCREEN      // BT2 charge controller detail view
+    BT2_DETAIL_SCREEN,     // BT2 charge controller detail view
+    BATTERY_DETAIL_SCREEN  // Both SOKs in full and the pair from the shunt
 };
 
 class ScreenController {
@@ -100,7 +101,7 @@ private:
     // Touch handlers
     void handleTouch(int x, int y);
     void handleLongTouch(int x, int y);
-    void switchBatteryView(BatteryView view);
+    void showMainScreen();
     
     // References to other objects
     Layout* layout = nullptr;
@@ -121,7 +122,8 @@ private:
     unsigned long lastScrUpdateTime = 0;
     unsigned long lastBitmapUpdateTime = 0;
     unsigned long hertzTime = 0;
-    unsigned long splitViewTime = 0;
+    unsigned long detailScreenTime = 0;  // When the battery screen was opened
+    unsigned long lastDetailRefresh = 0;
     int hertzCount = 0;
     
     // Static instance for callbacks

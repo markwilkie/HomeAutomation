@@ -49,12 +49,14 @@ void BLEManager::answerPassKey(NimBLEConnInfo& connInfo) {
     NimBLEDevice::injectPassKey(connInfo, isShunt ? shuntPin : 0);
 }
 
-// Scan less while only the shunt is missing, so a dead shunt doesn't crowd out the others
+// Scan full time only at the start while nothing is connected; otherwise lightly, so the
+// connected devices keep their data flowing and an out-of-range van doesn't scan flat out
 void BLEManager::startScan(bool continueScan) {
-    bool onlyShuntMissing = deviceCount > SHUNT_INDEX && !devices[SHUNT_INDEX]->isConnected();
-    for(int i = 0; i < deviceCount && onlyShuntMissing; i++)
-        if(i != SHUNT_INDEX && !devices[i]->isConnected()) onlyShuntMissing = false;
-    pBLEScan->setWindow(onlyShuntMissing ? SCAN_WINDOW_SHUNT : SCAN_INTERVAL);
+    bool anyConnected = false;
+    for(int i = 0; i < deviceCount; i++)
+        if(devices[i]->isConnected()) anyConnected = true;
+    bool full = !anyConnected && millis() - fullScanStart < FULL_SCAN_TIME;
+    pBLEScan->setWindow(full ? SCAN_INTERVAL : SCAN_WINDOW_LIGHT);
     pBLEScan->start(0, false, continueScan);
 }
 
@@ -71,6 +73,7 @@ void BLEManager::startScanning() {
     lastBleReconnectTime = millis();
     lastBleIsAliveTime = millis();  // Reset so we don't immediately check for disconnected devices
     bleDisabled = false;
+    fullScanStart = millis();
     startScan(false);  // Scan continuously
     if(indicatorCallback) indicatorCallback(0x808080);  // Dark gray
 }
@@ -99,6 +102,7 @@ void BLEManager::turnOn() {
     logger.log(INFO, "Starting BLE and scanning");
     bleDisabled = false;
     scanningEnabled = true;
+    fullScanStart = millis();
     bleStartupTime = millis();
     lastBleReconnectTime = millis();
     lastBleIsAliveTime = millis();  // Reset so we don't immediately check for disconnected devices
@@ -300,10 +304,9 @@ void BLEManager::checkForDisconnectedDevices() {
             
             if(deviceRetryCount[i] >= BLE_MAX_RETRIES) {
                 // Too many check cycles without connecting - enter backoff
-                unsigned long backoff = (i == SHUNT_INDEX) ? SHUNT_BACKOFF_TIME : BLE_BACKOFF_TIME;
-                deviceBackoffUntil[i] = millis() + backoff;
+                deviceBackoffUntil[i] = millis() + BLE_BACKOFF_TIME;
                 logger.log(ERROR, "BLE: Device %s failed to connect after %d checks, backing off for %d min", 
-                    devices[i]->getPerifpheryName(), deviceRetryCount[i], (int)(backoff / 60000));
+                    devices[i]->getPerifpheryName(), deviceRetryCount[i], (int)(BLE_BACKOFF_TIME / 60000));
             } else {
                 logger.log(WARNING, "BLE: Device %s offline, check %d/%d", 
                     devices[i]->getPerifpheryName(), deviceRetryCount[i], BLE_MAX_RETRIES);

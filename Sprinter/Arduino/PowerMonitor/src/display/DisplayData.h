@@ -20,7 +20,10 @@
  * - OFFLINE (red text): Device in backoff mode after multiple connection failures
  */
 
-// What the battery area on the left shows (pressing it switches)
+#define PAIR_CAPACITY_AH   200.0f  // 2 x 100 Ah; must match Battery capacity in the Victron app
+#define PAIR_CHARGING_AMPS 0.3f    // Pair amps above this: show time to full instead of time left (a guess)
+
+// What the battery area on the left shows (only the pair since 2027-01-01; per-battery values are on the battery screen)
 enum BatteryView {
     VIEW_PAIR = 0,          // One battery: the pair together
     VIEW_SPLIT = 1          // Bat1 and Bat2 from their BMSs

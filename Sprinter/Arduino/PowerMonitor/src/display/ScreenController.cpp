@@ -62,10 +62,9 @@ void ScreenController::setBatteryGauge(BatteryGauge* gauge) {
  * power spikes that could affect analog readings.
  */
 void ScreenController::update(ESP32Time* rtc, bool wifiConnected) {
-    // The split view goes back to the pair by itself
-    if(currentScreen == MAIN_SCREEN && layout->displayData.batteryView == VIEW_SPLIT
-        && millis() - splitViewTime >= SPLIT_VIEW_TIME) {
-        switchBatteryView(VIEW_PAIR);
+    // The detail screens go back to the main screen by themselves
+    if(currentScreen != MAIN_SCREEN && millis() - detailScreenTime >= DETAIL_SCREEN_TIME) {
+        showMainScreen();
     }
 
     // Screen update
@@ -97,6 +96,12 @@ void ScreenController::update(ESP32Time* rtc, bool wifiConnected) {
         
         // Delay after screen refresh to avoid power spike
         delay(50);
+    }
+
+    // The battery screen's values
+    if(currentScreen == BATTERY_DETAIL_SCREEN && millis() - lastDetailRefresh >= DETAIL_REFRESH_TIME) {
+        lastDetailRefresh = millis();
+        layout->updateBatteryDetail(sokReader1, sokReader2);
     }
     
     // Update bitmaps if needed
@@ -138,8 +143,10 @@ void ScreenController::longTouchCallback(int x, int y) {
  * - From MAIN_SCREEN: Switch to BT2_DETAIL_SCREEN
  * - From BT2_DETAIL_SCREEN: Return to MAIN_SCREEN
  * 
- * BATTERY REGION (battery bars on the left, and the battery icon):
- * - Switches between one battery (the pair) and Bat1/Bat2 side by side
+ * BATTERY REGION (battery bar on the left, and the battery icon):
+ * - From MAIN_SCREEN: the battery screen (both BMSs side by side, cells, the pair)
+ *
+ * Any touch on a detail screen returns to MAIN_SCREEN.
  * 
  * Note: Long touches are handled separately in handleLongTouch().
  */
@@ -148,23 +155,22 @@ void ScreenController::handleTouch(int x, int y) {
     screen->setBrightness(STND_BRIGHTNESS);
     
     // Check if van region touched - toggle between main and BT2 detail screens
-    if(currentScreen == MAIN_SCREEN && layout->isVanRegion(x, y)) {
+    if(currentScreen != MAIN_SCREEN) {
+        showMainScreen();
+    }
+    else if(layout->isVanRegion(x, y)) {
         currentScreen = BT2_DETAIL_SCREEN;
+        detailScreenTime = millis();
         layout->showBT2Detail(bt2Reader);
         logger.log(INFO, "BT2 detail screen shown");
     }
-    else if(currentScreen == BT2_DETAIL_SCREEN) {
-        currentScreen = MAIN_SCREEN;
-        layout->drawInitialScreen();
-        // Restore correct BLE indicator color after redraw
-        if(bleManager) {
-            layout->setBLEIndicator(bleManager->getCurrentIndicatorColor());
-        }
-        logger.log(INFO, "Returned to main screen");
-    }
-    // Battery bars or battery icon: one battery <-> Bat1 and Bat2
-    else if(currentScreen == MAIN_SCREEN && layout->isBatteryRegion(x, y)) {
-        switchBatteryView(layout->displayData.batteryView == VIEW_PAIR ? VIEW_SPLIT : VIEW_PAIR);
+    else if(layout->isBatteryRegion(x, y)) {
+        currentScreen = BATTERY_DETAIL_SCREEN;
+        detailScreenTime = millis();
+        layout->showBatteryDetail();
+        layout->updateBatteryDetail(sokReader1, sokReader2);
+        lastDetailRefresh = millis();
+        logger.log(INFO, "Battery screen shown");
     }
 }
 
@@ -288,7 +294,7 @@ void ScreenController::loadValues() {
         layout->displayData.bt2Status = DEVICE_ONLINE;
     }
     
-    // Per-battery values for the split view - only updated while online, so a
+    // Per-battery values (kept for loadSimulatedValues) - only updated while online, so a
     // stale or offline battery keeps its last values (drawn red / grey)
     SOKReader* soks[2] = {sokReader1, sokReader2};
     DeviceStatus sokStatus[2] = {layout->displayData.sok1Status, layout->displayData.sok2Status};
@@ -448,15 +454,18 @@ bool ScreenController::loadShuntValues() {
 }
 
 /*
- * switchBatteryView() - Pressing the battery area: one battery <-> Bat1 and Bat2
+ * showMainScreen() - Back from a detail screen
  */
-void ScreenController::switchBatteryView(BatteryView view) {
-    layout->displayData.batteryView = view;
-    splitViewTime = millis();
-    layout->drawBatteryArea();
-    layout->updateBitmaps();
-    lastScrUpdateTime = 0;  // Fill in the values on the next update()
-    logger.log(INFO, "Battery view: %s", view == VIEW_SPLIT ? "split" : "pair");
+void ScreenController::showMainScreen() {
+    currentScreen = MAIN_SCREEN;
+    layout->drawInitialScreen();
+    // Restore correct BLE indicator color after redraw
+    if(bleManager) {
+        layout->setBLEIndicator(bleManager->getCurrentIndicatorColor());
+    }
+    lastScrUpdateTime = 0;     // Fill in the values on the next update()
+    lastBitmapUpdateTime = 0;
+    logger.log(INFO, "Returned to main screen");
 }
 
 void ScreenController::loadSimulatedValues() {

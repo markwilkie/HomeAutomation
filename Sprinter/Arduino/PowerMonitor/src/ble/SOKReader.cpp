@@ -166,6 +166,12 @@ void SOKReader::notifyCallback(NimBLERemoteCharacteristic *characteristic, uint8
 		basePacketTime = millis();
 		newBasePacket = true;
 	}
+	else if(receivedMarker == 0xF4CC && length <= sizeof(cellPacket))  // 0xCC 0xF4 - cell voltages
+	{
+		memcpy(cellPacket, pData, length);
+		cellPacketLength = length;
+		newCellPacket = true;
+	}
 	else
 	{
 		// Secondary packets (0xF2, 0xF3, 0xF9) go to dataReceived
@@ -448,6 +454,39 @@ void SOKReader::updateValues()
 			memcpy(protectionBytes,dataReceived+2,protectionLength);
 		}
 	}	
+
+	// 0xF4: 4 entries of <cell number 1-4> <mV, u16 LE> <1 byte>, from byte 2 (sok-ble's parse_cells)
+	if(newCellPacket)
+	{
+		newCellPacket=false;
+		size_t n=cellPacketLength;
+		if(!cellsLogged)
+		{
+			// Once per boot: the raw packet, to confirm the layout on our batteries
+			char hex[2*sizeof(cellPacket)+1];
+			for(size_t i=0;i<n;i++) sprintf(hex+2*i,"%02x",cellPacket[i]);
+			hex[2*n]=0;
+			logger.log(INFO,"SOK%d cells raw: %s",batteryNumber,hex);
+			cellsLogged=true;
+		}
+		if(n>=18)
+		{
+			int mv[4]={0,0,0,0};
+			bool ok=true;
+			for(int x=0;x<4;x++)
+			{
+				int idx=cellPacket[2+x*4];
+				int v=cellPacket[3+x*4] | (cellPacket[4+x*4]<<8);
+				if(idx<1 || idx>4 || v<2000 || v>4500) { ok=false; break; }
+				mv[idx-1]=v;
+			}
+			if(ok)
+			{
+				memcpy(cellMv,mv,sizeof(mv));
+				cellsKnown=true;
+			}
+		}
+	}
 
 	newDataAvailable=false;
 }

@@ -36,7 +36,9 @@ The BLEManager implements a per-device retry/backoff system to handle unreliable
 - `deviceRetryCount[MAX_DEVICES]` - Tracks connection attempts per device
 - `deviceBackoffUntil[MAX_DEVICES]` - Timestamp when backoff ends for each device
 - `BLE_MAX_RETRIES` (5) - Max attempts before entering backoff
-- `BLE_BACKOFF_TIME` (30 minutes) - Duration of backoff period
+- `BLE_BACKOFF_TIME` (3 minutes, all four devices, since 2027-01-01; was 30 min, shunt 2 min) - Duration of backoff period. Short because each device has a phone app, and while the app is connected the device refuses us (measured for the shunt), so a long backoff kept it off the screen after the app was closed. The backoff stops connect attempts, not scanning.
+- Scan duty: full time only for the first 5 min after BLE starts while nothing is connected (`FULL_SCAN_TIME`); otherwise ~30% (`SCAN_WINDOW_LIGHT`, a guess), so connected devices keep the radio and an out-of-range van doesn't scan flat out. Was: full time unless only the shunt was missing.
+- A failed connect blocks `loop()` for ~5-5.5 s (5 s connect timeout + 0.5 s delay), at most every 10 s per device, and only while it is seen advertising. Reads, the shunt keep-alive, the screen and the `Status:` line wait meanwhile (delayed, not lost; from reading the code). Notifications come in on the NimBLE task.
 
 **checkForDisconnectedDevices() Logic (runs every 30 seconds):**
 ```
@@ -48,7 +50,7 @@ For each registered device:
       Reset retry count, log "Backoff expired, will retry"
     Increment retry count
     If retryCount >= MAX_RETRIES:
-      Enter backoff mode for 30 minutes
+      Enter backoff mode for 3 minutes
       Log "Device not found after X attempts, backing off"
     Else:
       Log "Device not connected, attempt X/5"
@@ -90,8 +92,8 @@ The screen is pretty self explanatory, but a few notes:
 - The two big rings are the current charge (outer) and draw (inner) in amps.  Charge could be solar or alternater.
 - Big number in the middle is the current net flow.  e.g. if 4A draw, and 3A charge, then the number would show 1A.
 - Below the big graph is current battery volts
-- The battery area on the left shows **one battery**, the pair together (from the stage 1 build, 2027-01-01; see [PLAN.md](PLAN.md)): percent, volts, Ah left ("est" = the battery gauge's estimate, not measured), hours left at the average load, and days since both were full. Grey = last known value (needs both batteries), red = low voltage
-- Pressing it shows **Bat1 and Bat2** from their BMSs (titled "BMS"): percent, volts, amps, temperature, and two dots, C (accepts charge) and D (can discharge): green = on, grey = off, none = not received yet. "HEAT" in red while a heater is on. It goes back on a second press or after 2 minutes. The BMS percentages read high (see "Checking the BMS charge counters")
+- The battery area on the left shows **one battery**, the pair together: the bar, the percent, and under it only the time left at the average load ("left"), or while charging the time to full ("to full" = Ah missing / charge amps; "full" when at 100%). " est" = from the battery gauge, not the shunt. Grey = last known value, red = low voltage. (Since 2027-01-01; volts, Ah and "full Nd" moved to the battery screen.)
+- Pressing it opens the **battery screen**: the pair on top (volts, amps, Ah left), then Bat1 and Bat2 side by side from their BMSs: charge, volts, amps, temperature F, cycles, capacity, charge/discharge switches (orange if one is off), heater, protection, when last heard, and the four cell voltages small ("--" until the 0xF4 packet arrives; its layout is from the sok-ble library, not yet confirmed on our batteries). Red = that BMS isn't current (last values). A touch anywhere goes back; it also goes back by itself after 2 minutes. The BMS percentages read high (see "Checking the BMS charge counters")
 
 ### Touch Interactions
 - **Short tap anywhere** - Increases screen brightness (resets dim timer)
@@ -103,7 +105,7 @@ The screen is pretty self explanatory, but a few notes:
   - Battery: SOC, voltage, max charge current, controller temperature
   - Today's stats: amp hours, watt hours, peak current, peak power
   - Tap again to return to main screen
-- **Tap the battery area or the battery icon** - Switch between one battery and Bat1/Bat2 (this replaced the icon's combined/1/2 cycling)
+- **Tap the battery area or the battery icon** - Open the battery screen; tap anywhere to go back (replaced the Bat1/Bat2 view, 2027-01-01)
 - **Long press the battery area** - Set the shunt to 100% (it also does this itself when both batteries report full). How: PLAN.md "Shunt sync".
 
 ### USB serial commands (115200)
