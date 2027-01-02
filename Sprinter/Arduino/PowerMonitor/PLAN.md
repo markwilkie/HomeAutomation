@@ -133,7 +133,7 @@ Compare the SOKs, the shunt and the charger to catch something wrong (owner: "se
 - `alternator` **Alternator not charging** (yellow): register 0x0104 (alternator/starter side) over 13.3 V, i.e. engine running, for 20 min but under 1 A from it, batteries not full. **Register unconfirmed**: `Check values2: altV=` logs it every 10 min; check on the next drive that it reads ~14 V running and ~12.6 V off.
 - `solar` **Solar panel disconnected** (panel under 5 V) or **Solar not charging** (over 16 V, under 0.2 A, not full, no alternator), for 20 min between 10:00 and 15:00 local, only when the clock is set (yellow). Register 0x0107 unconfirmed, logged as `solarV=`. Parked in a garage during a trip would show "disconnected".
 
-**Not yet checked**: built (1,201,525 bytes, 91 %, all faults above), not yet flashed: the board was unplugged from the PC. Then check at the van: the first `Check: worst=` line a minute after boot, the dot, the battery screen line, and the relay picking it up.
+**Flashed 2027-01-02** (build of 7c2897ce, 1,203,617 bytes, 91 %) at the PC bench: boots, WiFi, `Check: worst=` a minute after boot (measured). Seen on the screen: a yellow fault mark for "gone quiet" (owner photo, previous build's "!!"). Not yet checked: the triangle on screen, a tap opening the fault screen, the "nothing heard" case (due ~40 min after boot), and everything at the van.
 ## Shunt drop-outs at the bench (2027-01-02, open)
 Measured from Papertrail, board on the PC bench, the other three devices out of range:
 - 03:00-03:58 UTC: no connect attempt for an hour. The board only tries after a scan sees the device, so the shunt wasn't seen: not advertising, or missed by the scan. Which one isn't known.
