@@ -22,14 +22,17 @@
 #             that exists but is exited/created. Containers Docker is already
 #             restarting are left alone. Logs what it started. Then runs
 #             --check-ports.
-#   --check-ports  restarts any running container that has port bindings in
-#             its config but none in effect, once the addresses they bind to
-#             exist (waits up to 10 min for each).
+#   --check-ports  recreates (docker compose up -d --force-recreate
+#             --no-build, from the compose folder Docker recorded) any running
+#             container that is attached to no network, or has port bindings in
+#             its config but none in effect. A plain restart doesn't fix it.
 #             Why (measured 2027-01-02): after the 2026-12-22 04:00 reboot,
-#             mcp-gateway-shopper started at 04:00:05 bound to the Tailscale
-#             address, which only appeared at 04:02:06. Docker ran it with no
-#             ports at all (its 127.0.0.1:8604 too), so the Personal Shopper
-#             connector was down (Caddy 502) for 10 days.
+#             Docker logged "Removing stale sandbox" for mcp-gateway-shopper and
+#             then ran it attached to no network, so none of its ports existed
+#             and the Personal Shopper connector was down (Caddy 502) for 10
+#             days. `docker restart` left it the same; recreating fixed it. Why
+#             Docker lost the network isn't known (its Tailscale-address port
+#             came up 2 min after the container started: a guess, unconfirmed).
 #
 # Installed by setup-container-boot-check.sh.
 #
@@ -83,33 +86,26 @@ boot() {
 
 check_ports() {
     local dry=0; [ "${1:-}" = "--dry-run" ] && dry=1
-    local n want have ips ip ok fixed=0
+    local n nets want have dir svc fixed=0
     for n in $(docker ps --format '{{.Names}}'); do
+        nets=$(docker inspect "$n" --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}')
         want=$(docker inspect "$n" --format '{{range $p, $b := .HostConfig.PortBindings}}{{range $b}}x{{end}}{{end}}')
         have=$(docker inspect "$n" --format '{{range $p, $b := .NetworkSettings.Ports}}{{range $b}}x{{end}}{{end}}')
-        [ -n "$want" ] && [ -z "$have" ] || continue
-        ips=$(docker inspect "$n" --format '{{range $p, $b := .HostConfig.PortBindings}}{{range $b}}{{.HostIp}} {{end}}{{end}}')
-        echo "$(ts) $n: configured ports not in effect (binds: ${ips:-all addresses})"
-        [ "$dry" = 1 ] && { echo "$(ts) $n: would restart"; continue; }
-        for ip in $ips; do
-            case "$ip" in ""|0.0.0.0|::|127.0.0.1) continue ;; esac
-            ok=0
-            for _ in $(seq 1 120); do
-                # Not grep -q: with pipefail, ip dies of SIGPIPE and the test always fails
-                ip -o addr | grep -F " ${ip}/" >/dev/null && { ok=1; break; }
-                sleep 5
-            done
-            [ "$ok" = 1 ] || echo "$(ts) $n: ${ip} still not on any interface after 10 min"
-        done
-        if docker restart "$n" >/dev/null; then
-            have=$(docker inspect "$n" --format '{{range $p, $b := .NetworkSettings.Ports}}{{range $b}}x{{end}}{{end}}')
-            echo "$(ts) $n: restarted, ports now $([ -n "$have" ] && echo "in effect" || echo "STILL MISSING")"
+        if [ -n "$nets" ] && { [ -z "$want" ] || [ -n "$have" ]; }; then continue; fi
+        echo "$(ts) $n: networks [${nets}], configured ports $([ -n "$want" ] && echo yes || echo none), in effect $([ -n "$have" ] && echo yes || echo none)"
+        dir=$(docker inspect "$n" --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}')
+        svc=$(docker inspect "$n" --format '{{index .Config.Labels "com.docker.compose.service"}}')
+        if [ -z "$dir" ] || [ -z "$svc" ]; then echo "$(ts) $n: not from compose, fix by hand"; continue; fi
+        [ "$dry" = 1 ] && { echo "$(ts) $n: would recreate ($dir, $svc)"; continue; }
+        if (cd "$dir" && docker compose up -d --force-recreate --no-build "$svc" >/dev/null 2>&1); then
+            sleep 5
+            echo "$(ts) $n: recreated; networks [$(docker inspect "$n" --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}')], ports $(docker port "$n" | tr '\n' ' ')"
             fixed=$((fixed+1))
         else
-            echo "$(ts) $n: docker restart FAILED"
+            echo "$(ts) $n: recreate FAILED"
         fi
     done
-    echo "$(ts) port check done: restarted ${fixed}"
+    echo "$(ts) network/port check done: recreated ${fixed}"
 }
 
 case "${1:-}" in
