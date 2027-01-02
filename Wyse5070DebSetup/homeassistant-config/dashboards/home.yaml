@@ -228,6 +228,29 @@ views:
     - type: tile
       entity: sensor.van_battery_checks
       name: Battery checks
+    - type: markdown
+      # Each active fault with its evidence (PowerMonitor PLAN.md "Health checks"); only while
+      # the van reports yellow or red
+      visibility:
+      - condition: state
+        entity: sensor.van_battery_checks
+        state_not: green
+      - condition: state
+        entity: sensor.van_battery_checks
+        state_not: unavailable
+      - condition: state
+        entity: sensor.van_battery_checks
+        state_not: unknown
+      grid_options:
+        columns: full
+      content: >-
+        {% set a = state_attr('sensor.van_battery_checks', 'active') or {} %}
+        {% set d = state_attr('sensor.van_battery_checks', 'detail') or {} %}
+        {% set w = state_attr('sensor.van_battery_checks', 'evidence') or {} %}
+        {% for lvl in ['red', 'yellow'] %}{% for k, v in a.items() if v == lvl %}
+        {{ '🔴' if lvl == 'red' else '🟡' }} **{{ d.get(k) or k }}**{% if w.get(k) %}: {{ w.get(k) }}{% endif %}
+
+        {% endfor %}{% endfor %}
     - type: tile
       entity: sensor.van_outside_temperature
       name: Outside
