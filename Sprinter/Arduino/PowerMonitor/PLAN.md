@@ -89,6 +89,7 @@ Change:
 Compare the SOKs, the shunt and the charger to catch something wrong (owner: "set this up using history you already have"). `src/battery/HealthChecks.cpp`. Each check is green / yellow (worth a look) / red (act now); yellow must hold 10 min, red 2 min, and either clears after 5 min of green.
 
 **Where it shows**
+- **The monitor is the requirement; HA and the email are additions** (owner, 2027-01-01). Every fault must fire and show on the board ("!!" + fault screen with evidence) with no WiFi, wyse or HA. The phone alert and Sunday email only add reach when the van is online.
 - Each check is reported as **the fault, then the evidence** (owner, 2027-01-01): "Bat2 bad connection: gave 18% of a 9.1 A load (normal 42-75%); reads +45 mV vs Bat1 under load, +12 at rest".
 - Screen: "!!" left of the BT icon, yellow or red (was a dot; owner 2027-01-01). Tap it (main or battery screen) for the **fault screen**: every active fault, red first, its name in its color and the evidence under it; a tap goes back, as does 2 minutes. The battery screen's title row also names the worst fault ("Bat2 bad connection +1").
 - Papertrail: `Check: worst=<level> active=<id>:<level>,...` on every change and every 10 min (first one a minute after boot); `Check: <id> <level> <fault> | <evidence>` when one changes, and again for each active one every 10 min so wyse always has fresh evidence; `Check values: ...` every 10 min with the raw differences, to review the thresholds.
