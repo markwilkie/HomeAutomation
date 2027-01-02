@@ -89,8 +89,9 @@ Change:
 Compare the SOKs, the shunt and the charger to catch something wrong (owner: "set this up using history you already have"). `src/battery/HealthChecks.cpp`. Each check is green / yellow (worth a look) / red (act now); yellow must hold 10 min, red 2 min, and either clears after 5 min of green.
 
 **Where it shows**
-- Screen: a dot left of the BT icon, yellow or red; the battery screen's title row shows the worst one ("Bat1 cells 62 mV apart +1").
-- Papertrail: `Check: worst=<level> active=<id>:<level>,...` on every change and every 10 min (first one a minute after boot); `Check: <id> <level> <detail>` when one changes; `Check values: ...` every 10 min with the raw differences, to review the thresholds.
+- Each check is reported as **the fault, then the evidence** (owner, 2027-01-01): "Bat2 bad connection: gave 18% of a 9.1 A load (normal 42-75%); reads +45 mV vs Bat1 under load, +12 at rest".
+- Screen: a dot left of the BT icon, yellow or red; the battery screen's title row names the worst fault ("Bat2 bad connection +1"). The evidence doesn't fit there; it's in the phone alert and the email.
+- Papertrail: `Check: worst=<level> active=<id>:<level>,...` on every change and every 10 min (first one a minute after boot); `Check: <id> <level> <fault> | <evidence>` when one changes, and again for each active one every 10 min so wyse always has fresh evidence; `Check values: ...` every 10 min with the raw differences, to review the thresholds.
 - wyse: `Wyse5070DebSetup/setup-van-checks.sh` relays the latest summary to MQTT every 10 min; HA `sensor.van_battery_checks` (packages/van_power_checks.yaml) sends one phone alert per red episode; `home_health_check.py` "Van batteries" lists yellow in the Sunday email. The van is online on trips and offline while parked (owner), so this works when it matters and is quiet otherwise.
 
 **History used** (measured: Papertrail archives 2026-12-16 to 2027-01-01, 1,122 `Status:` snapshots, 377 with `Gauge` volts; script on wyse `/mnt/data/tmp/pm-history/analyze.py`):
@@ -102,20 +103,22 @@ Compare the SOKs, the shunt and the charger to catch something wrong (owner: "se
 - Temperatures 7-17 C; SOK1 not current in 87 of 1,122 snapshots (8 %).
 - No history for: the shunt (never in the van yet), the cells (logged since today), charging in the cold.
 
-**Checks** (id: rule -> level; source)
-- `pair_volts`: Bat1 vs Bat2 at rest, below 13.6 V: > 50 mV yellow (hist p95 21), > 150 mV red (guess).
-- `shunt_volts`: shunt vs SOK average at rest: > 100 mV yellow (guess).
-- `bt2_volts`: BT-2 vs SOKs at rest, after the -120 mV offset: > 300 mV yellow (hist).
-- `shunt_amps`: shunt vs Bat1 + Bat2 when either is over 3 A: off by more than 1.5 A or 10 % -> yellow (guess; the BMSs read 0 under ~0.8 A, measured). Assumes the shunt's sign matches the SOKs' (+ = charging), **not yet confirmed**: if the first trip shows it yellow with the two mirror-imaged, flip the shunt's sign.
-- `charger`: what the batteries take (shunt, else the SOKs) minus solar + alternator: > 2 A or 15 % -> yellow (hist + guess). Also answers "Solar amps" above.
-- `share`: median over 15 min of Bat1's share of a discharge over 3 A: outside 25-58 % -> yellow (hist).
-- `cells1/2`: spread, with all cells 3.20-3.35 V and under 2 A: > 30 mV yellow, > 100 mV red (guesses; 1 mV on both on 2027-01-01).
-- `cellsum1/2`: cells added up vs pack volts at rest: > 50 mV yellow (guess; 0-1 mV on 2027-01-01).
-- `bms1/2` (red): discharge switch off; charge switch off below 14.0 V; protection below 14.2 V.
-- `freeze1/2` (red): charging over 1 A at 0 C or below.
-- `stale` (yellow): a BMS, the shunt or the BT-2 not heard for 30 min while another device is. Until the shunt lives in the van this shows "Shunt not heard 30 min" whenever the board is in the van.
+**Faults** (id: fault -> what it's based on -> level; source of the limit). The evidence line gives the numbers behind each.
+- `link` **Bat1-Bat2 not connected** (fuse, cable or lug between them): at rest below 13.6 V the two differ by > 50 mV yellow, > 150 mV red. Connected batteries read the same at rest; Monday 2026-12-28 measured 2-21 mV at both 12.6 and 13.3 V, 2-28 mV while charging (hist).
+- `open1/2` **BatN disconnected** (red): it reads ~0 A (under 0.5) while the other gives over 4 A, with its own switch on. Connected, it would carry ~40 % of that, well over the BMS's 0.8 A dead band (guess; never seen in history).
+- `conn1/2` **BatN bad connection** or **BatN weak (aging)** (yellow): Bat1's median share of a discharge over 3 A is outside 25-58 % (hist p1/p99), so the battery doing less is named. Which fault: a bad connection makes it sag less, so under load it reads > 30 mV higher vs the other than it does at rest -> connection; otherwise the battery itself (guess, the 30 mV; Monday: no change between load and rest).
+- `bms1/2` **BatN switched itself off** (red): discharge switch off; charge switch off below 14.0 V; protection below 14.2 V (hist: at full these are normal).
+- `nocharge1/2` **BatN not taking charge** (yellow): the charger gives over 5 A, the other battery takes over 3 A, this one under 0.5 A, it's below 14.0 V and 98 %, and its charge switch is on (owner asked, 2027-01-01; replayed over the history: never fired, 42 charging samples).
+- `nocharge` **Charge not reaching batts** (yellow): the charger gives 10 A or more but the batteries take under 1 A and neither is full: the cable or fuse from the charger. 10 A so a big house load while driving doesn't trip it (guess; replay: never fired).
+- `cells1/2` **BatN cells out of balance** (yellow, spread > 30 mV) or **BatN weak cell** (red, > 100 mV), with all cells 3.20-3.35 V and under 2 A (guesses; 1 mV on both on 2027-01-01).
+- `freeze1/2` **BatN charging in freezing** (red): over 1 A in at 0 C or below.
+- `overcharge` **Charger over-charging**: a pack over 14.65 V or a cell over 3.65 V yellow, a pack over 14.8 V red (guess; hist max 14.54 V).
+- `bt2_volts` / `charger` **Charger reporting wrong** (yellow): its battery volts off the SOKs by > 300 mV after its usual -120 mV (hist); or the batteries take more than it says it gives, by > 2 A or 15 % (hist + guess).
+- `shunt_volts` / `shunt_amps` **Shunt reading wrong** (yellow): > 100 mV off the SOKs at rest; amps off Bat1 + Bat2 by > 1.5 A or 10 % when either is over 3 A (guesses). Assumes the shunt's sign matches the SOKs' (+ = charging), **not yet confirmed**: if the first trip shows it yellow with the two mirror-imaged, flip the shunt's sign. Either could also be a BMS reading wrong; the evidence shows both numbers.
+- `cellsum1/2` **BatN BMS reporting wrong** (yellow): its cells add up to > 50 mV off its pack volts at rest (guess; 0-1 mV on 2027-01-01).
+- `stale` **<device> gone quiet** (yellow): a BMS, the shunt or the BT-2 not heard for 30 min while another device is. Until the shunt lives in the van this shows "Shunt gone quiet" whenever the board is in the van.
 
-**Not yet checked**: built (1,192,053 bytes, 90 %), not yet flashed: the board was unplugged from the PC. Then check at the van: the first `Check: worst=` line a minute after boot, the dot, the battery screen line, and the relay picking it up.
+**Not yet checked**: built (1,195,589 bytes, 91 %, with faults + evidence), not yet flashed: the board was unplugged from the PC. Then check at the van: the first `Check: worst=` line a minute after boot, the dot, the battery screen line, and the relay picking it up.
 ## Stage 2: fourth connection
 
 **Connection limit** (*checked*)

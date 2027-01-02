@@ -3,17 +3,20 @@
 
 /*
  * HealthChecks - compare the SOKs, the shunt and the charger to catch something wrong
- * (PLAN.md "Health checks"). Each check is green, yellow (worth a look) or red (act now),
- * and has to hold for its hold time before it is raised.
+ * (PLAN.md "Health checks"). Each check is one fault ("Bat2 bad connection"), reported with
+ * the evidence for it ("gave 18% of a 9.1 A load ..."). Green, yellow (worth a look) or red
+ * (act now); a level has to hold for its hold time before it is raised.
  *
  * Thresholds: from the Papertrail history of 2026-12-16 to 2027-01-01 where there is
  * one (marked "hist"), else a guess. The shunt and the cells have no history yet.
  *
  * Output:
+ * - "Check: <id> <level> <fault> | <evidence>" when one changes, and for every active one
+ *   every 10 min (so the evidence wyse shows is fresh).
  * - "Check: worst=<level> active=<id>:<level>,..." on every change and every 10 min.
- *   A job on wyse reads it (Wyse5070DebSetup/van-checks) for HA and the weekly email.
+ *   A job on wyse reads both (Wyse5070DebSetup/van-checks) for HA and the weekly email.
  * - "Check values: ..." every 10 min: the raw differences, to review the thresholds.
- * - getWorst() / getActiveText() for the screen.
+ * - getWorst() / getActiveText() (the worst fault's name) for the screen.
  */
 
 #include <Arduino.h>
@@ -53,13 +56,24 @@ extern Logger logger;
 #define CK_CMOS_OFF_MV         14000     // Charging switch off below this is not "full"
 #define CK_PROTECT_MV          14200     // Protection below this is not the end-of-charge one (hist: 14 at 14.4-14.5 V)
 #define CK_STALE_MS            1800000UL // A device not heard for 30 min
+#define CK_OPEN_AMPS           4.0f      // One battery gives this while the other reads ~0: disconnected
+#define CK_IDLE_AMPS           0.5f      // A battery under this is taking/giving nothing
+#define CK_LOAD_GAP_MV         30        // Low share + reads this much higher under load than at rest = connection (guess)
+#define CK_NOCHG_CHARGER       5.0f      // Charger gives this, the other battery takes CK_AMPS_MIN, this one nothing
+#define CK_NOCHG_BOTH          10.0f     // Charger gives this and neither battery takes 1 A
+#define CK_FULL_MV             14000     // At or above this (or 98 %), a battery not taking charge is full
+#define CK_FULL_SOC            98
+#define CK_OVER_MV_YELLOW      14650     // Pack volts; hist max 14538 (guess)
+#define CK_OVER_MV_RED         14800     // guess
+#define CK_OVER_CELL_MV        3650      // Any cell over this while charging (guess)
 
 enum CheckLevel { CHECK_GREEN = 0, CHECK_YELLOW = 1, CHECK_RED = 2 };
 
 enum CheckId {
-    CK_PAIR_VOLTS, CK_SHUNT_VOLTS, CK_BT2_VOLTS, CK_SHUNT_AMPS, CK_CHARGER,
-    CK_SHARE, CK_CELLS1, CK_CELLS2, CK_CELLSUM1, CK_CELLSUM2,
-    CK_BMS1, CK_BMS2, CK_FREEZE1, CK_FREEZE2, CK_STALE,
+    CK_LINK, CK_CONN1, CK_CONN2, CK_OPEN1, CK_OPEN2, CK_BMS1, CK_BMS2,
+    CK_NOCHG1, CK_NOCHG2, CK_NOCHG, CK_CELLS1, CK_CELLS2, CK_FREEZE1, CK_FREEZE2,
+    CK_OVER, CK_BT2_VOLTS, CK_CHARGER, CK_SHUNT_VOLTS, CK_SHUNT_AMPS,
+    CK_CELLSUM1, CK_CELLSUM2, CK_STALE,
     CK_COUNT
 };
 
@@ -69,7 +83,7 @@ public:
     void poll();                       // Call every loop
     void logValues();                  // Call with the 10-minute status line
     CheckLevel getWorst() { return worst; }
-    void getActiveText(char* buf, size_t len);  // Worst active check for the screen ("" if none)
+    void getActiveText(char* buf, size_t len);  // Worst active fault's name for the screen ("" if none)
 
 private:
     struct Check {
@@ -77,7 +91,8 @@ private:
         CheckLevel level;          // Raised level
         CheckLevel pending;        // What the last evaluation said
         uint32_t pendingSince;
-        char detail[28];
+        char fault[28];            // What's wrong, short enough for the screen
+        char evidence[96];         // Why we think so
     };
     Check checks[CK_COUNT];
     CheckLevel worst = CHECK_GREEN;
@@ -88,14 +103,19 @@ private:
     BT2Reader* bt2 = nullptr;
     ShuntReader* shunt = nullptr;
     float share[CK_SHARE_SAMPLES];
+    int loadGap[CK_SHARE_SAMPLES];     // Bat1 - Bat2 mV with each share sample
+    float loadAmps = 0;                // Bat1 + Bat2 of the last share sample
     int shareCount = 0, shareNext = 0;
+    int restGap = 0;                   // Bat1 - Bat2 mV at rest, latest
+    bool restGapKnown = false;
     // Latest raw differences, for logValues()
     int pairMv = 0, shuntMv = 0, bt2Mv = 0, spread[2] = {0, 0}, cellSum[2] = {0, 0};
     float ampsDiff = 0, chargerDiff = 0, shareMedian = 0;
 
     void evaluate();
-    void set(CheckId id, CheckLevel level, const char* detail);
-    void logSummary();
+    void set(CheckId id, CheckLevel level, const char* fault = "", const char* evidence = "");
+    void logCheck(Check& c);
+    void logSummary(bool withFaults);
     static const char* levelName(CheckLevel l);
 };
 
