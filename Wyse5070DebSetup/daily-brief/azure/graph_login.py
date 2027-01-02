@@ -22,7 +22,7 @@ load_dotenv(CONFIG_DIR / ".env")
 
 CLIENT_ID = os.environ.get("MS_CLIENT_ID", "d0f1f47d-77ee-494d-a63b-ee3afeb2fad1")
 TENANT_ID = os.environ.get("MS_TENANT_ID", "859244b7-6976-450f-92d4-352c7abd6601")
-SCOPES = ["Mail.Send", "Mail.Read"]
+SCOPES = ["Mail.Send", "Mail.Read", "Mail.ReadWrite"]  # ReadWrite: mail-cleaner/ moves mail
 TOKEN_CACHE_PATH = Path(os.environ.get("MS_TOKEN_CACHE", str(CONFIG_DIR / "graph_token_cache.json")))
 
 cache = msal.SerializableTokenCache()
