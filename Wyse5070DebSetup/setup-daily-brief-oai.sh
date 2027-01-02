@@ -26,7 +26,7 @@
 #      daily-brief/azure/calendars.example.json. chmod 600 -- the URLs are
 #      read access to the calendar.
 #   3. After this script has run once: `app/venv/bin/python app/graph_login.py`
-#      (device code flow, Mail.Send + Mail.Read, and Mail.ReadWrite for mail-cleaner/).
+#      (device code flow, Mail.Send + Mail.Read, and Mail.ReadWrite + MailboxSettings.ReadWrite for mail-cleaner/).
 #
 # Usage:
 #   ./setup-daily-brief-oai.sh

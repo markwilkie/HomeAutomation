@@ -12,6 +12,9 @@
     "store_news@amazon.com": "Amazon First Reads",
     "no-reply@is.email.nextdoor.com": "Nextdoor neighbor posts"
   },
+  "skim": {
+    "deals@example.com": "Example deals"
+  },
   "manual_unsubscribe": {
     "store_news@amazon.com": "in Amazon's email settings, so order emails stay on",
     "no-reply@is.email.nextdoor.com": "in Nextdoor's notification settings, so the events email stays on"

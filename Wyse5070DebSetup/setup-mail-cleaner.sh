@@ -3,7 +3,8 @@
 # setup-mail-cleaner.sh
 # Deploys mail-cleaner/ (see cleaner.py's header) to /mnt/data/appdata/mail-cleaner.
 # It borrows daily-brief-oai's venv, mail.py and Microsoft sign-in, so run
-# setup-daily-brief-oai.sh first. The sign-in needs Mail.ReadWrite: approve once with
+# setup-daily-brief-oai.sh first. The sign-in needs Mail.ReadWrite and
+# MailboxSettings.ReadWrite (one Outlook rule): approve once with
 #   /mnt/data/appdata/mail-cleaner/app/login.sh
 #
 # The sender rules are private (this repo is public): config/mail_rules.json on

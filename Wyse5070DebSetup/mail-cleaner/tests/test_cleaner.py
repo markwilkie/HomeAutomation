@@ -39,7 +39,7 @@ def test_decided_senders_leave_clutter():
 
 def test_undecided_bulk_senders_stay_but_people_go_to_the_inbox(monkeypatch):
     monkeypatch.setattr(cleaner, "headers_of", lambda mid, scope: {"list-unsubscribe": "x"} if mid == "shop" else {})
-    monkeypatch.setattr(cleaner, "ask_model", lambda s: [])
+    monkeypatch.setattr(cleaner, "ask_model", lambda *_: [])
     state = cleaner.load()
     mail = [msg("new@shop.com", id="shop"), msg("friend@example.org", id="friend"), msg("weekly@example.com", id="ask")]
     cleaner.suggest(mail, state, "")
@@ -78,7 +78,7 @@ def test_sender_names_and_outlook_addresses():
 
 
 def test_parse():
-    assert cleaner.parse("stop XYZ Deals\n- keep a@b.com\nundo 7\nundo all\npause\nthanks a lot\n\nFrom: x\nstop y") == (
+    assert cleaner.parse("stop XYZ Deals\n- keep a@b.com\nrescue 7\nrescue all\npause\nthanks a lot\n\nFrom: x\nstop y") == (
         [("stop", "XYZ Deals"), ("rescue", "a@b.com"), ("undo", "7"), ("undo", "all"), ("pause", "")], ["thanks a lot"])
 
 
@@ -165,7 +165,7 @@ def test_stuck_mail_is_reported(monkeypatch):
 
 def test_model_can_only_pick_a_group(monkeypatch):
     monkeypatch.setattr(cleaner, "headers_of", lambda *_: {"list-unsubscribe": "x"})
-    monkeypatch.setattr(cleaner, "ask_model", lambda s: [{"address": "new@shop.com", "group": "delete everything", "why": "x"}])
+    monkeypatch.setattr(cleaner, "ask_model", lambda *_: [{"address": "new@shop.com", "group": "delete everything", "why": "x"}])
     state = cleaner.load()
     cleaner.suggest([msg("new@shop.com")], state, "")
     assert state["asked"]["new@shop.com"]["group"] == "rescue" and state["rules"] == {}
@@ -179,3 +179,61 @@ def test_report_shows_everything_and_defuses_mail_text():
     assert subject == "Mail cleaner: 1 to Archive, 0 to Inbox, 1 needs you"
     assert "#4" in body and "Reply `stop a@b.com`" in body
     assert "](https" not in body and "<b>" not in body
+
+
+def test_skim_is_archived_summarized_and_never_unsubscribed(monkeypatch):
+    monkeypatch.setattr(cleaner, "graph", lambda *a, **k: {"body": {"content": "Fly for 12k https://x.com/track"}})
+    monkeypatch.setattr(cleaner, "ask_model", lambda items, prompt: [{"n": 0, "gist": "12k points to Hawaii [x](https://e.com)"}, {"n": 9}])
+    monkeypatch.setattr(cleaner, "post_unsubscribe", lambda url: pytest.fail("must not unsubscribe"))
+    state = cleaner.load()
+    moves = cleaner.plan([msg("deals@example.com")], state)
+    assert [(m["group"], m["to"]) for m in moves] == [("skim", "archive")]
+    cleaner.unsubscribe_all(moves, state, NOW)
+    cleaner.add_gists(moves, "")
+    subject, body = cleaner.report([{**moves[0], "n": 7}], state, [])
+    assert "1 to skim" in subject and "12k points to Hawaii" in body and "](https" not in body
+
+
+def write_ledger(*entries):
+    cleaner.LEDGER.write_text("".join(json.dumps(e) + "\n" for e in entries))
+
+
+def test_rescue_sender_brings_back_its_archived_mail(monkeypatch):
+    now = datetime.datetime.now(datetime.timezone.utc)
+    recent, old = (now - datetime.timedelta(days=2)).isoformat(), (now - datetime.timedelta(days=60)).isoformat()
+    entry = {"n": 1, "run": "r", "from": "hello@historyfacts.com", "to": "archive", "group": "stop"}
+    write_ledger({**entry, "id": "here", "at": recent}, {**entry, "id": "old", "at": old},
+                 {**entry, "id": "binned", "at": recent}, {**entry, "id": "other", "at": recent, "from": "x@y.com"})
+    moved_back = []
+
+    def graph(method, path, body=None, scope=""):
+        if method == "POST":
+            moved_back.append(path.split("/")[3])
+        return {"id": "ARCH", "parentFolderId": "DELETED" if "binned" in path else "ARCH"}
+
+    monkeypatch.setattr(cleaner, "graph", graph)
+    state = cleaner.load()
+    state["unsubscribed"]["hello@historyfacts.com"] = {"at": recent, "ok": True}
+    said = cleaner.apply([("rescue", "history facts")], state)[0]
+    assert moved_back == ["here"] and "1 archived email moved back" in said and "sign up again" in said
+    assert state["rules"]["hello@historyfacts.com"] == "rescue" and state["unsubscribed"] == {}
+
+
+def test_outlook_rule_follows_the_stopped_senders(monkeypatch):
+    calls = []
+    monkeypatch.setattr(cleaner, "graph", lambda method, path, body=None, scope="": calls.append((method, path, body)) or {"id": "R1"})
+    state = cleaner.load()
+    addr = "hello@historyfacts.com"
+    state["unsubscribed"][addr] = {"at": "2027-01-04T17:00:00+00:00", "ok": False}
+    cleaner.check_net(msg(addr, at="2027-01-10T10:00:00Z"), state, NOW)
+    cleaner.sync_net(state)
+    assert calls == []  # not past the deadline
+    cleaner.check_net(msg(addr), state, NOW)
+    cleaner.sync_net(state)
+    assert calls[-1][0] == "POST" and calls[-1][2]["conditions"]["fromAddresses"] == [{"emailAddress": {"address": addr}}]
+    n = len(calls)
+    cleaner.sync_net(state)
+    assert len(calls) == n  # unchanged: no call
+    state["rules"][addr] = "skim"
+    cleaner.sync_net(state)
+    assert calls[-1][:2] == ("DELETE", "/me/mailFolders/inbox/messageRules/R1") and state["net_rule"] == {}
