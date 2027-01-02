@@ -1,6 +1,6 @@
 # PowerMonitor plan: SmartShunt and one-battery screen
 
-Status, 2027-01-01: stage 0 is done (running in the van, checked over one full charge). **Stage 1 is flashed (2027-01-01 15:51) but not yet confirmed in the van** (see "Stage 1: as built" below). Stage 2 is plan only. The owner has bought a Victron shunt (2027-01-01); exact model and whether it's installed aren't recorded yet. For a PC session to build; the wyse helper doesn't build or flash.
+Status, 2027-01-01: stage 0 is done (running in the van, checked over one full charge). **Stage 1 is flashed (2027-01-01 15:51) but not yet confirmed in the van** (see "Stage 1: as built" below). Stage 2 is plan only. The owner has bought a Victron SmartShunt 300A (2027-01-01); not installed in the van yet, on the bench at the PC. Firmware version and the GATT switch not checked yet. For a PC session to build; the wyse helper doesn't build or flash.
 
 Labels: *checked* = read in our code, the library source or Victron's own post. *Guess* = a starting number to tune. *Unverified* = needs the real device.
 
