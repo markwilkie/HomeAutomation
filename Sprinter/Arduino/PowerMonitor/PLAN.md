@@ -67,7 +67,9 @@ Each stage is its own build and can be flashed alone.
 - Main screen: bar + percent, and under it only the time left ("left"), or while charging (pair amps above `PAIR_CHARGING_AMPS`, 0.3 A, a guess) the time to full = Ah missing / charge amps ("to full"). " est" when from the gauge.
 - A short press on the battery area or icon opens `BATTERY_DETAIL_SCREEN` (replaces the Bat1/Bat2 view): pair volts/amps/Ah on top, both BMSs side by side (charge, volts, amps, temp, cycles, capacity, C/D switches, heater, protection, last heard) and the four cell voltages small. Values redraw every second without clearing; a touch anywhere or 2 minutes returns. The BT2 detail screen also returns by itself after 2 minutes now.
 - Cells: the 0xCC 0xF4 packet, parsed as 4 entries of `<cell 1-4> <mV u16 LE> <1 byte>` from byte 2 (from the sok-ble library; *not confirmed on our batteries*). The first one per boot is logged raw (`SOK<n> cells raw:`) to check it at the van.
-- Flashed to the desk board: boots, WiFi up, no crash (serial). Not yet seen on the screen or with the SOKs in range.
+- Flashed to the desk board: boots, WiFi up, no crash (serial).
+- At the van (measured, serial + owner's photo, 17:40): BT-2 and both SOKs connect. **0xF4 cell layout confirmed**: SOK1 raw `ccf401eb0c0002ea0c0003ea0c0004ea0c000031` = 3.307/3.306/3.306/3.306 V, which adds up to its 13.225 V; SOK2 4 x 3.312 V vs 13.247 V. Pair volts and amps on the screen match the two BMSs (average, sum). Cycles, capacity (101.3 / 106.0 Ah), switches and protection are shown as the BMS sends them; not checked against anything else.
+- Then: the pair drawn red / grey bar when the shunt isn't heard (owner: "make the indication the same"); an "Est" line per battery (gauge percent = BMS percent minus hidden Ah); the long press that synced the shunt removed (owner). The automatic sync at both-full stays.
 
 ## Backoff and scan duty (2027-01-01)
 From reading `BLEManager.cpp` before the change (not measured):
@@ -158,7 +160,7 @@ The monitor sets the shunt's charge left through **VictronConnect's own service*
 - Set: `06 03 82 19 <reg hi> <reg lo> 42 <u16 LE>` (41 = 1 byte, 44 = 4 bytes). Read: `05 03 81 19 <reg hi> <reg lo>`. Reply `08 03 19 <reg> 4x <value LE>`; `09 … <code>` = refused.
 - Keep-alive while the session is open: `0600821893421027` on 0003 and `f941` on 0002 every ~3 s, as the phone does. Without it the shunt drops the whole connection about 10 s after the start sequence.
 - Bench (*measured*): register 0x1000 capacity read 200 Ah. Set 0x0FFF to 75% → acknowledged, Ah used −50.0; 81% → −38.0; 100% → acknowledged. So Ah used follows the percent.
-- In the firmware: `ShuntReader::requestSync(reason, percent)`; used by the gauge's "both batteries full" event (100%), a long press on the battery area (100%), and the USB serial command `soc <percent>`. It logs `Shunt sync: <reason> target= acked= now soc= ahused=`.
+- In the firmware: `ShuntReader::requestSync(reason, percent)`; used by the gauge's "both batteries full" event (100%), a long press on the battery area (100%; *removed 2027-01-01, owner's choice*), and the USB serial command `soc <percent>`. It logs `Shunt sync: <reason> target= acked= now soc= ahused=`.
 - Bench commands kept in the firmware for more of this: `vset <reg hex> <value> <bytes> [instance]` (0 bytes = read only) and `vraw <2|3|4> <hex>` / `vraw o`; replies are logged as `Shunt VC rx:` for 15 s after a command.
 - Not done: zero current (wired doc: register 0x1029, write-only) and other settings. The Victron doc lists the same register numbers for the wired port ([BMV-7xx HEX protocol](https://www.victronenergy.com/upload/documents/BMV-7xx-HEX-Protocol.pdf)), so other settings very likely work the same way, untested.
 

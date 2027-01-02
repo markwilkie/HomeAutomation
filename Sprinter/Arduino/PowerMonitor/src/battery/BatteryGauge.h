@@ -71,6 +71,7 @@ public:
 
     bool hasEstimate() { return estimateValid; }
     float getAhLeft() { return ahLeft; }
+    float getBatteryPercent(int i); // BMS percent minus the hidden Ah (the gauge's correction), per battery
     float getHoursLeft();
     float getHoursFor(float ah);    // Hours for a given Ah left at the average load
     bool isLowVoltage() { return lowVoltage; }

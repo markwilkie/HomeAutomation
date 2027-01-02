@@ -101,7 +101,7 @@ void ScreenController::update(ESP32Time* rtc, bool wifiConnected) {
     // The battery screen's values
     if(currentScreen == BATTERY_DETAIL_SCREEN && millis() - lastDetailRefresh >= DETAIL_REFRESH_TIME) {
         lastDetailRefresh = millis();
-        layout->updateBatteryDetail(sokReader1, sokReader2);
+        updateBatteryDetail();
     }
     
     // Update bitmaps if needed
@@ -168,7 +168,7 @@ void ScreenController::handleTouch(int x, int y) {
         currentScreen = BATTERY_DETAIL_SCREEN;
         detailScreenTime = millis();
         layout->showBatteryDetail();
-        layout->updateBatteryDetail(sokReader1, sokReader2);
+        updateBatteryDetail();
         lastDetailRefresh = millis();
         logger.log(INFO, "Battery screen shown");
     }
@@ -203,10 +203,7 @@ void ScreenController::handleLongTouch(int x, int y) {
             layout->setBLEIndicator(bleManager->getCurrentIndicatorColor());
         }
     }
-    // Long press on the battery area: tell the shunt the batteries are full
-    else if(currentScreen == MAIN_SCREEN && shuntReader && layout->isBatteryRegion(x, y)) {
-        shuntReader->requestSync("long press");
-    }
+
     // Check if in the BLE region - toggle BLE on/off
     else if(layout->isBLERegion(x, y)) {
         static bool BLEOn = true;
@@ -421,14 +418,19 @@ DeviceStatus ScreenController::deviceStatus(BTDevice* device, int index) {
  * loadShuntValues() - The pair from the shunt (PLAN.md "Values on screen")
  * - Heard within 60 s: measured values, white
  * - 60 s to 5 min: last values, grey
- * - Longer, or never: leave the gauge estimate ("est") that loadValues() put in
+ * - Longer, or never: leave the gauge estimate ("est") that loadValues() put in, drawn red / grey fill
  * Returns true when the shunt values are used.
  */
 bool ScreenController::loadShuntValues() {
     DisplayData& d = layout->displayData;
     if(!shuntReader) { d.shuntStatus = DEVICE_OFFLINE; return false; }
     d.shuntStatus = deviceStatus(shuntReader, SHUNT_INDEX);
-    if(!shuntReader->hasData() || shuntReader->getAgeMs() > SHUNT_FALLBACK_TIME) return false;
+    if(!shuntReader->hasData() || shuntReader->getAgeMs() > SHUNT_FALLBACK_TIME) {
+        // Showing the gauge estimate: mark the pair like any device that isn't current
+        // (red text, grey fill), not only with "est" (owner, 2027-01-01)
+        d.pairStatus = d.shuntStatus == DEVICE_OFFLINE ? DEVICE_OFFLINE : DEVICE_STALE;
+        return false;
+    }
 
     d.pairStatus = d.shuntStatus;
     d.pairEstimated = false;
@@ -451,6 +453,13 @@ bool ScreenController::loadShuntValues() {
         d.drawAmps = max(0.0f, d.chargeAmps - amps);  // Load = charger minus what the batteries took
     }
     return true;
+}
+
+// The battery screen, with the gauge's corrected percent per battery (-1 = none yet)
+void ScreenController::updateBatteryDetail() {
+    bool known = batteryGauge && batteryGauge->hasEstimate();
+    layout->updateBatteryDetail(sokReader1, sokReader2,
+        known ? batteryGauge->getBatteryPercent(0) : -1, known ? batteryGauge->getBatteryPercent(1) : -1);
 }
 
 /*

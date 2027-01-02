@@ -102,6 +102,7 @@ private:
     void handleTouch(int x, int y);
     void handleLongTouch(int x, int y);
     void showMainScreen();
+    void updateBatteryDetail();
     
     // References to other objects
     Layout* layout = nullptr;

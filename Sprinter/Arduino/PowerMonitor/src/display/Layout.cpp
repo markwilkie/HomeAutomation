@@ -407,7 +407,8 @@ static void formatDuration(char* buf, size_t len, float hours)
  */
 void Layout::updatePairView(bool pairOnline)
 {
-	uint16_t pairColor = !pairOnline ? TFT_DARKGREY : (displayData.pairLowVoltage ? TFT_RED : TFT_WHITE);
+	// Not current (e.g. shunt not heard): red like the other devices, the bar goes grey (updateBitmaps)
+	uint16_t pairColor = !pairOnline ? TFT_RED : (displayData.pairLowVoltage ? TFT_RED : TFT_WHITE);
 	int pairX = battery1Config.x + 31;
 	int y = battery1Config.y + battery1Config.height + 8;
 
@@ -629,7 +630,7 @@ SparkLine<float> *Layout::getNightSparkPtr()
  *
  * Opened by a short touch on the battery area or icon; a touch anywhere returns.
  * Top line: the pair (shunt when heard, else the gauge estimate, marked "est").
- * Two columns, one per SOK BMS: charge, volts, amps, temperature, cycles,
+ * Two columns, one per SOK BMS: charge, the gauge's corrected percent ("Est"), volts, amps, temperature, cycles,
  * capacity, charge/discharge switches, heating, protection, last heard, and the
  * four cell voltages (0xF4 packet, "--" until one has arrived).
  * White = current, red = stale or offline (last values).
@@ -640,7 +641,7 @@ SparkLine<float> *Layout::getNightSparkPtr()
 #define BD_TOP      74
 #define BD_VALUE_DX 108
 
-static const char* bdLabels[] = {"Charge", "Volts", "Amps", "Temp", "Cycles", "Capacity", "Chg/Dis", "Heat", "Protect", "Heard"};
+static const char* bdLabels[] = {"Charge", "Est", "Volts", "Amps", "Temp", "Cycles", "Capacity", "Chg/Dis", "Heat", "Protect", "Heard"};
 static const int bdLines = sizeof(bdLabels) / sizeof(bdLabels[0]);
 
 void Layout::showBatteryDetail()
@@ -681,14 +682,14 @@ static void bdValue(int x, int y, uint16_t color, const char* text)
 	lcd.print(buf);
 }
 
-void Layout::updateBatteryDetail(SOKReader* sok1, SOKReader* sok2)
+void Layout::updateBatteryDetail(SOKReader* sok1, SOKReader* sok2, float est1, float est2)
 {
 	lcd.setTextFont(1);
 	lcd.setTextSize(2);
 
 	// The pair
 	char line[48];
-	uint16_t pairColor = displayData.pairStatus == DEVICE_ONLINE ? TFT_WHITE : TFT_DARKGREY;
+	uint16_t pairColor = displayData.pairStatus == DEVICE_ONLINE ? TFT_WHITE : TFT_RED;
 	snprintf(line, sizeof(line), "Pair %.2fV %+.1fA %.0fAh%s", displayData.pairVolts, displayData.netAmps,
 		displayData.pairAhLeft, displayData.pairEstimated ? " est" : "");
 	char padded[48];
@@ -709,6 +710,9 @@ void Layout::updateBatteryDetail(SOKReader* sok1, SOKReader* sok2)
 		uint16_t c = status[b] == DEVICE_ONLINE ? TFT_WHITE : TFT_RED;
 		int i = 0;
 		snprintf(v, sizeof(v), "%d%%", s->getSoc());                     bdValue(x, BD_TOP + BD_LINE_H * i++, c, v);
+		float est = b == 0 ? est1 : est2;                                // Gauge: BMS percent minus hidden Ah
+		if(est < 0) strcpy(v, "--"); else snprintf(v, sizeof(v), "%.0f%%", est);
+		bdValue(x, BD_TOP + BD_LINE_H * i++, TFT_LIGHTGREY, v);
 		snprintf(v, sizeof(v), "%.3fV", s->getVolts());                  bdValue(x, BD_TOP + BD_LINE_H * i++, c, v);
 		snprintf(v, sizeof(v), "%+.2fA", s->getAmps());                  bdValue(x, BD_TOP + BD_LINE_H * i++, c, v);
 		snprintf(v, sizeof(v), "%.0fF", cTof(s->getTemperature()));      bdValue(x, BD_TOP + BD_LINE_H * i++, c, v);

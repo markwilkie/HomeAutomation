@@ -93,7 +93,7 @@ The screen is pretty self explanatory, but a few notes:
 - Big number in the middle is the current net flow.  e.g. if 4A draw, and 3A charge, then the number would show 1A.
 - Below the big graph is current battery volts
 - The battery area on the left shows **one battery**, the pair together: the bar, the percent, and under it only the time left at the average load ("left"), or while charging the time to full ("to full" = Ah missing / charge amps; "full" when at 100%). " est" = from the battery gauge, not the shunt. Grey = last known value, red = low voltage. (Since 2027-01-01; volts, Ah and "full Nd" moved to the battery screen.)
-- Pressing it opens the **battery screen**: the pair on top (volts, amps, Ah left), then Bat1 and Bat2 side by side from their BMSs: charge, volts, amps, temperature F, cycles, capacity, charge/discharge switches (orange if one is off), heater, protection, when last heard, and the four cell voltages small ("--" until the 0xF4 packet arrives; its layout is from the sok-ble library, not yet confirmed on our batteries). Red = that BMS isn't current (last values). A touch anywhere goes back; it also goes back by itself after 2 minutes. The BMS percentages read high (see "Checking the BMS charge counters")
+- Pressing it opens the **battery screen**: the pair on top (volts, amps, Ah left), then Bat1 and Bat2 side by side from their BMSs: charge, "Est" in grey (the gauge's corrected percent: BMS percent minus the Ah the BMS hides by reading 0 A; the two add up to the pair's "est" Ah), volts, amps, temperature F, cycles, capacity, charge/discharge switches (orange if one is off), heater, protection, when last heard, and the four cell voltages small ("--" until the 0xF4 packet arrives; its layout is from the sok-ble library, not yet confirmed on our batteries). Red = that BMS isn't current (last values). Red = that BMS isn't current. On the main screen, when the shunt isn't heard (gauge estimate shown), the pair is drawn the same way as other devices that aren't current: red text, grey bar. A touch anywhere goes back; it also goes back by itself after 2 minutes. The BMS percentages read high (see "Checking the BMS charge counters")
 
 ### Touch Interactions
 - **Short tap anywhere** - Increases screen brightness (resets dim timer)
@@ -106,7 +106,7 @@ The screen is pretty self explanatory, but a few notes:
   - Today's stats: amp hours, watt hours, peak current, peak power
   - Tap again to return to main screen
 - **Tap the battery area or the battery icon** - Open the battery screen; tap anywhere to go back (replaced the Bat1/Bat2 view, 2027-01-01)
-- **Long press the battery area** - Set the shunt to 100% (it also does this itself when both batteries report full). How: PLAN.md "Shunt sync".
+- The shunt is set to 100% by itself when both batteries report full (PLAN.md "Shunt sync"). The long press that did this by hand was removed on 2027-01-01 (owner's choice); by hand now only over USB serial (`soc <percent>`).
 
 ### USB serial commands (115200)
 - `soc <percent>` - set the shunt's charge left, e.g. `soc 81`. Logs `Shunt sync: ... acked=1` when the shunt takes it.

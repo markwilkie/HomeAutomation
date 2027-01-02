@@ -79,7 +79,7 @@ class Layout
         bool isCenterRegion(int x, int y);
         void showBT2Detail(BT2Reader* bt2Reader);
         void showBatteryDetail();                                       // Titles and labels, once
-        void updateBatteryDetail(SOKReader* sok1, SOKReader* sok2);     // Values, every DETAIL_REFRESH_TIME
+        void updateBatteryDetail(SOKReader* sok1, SOKReader* sok2, float est1, float est2);  // est: gauge percent, -1 = unknown     // Values, every DETAIL_REFRESH_TIME
         SparkLine<float> *getDaySparkPtr();
         SparkLine<float> *getNightSparkPtr();
 

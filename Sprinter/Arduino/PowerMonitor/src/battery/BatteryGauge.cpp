@@ -264,6 +264,13 @@ void BatteryGauge::newPair()
     updateLowVoltage();
 }
 
+// One battery's percent with the gauge's correction: BMS percent minus the hidden Ah
+float BatteryGauge::getBatteryPercent(int i)
+{
+    if(i < 0 || i > 1 || !sok[i]) return 0;
+    return max(0.0f, (float)(sok[i]->getSoc() - saved.bat[i].hiddenAh * 100.0f / BATTERY_AH));
+}
+
 // Bat1 amps / Bat2 amps: median of the last 10 samples (starts filled with SHARE_START)
 void BatteryGauge::updateShare(float amps1, float amps2)
 {
